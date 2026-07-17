@@ -1,0 +1,68 @@
+{
+  "name": "webpanel-dataselector",
+  "description": "WebPanel con DataSelector reutilizable para filtrar grids",
+  "objectType": "WebPanel",
+  "actions": [
+    {
+      "type": "CREATE_OBJECT",
+      "parameters": {
+        "name": "{{ObjectName}}",
+        "type": "WebPanel",
+        "description": "{{Description}}"
+      }
+    },
+    {
+      "type": "ADD_VARIABLE",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "variableName": "&pFiltro",
+        "variableType": "VarChar(100)"
+      }
+    },
+    {
+      "type": "ADD_VARIABLE",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "variableName": "&pEstado",
+        "variableType": "{{EstadoDomain}}"
+      }
+    },
+    {
+      "type": "ADD_EVENT",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "eventName": "Start",
+        "code": "{{ObjectName}}Grid.Refresh()"
+      }
+    },
+    {
+      "type": "ADD_EVENT",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "eventName": "Buscar",
+        "code": "{{ObjectName}}Grid.Refresh()"
+      }
+    },
+    {
+      "type": "ADD_RULE",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "rule": "Parm(in: &pFiltro (VarChar(100)));"
+      }
+    }
+  ],
+  "dataselector_definition": {
+    "note": "Crear un objeto DataSelector separado con el siguiente patrón:",
+    "example": "DataSelector DS{{ObjectName}}\n    Where {{FilterAttribute}}.ToLower().IndexOf(&pFiltro.ToLower()) >= 0\n    Where &pEstado = 0 or {{StatusAttribute}} = &pEstado"
+  },
+  "usage_in_grid": {
+    "note": "En el Grid del WebPanel, asignar la propiedad Data Selector = DS{{ObjectName}}"
+  },
+  "placeholders": {
+    "{{ObjectName}}": "Nombre del WebPanel y prefijo del DataSelector (PascalCase, ej: Clientes, Productos)",
+    "{{Description}}": "Descripción del WebPanel",
+    "{{EstadoDomain}}": "Domain del estado para filtro (ej: EstadoCliente). Usar Numeric(1) si no hay domain",
+    "{{FilterAttribute}}": "Atributo de la Transaction sobre el que se filtra (ej: ClienteNombre)",
+    "{{StatusAttribute}}": "Atributo de estado de la Transaction (ej: ClienteEstado)"
+  }
+}

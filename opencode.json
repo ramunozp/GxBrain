@@ -1,0 +1,6 @@
+{
+  "$schema": "https://raw.githubusercontent.com/anomalyco/opencode/main/opencode.schema.json",
+  "instructions": [
+    "./AGENTS.md"
+  ]
+}

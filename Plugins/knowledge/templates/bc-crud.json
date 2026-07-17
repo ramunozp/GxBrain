@@ -1,0 +1,51 @@
+{
+  "name": "bc-crud",
+  "description": "Business Component con operaciones Load, Save, Insert, Update, Delete",
+  "objectType": "Transaction",
+  "note": "Activar propiedad 'Business Component = True' en la Transaction base",
+  "actions": [
+    {
+      "type": "CREATE_OBJECT",
+      "parameters": {
+        "name": "{{ObjectName}}",
+        "type": "Transaction",
+        "description": "{{Description}}"
+      }
+    },
+    {
+      "type": "ADD_ATTRIBUTE",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "attributeName": "{{ObjectName}}Id",
+        "attributeType": "Numeric(10)",
+        "isPrimaryKey": true
+      }
+    },
+    {
+      "type": "ADD_ATTRIBUTE",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "attributeName": "{{ObjectName}}Nombre",
+        "attributeType": "VarChar(100)"
+      }
+    },
+    {
+      "type": "SET_PROPERTY",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "propertyName": "BusinessComponent",
+        "value": "True"
+      }
+    }
+  ],
+  "usage_example": {
+    "variable_declaration": "&bc{{ObjectName}} = new()",
+    "load": "&bc{{ObjectName}}.{{ObjectName}}Id = &pId\n    &bc{{ObjectName}}.Load()\n    If &bc{{ObjectName}}.Fail()\n        Msg('Registro no encontrado')\n        Return\n    EndIf",
+    "save": "&bc{{ObjectName}}.Save()\n    If &bc{{ObjectName}}.Fail()\n        Msg('Error al guardar')\n        Return\n    EndIf",
+    "delete": "&bc{{ObjectName}}.{{ObjectName}}Id = &pId\n    &bc{{ObjectName}}.Delete()\n    Commit"
+  },
+  "placeholders": {
+    "{{ObjectName}}": "Nombre del objeto Transaction (PascalCase, ej: Cliente, Producto)",
+    "{{Description}}": "Descripción del propósito del Business Component"
+  }
+}

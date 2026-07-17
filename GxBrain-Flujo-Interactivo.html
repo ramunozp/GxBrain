@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GxBrain — Flujo entre módulos (interactivo)</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:"Segoe UI",Arial,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
+  header{padding:14px 20px;background:#1e293b;border-bottom:1px solid #334155}
+  h1{font-size:18px;margin:0}
+  .sub{font-size:12px;color:#94a3b8;margin-top:4px}
+  .tabs{display:flex;gap:6px;padding:10px 20px 0;background:#1e293b}
+  .tab{background:#0b1220;color:#94a3b8;border:1px solid #334155;border-bottom:none;border-radius:8px 8px 0 0;padding:9px 16px;cursor:pointer;font-size:13px}
+  .tab.active{background:#0b1220;color:#fff;border-color:#3b82f6;font-weight:600}
+  .wrap{display:flex;gap:16px;padding:16px;flex-wrap:wrap;align-items:flex-start}
+  .left{flex:1 1 700px;min-width:340px;background:#0b1220;border:1px solid #334155;border-radius:10px}
+  .right{flex:0 0 320px;min-width:280px}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px;border-bottom:1px solid #334155}
+  button{background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:13px}
+  button:hover{background:#475569}
+  button.primary{background:#2563eb;border-color:#3b82f6}
+  label{font-size:12px;color:#cbd5e1;display:inline-flex;align-items:center;gap:6px}
+  .panel{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:14px;margin-bottom:12px}
+  .ptitle{font-size:12px;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+  .desc{font-size:14px;line-height:1.5;min-height:64px}
+  .steplist{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:4px}
+  .steplist li{padding:7px 10px;border-radius:8px;font-size:13px;color:#94a3b8;border:1px solid transparent;cursor:pointer}
+  .steplist li:hover{background:#33415544}
+  .steplist li.active{background:#0b3b8c44;border-color:#3b82f6;color:#fff;font-weight:600}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:14px;height:14px;border-radius:3px;border:1px solid #0006;display:inline-block}
+  svg{width:100%;height:auto;display:block;background:#0b1220;border-radius:0 0 10px 10px;touch-action:none}
+  .node rect{transition:filter .2s, stroke-width .2s}
+  .node.active rect{stroke-width:4px}
+  .node.active{filter:drop-shadow(0 0 9px rgba(255,255,255,.6))}
+  .node .lbl{font-size:12.5px;font-weight:700;fill:#0f172a}
+  .node .subt{font-size:9.5px;font-weight:500;fill:#0f172abb}
+  .grp rect{fill-opacity:.10}
+  .grp .gtitle{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+  .edge{stroke:#475569;stroke-width:1.5;fill:none}
+  .edge.active{stroke:#22d3ee;stroke-width:2.4;stroke-dasharray:7 5;animation:flow .5s linear infinite}
+  .edge.active.rev{animation:flowrev .5s linear infinite}
+  @keyframes flow{to{stroke-dashoffset:-30}}
+  @keyframes flowrev{to{stroke-dashoffset:30}}
+  /* en la vista detallada: flechas inactivas casi ocultas, activa al frente y nítida */
+  .dimedges .edge{opacity:.07}
+  .dimedges .edge.active{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>GxBrain — Flujo entre módulos</h1>
+  <div class="sub">Del chat, por cada módulo, y de vuelta al chat. El <b>Coordinator</b> (nexus) dirige cada paso.</div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-scene="0">Vista módulos</button>
+  <button class="tab" data-scene="1">Vista detallada</button>
+</div>
+
+<div class="wrap">
+  <div class="left">
+    <div class="controls">
+      <button class="primary" id="play">▶ Reproducir</button>
+      <button id="prev">◀ Anterior</button>
+      <button id="next">Siguiente ▶</button>
+      <button id="reset">⟲ Reiniciar</button>
+      <label>Velocidad <input type="range" id="speed" min="600" max="3000" step="200" value="1600"></label>
+      <label><input type="checkbox" id="loop" checked> Bucle</label>
+      <span style="width:1px;height:22px;background:#475569;margin:0 4px"></span>
+      <button id="zin">＋ Zoom</button>
+      <button id="zout">－ Zoom</button>
+      <button id="zreset">⤢ 100%</button>
+      <span style="font-size:11px;color:#94a3b8">(rueda = zoom · arrastrar = mover)</span>
+    </div>
+    <svg id="svg0" preserveAspectRatio="xMidYMid meet"></svg>
+    <svg id="svg1" preserveAspectRatio="xMidYMid meet" style="display:none"></svg>
+  </div>
+
+  <div class="right">
+    <div class="panel">
+      <div class="ptitle">Paso actual</div>
+      <div class="desc" id="desc">Pulsá <b>▶ Reproducir</b> o tocá un paso de la lista.</div>
+    </div>
+    <div class="panel">
+      <div class="ptitle">Recorrido</div>
+      <ol class="steplist" id="steplist"></ol>
+    </div>
+    <div class="panel">
+      <div class="ptitle">Módulos</div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const NS="http://www.w3.org/2000/svg";
+const colors={
+  nexus:{fill:"#86efac",stroke:"#15803d",name:"nexus"},
+  shared:{fill:"#93c5fd",stroke:"#1d4ed8",name:"shared"},
+  cortex:{fill:"#fde68a",stroke:"#b45309",name:"cortex"},
+  sentinel:{fill:"#fdba74",stroke:"#c2410c",name:"sentinel"},
+  mcp:{fill:"#c4b5fd",stroke:"#6d28d9",name:"mcp"},
+  ext:{fill:"#cbd5e1",stroke:"#64748b",name:"externo"}
+};
+
+// ───────────────────────── Vista 0: módulos ─────────────────────────
+const data0={
+  vbw:1120, vbh:770, groups:[],
+  nodes:{
+    chat:    {x:520,y:72,  w:150,h:64, label:"Chat",        sub:"Usuario",                         cls:"ext"},
+    coord:   {x:520,y:385, w:230,h:84, label:"Coordinator", sub:"nexus · director + GxTools",       cls:"nexus"},
+    shared:  {x:175,y:255, w:210,h:82, label:"shared",      sub:"Laws · DryRun · Memory · Rollback",cls:"shared"},
+    cortex:  {x:175,y:560, w:210,h:72, label:"cortex",      sub:"ContextSvc",                       cls:"cortex"},
+    mcp:     {x:840,y:230, w:210,h:82, label:"mcp",         sub:"LlmSvc · Execution · MCP",         cls:"mcp"},
+    sentinel:{x:840,y:560, w:210,h:72, label:"sentinel",    sub:"SentinelSvc",                      cls:"sentinel"},
+    opencode:{x:1015,y:390,w:150,h:64, label:"opencode",    sub:"LLM (externo)",                    cls:"ext"},
+    kb:      {x:690,y:705, w:160,h:58, label:"KB GeneXus",  sub:"(externo)",                        cls:"ext"},
+    sql:     {x:350,y:705, w:160,h:58, label:"SQL Server",  sub:"(externo)",                        cls:"ext"}
+  },
+  edges:{
+    chatCoord:{a:"chat",b:"coord",bi:true},
+    coordShared:{a:"coord",b:"shared"}, coordCortex:{a:"coord",b:"cortex"},
+    coordMcp:{a:"coord",b:"mcp"}, mcpOpencode:{a:"mcp",b:"opencode"},
+    coordSentinel:{a:"coord",b:"sentinel"}, sentinelOpencode:{a:"sentinel",b:"opencode"},
+    mcpKb:{a:"mcp",b:"kb"}, sharedSql:{a:"shared",b:"sql"},
+    opencodeCortex:{a:"opencode",b:"cortex"}
+  },
+  steps:[
+    {e:["chatCoord"],nodes:["chat","coord"],t:"1 · Prompt",d:"El usuario escribe en el chat. El Panel manda el prompt al <b>Coordinator</b> (nexus)."},
+    {e:["coordShared"],nodes:["coord","shared"],t:"2 · Validar entrada",d:"Coordinator → <b>GxBrainLaws</b> (shared): guardrail que rechaza pedidos peligrosos."},
+    {e:["coordCortex"],nodes:["coord","cortex"],t:"3 · Armar contexto",d:"Coordinator → <b>ContextSvc</b> (cortex): arma la ley + el contexto (manifest, RAG, skill, objeto)."},
+    {e:["coordMcp","mcpOpencode"],nodes:["coord","mcp","opencode"],t:"4 · Generar",d:"Coordinator → <b>LlmSvc</b> (mcp) → opencode: el LLM genera el código y las acciones."},
+    {e:["opencodeCortex"],nodes:["opencode","cortex"],t:"4b · LLM pide RAG/skill (needs_knowledge)",d:"Si el LLM declara <b>needs_knowledge</b>, opencode → <b>ContextSvc</b> (cortex): extrae la sección puntual de RAG/skill y la re-inyecta. Máx 1-2 vueltas."},
+    {e:["coordShared"],nodes:["coord","shared"],t:"5 · DryRun",d:"Coordinator → <b>DryRunEngine</b> (shared): prueba si las acciones corren, sin usar el LLM."},
+    {e:["coordSentinel","sentinelOpencode"],nodes:["coord","sentinel","opencode"],t:"6 · Corregir (si DryRun falla)",d:"Coordinator → <b>SentinelSvc</b> (sentinel) → opencode: corrige con el error real, máx 3 ciclos, y se re-valida."},
+    {e:["coordMcp","mcpKb"],nodes:["coord","mcp","kb"],t:"7 · Ejecutar",d:"Coordinator → <b>ExecutionEngine</b> (mcp) → GxTools → KB GeneXus: aplica los cambios (con reintento/rollback)."},
+    {e:["coordShared","sharedSql"],nodes:["coord","shared","sql"],t:"8 · Guardar",d:"Coordinator → <b>MemorySvc</b> (shared) → SQL Server: guarda el historial."},
+    {e:["chatCoord"],nodes:["coord","chat"],t:"9 · Respuesta",d:"Coordinator → Panel → <b>Chat</b>: la respuesta vuelve al usuario.",rev:true}
+  ]
+};
+
+// ───────────────────────── Vista 1: detallada (componentes) ─────────────────────────
+function buildDetailed(){
+  const colW=158, ch=38, gap=30, padX=16, padTop=34, padBot=16;
+  const def=[
+    {id:"shared", x:175, y0:150, comps:[["laws","GxBrainLaws"],["dry","DryRunEngine"],["mem","MemorySvc"],["rb","RollbackManager"]]},
+    {id:"cortex", x:480, y0:135, comps:[["spb","SystemPromptBuilder"],["mani","ManifestBuilder"],["inv","InventoryFetcher"],["rel","RelationGraph"],["rag","RagExtractor"],["ocf","ObjectContentFetcher"],["hist","HistoryLoader"],["bud","BudgetManager"]]},
+    {id:"nexus", x:790, y0:340, comps:[["coord","Coordinator"],["tools","GxTools (71)"]]},
+    {id:"mcp", x:1100, y0:150, comps:[["llm","LlmSvc"],["exec","ExecutionEngine"],["mcps","McpHttpServer"],["srun","ServeRunner"],["hcli","HttpClient"],["wrap","GxToolsWrapper"]]},
+    {id:"sentinel", x:1410, y0:195, comps:[["sen","SentinelSvc"],["ge","GenericExpert + rules"],["kma","KbMemoryAccessor"],["vo","ValidationOrch."],["log","log por tipo"]]}
+  ];
+  const nodes={}, groups=[];
+  for(const g of def){
+    let y=g.y0;
+    for(const [id,label] of g.comps){ nodes[id]={x:g.x,y:y+ch/2,w:colW,h:ch,label,sub:"",cls:g.id}; y+=ch+gap; }
+    const top=g.y0-padTop, bot=y-gap+padBot;
+    groups.push({title:g.id,cls:g.id,x:g.x-colW/2-padX,y:top,w:colW+padX*2,h:bot-top});
+  }
+  nodes.chat    ={x:790,y:58, w:150,h:54,label:"Chat",sub:"Usuario",cls:"ext"};
+  nodes.panel   ={x:790,y:195,w:158,h:40,label:"Panel",sub:"nexus · UI",cls:"nexus"};
+  nodes.opencode={x:1290,y:72,w:150,h:54,label:"opencode",sub:"LLM",cls:"ext"};
+  nodes.kb      ={x:1100,y:800,w:150,h:52,label:"KB GeneXus",sub:"",cls:"ext"};
+  nodes.sql     ={x:175,y:800,w:150,h:52,label:"SQL Server",sub:"",cls:"ext"};
+  nodes.kbf     ={x:480,y:800,w:150,h:52,label:"Archivos KB",sub:"",cls:"ext"};
+
+  const edges={
+    chatPanel:{a:"chat",b:"panel",bi:true}, panelCoord:{a:"panel",b:"coord",bi:true},
+    coordLaws:{a:"coord",b:"laws"}, coordSpb:{a:"coord",b:"spb"},
+    coordLlm:{a:"coord",b:"llm"}, llmHcli:{a:"llm",b:"hcli"}, hcliOpencode:{a:"hcli",b:"opencode"},
+    coordDry:{a:"coord",b:"dry"}, coordSen:{a:"coord",b:"sen"}, senGe:{a:"sen",b:"ge"}, geOpencode:{a:"ge",b:"opencode"},
+    coordExec:{a:"coord",b:"exec"}, execTools:{a:"exec",b:"tools"}, toolsKb:{a:"tools",b:"kb"},
+    coordMem:{a:"coord",b:"mem"}, memSql:{a:"mem",b:"sql"},
+    opencodeMcps:{a:"opencode",b:"mcps"}, mcpsToolsRead:{a:"mcps",b:"tools"}, maniKbf:{a:"mani",b:"kbf"},
+    coordSrun:{a:"coord",b:"srun"}, srunOpencode:{a:"srun",b:"opencode"},
+    ocRag:{a:"opencode",b:"rag"}, ragOc:{a:"rag",b:"opencode"}
+  };
+  const steps=[
+    {e:["coordSrun","srunOpencode","maniKbf"],nodes:["coord","srun","opencode","mani","inv","rel","kbf"],t:"0 · Arranque (al abrir)",d:"<b>ServeRunner</b> (mcp) lanza opencode serve. <b>ContextSvc</b> (cortex) pre-carga manifest/inventario/relaciones leyendo los <b>Archivos KB</b> — una sola vez por sesión."},
+    {e:["chatPanel","panelCoord"],nodes:["chat","panel","coord"],t:"1 · Prompt",d:"Chat → <b>Panel</b> → <b>Coordinator</b> (nexus)."},
+    {e:["coordLaws"],nodes:["coord","laws"],t:"2 · Validar entrada",d:"Coordinator → <b>GxBrainLaws</b> (shared): guardrail."},
+    {e:["coordSpb","maniKbf"],nodes:["coord","spb","mani","inv","rel","rag","ocf","hist","bud","kbf"],t:"3 · Contexto + ley",d:"ContextSvc (cortex): <b>SystemPromptBuilder</b> arma la ley (JSON + tono + reglas); Manifest/Inventory/Relations/RAG/ObjectContent/History/Budget arman el contexto leyendo los Archivos KB."},
+    {e:["coordLlm","llmHcli","hcliOpencode","opencodeMcps","mcpsToolsRead"],nodes:["coord","llm","hcli","opencode","mcps","wrap","tools"],t:"4 · Generar",d:"Coordinator → <b>LlmSvc</b> → <b>HttpClient</b> → opencode: el LLM genera. Si necesita datos de la KB, <b>el propio LLM (opencode) llama a McpHttpServer</b> (MCP) → <b>GxToolsWrapper</b> → lee vía <b>GxTools</b> y le devuelve el resultado."},
+    {e:["ocRag","ragOc"],nodes:["opencode","rag"],t:"4b · LLM pide RAG/skill (needs_knowledge)",d:"Si al generar el LLM declara <b>needs_knowledge</b>, opencode → <b>RagExtractor</b> (cortex): extrae la sección puntual de RAG/skill del catálogo y la <b>re-inyecta</b> al LLM. Máx 1-2 vueltas."},
+    {e:["coordDry"],nodes:["coord","dry"],t:"5 · DryRun",d:"Coordinator → <b>DryRunEngine</b> (shared): valida ejecución sin LLM (barato/fuerte)."},
+    {e:["coordSen","senGe","geOpencode"],nodes:["coord","sen","ge","kma","vo","log","opencode"],t:"6 · Corregir (si DryRun falla)",d:"SentinelSvc (sentinel): <b>GenericExpert</b> + rule-sets corrige con el error real (KbMemoryAccessor da foco+1er nivel; ValidationOrch. controla 3 ciclos; log por tipo)."},
+    {e:["coordExec","execTools","toolsKb"],nodes:["coord","exec","tools","kb","rb"],t:"7 · Ejecutar",d:"Coordinator → <b>ExecutionEngine</b> (mcp) → <b>GxTools</b> (nexus) → KB GeneXus (con 1 reintento). Si vuelve a fallar, <b>RollbackManager</b> revierte lo aplicado."},
+    {e:["coordMem","memSql"],nodes:["coord","mem","sql"],t:"8 · Guardar",d:"Coordinator → <b>MemorySvc</b> (shared) → SQL Server."},
+    {e:["panelCoord","chatPanel"],nodes:["coord","panel","chat"],t:"9 · Respuesta",d:"Coordinator → <b>Panel</b> → <b>Chat</b>: vuelve al usuario.",rev:true}
+  ];
+  // nota: McpHttpServer↔opencode (lectura MCP) queda dibujado siempre como conexión de fondo
+  return {vbw:1560, vbh:880, groups, nodes, edges, steps, dimEdges:true};
+}
+const data1=buildDetailed();
+
+// ───────────────────────── Motor reusable ─────────────────────────
+function border(n,tx,ty){
+  const dx=tx-n.x, dy=ty-n.y, hw=n.w/2, hh=n.h/2;
+  const sx=dx?hw/Math.abs(dx):Infinity, sy=dy?hh/Math.abs(dy):Infinity;
+  const s=Math.min(sx,sy);
+  return {x:n.x+dx*s, y:n.y+dy*s};
+}
+
+function createScene(svg, data){
+  svg.setAttribute("viewBox",`0 0 ${data.vbw} ${data.vbh}`);
+  const defs=document.createElementNS(NS,"defs");
+  defs.innerHTML='<marker id="ar_'+svg.id+'" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>';
+  svg.appendChild(defs);
+  const vp=document.createElementNS(NS,"g"); svg.appendChild(vp);
+  if(data.dimEdges) svg.classList.add("dimedges");
+
+  // grupos (fondo)
+  (data.groups||[]).forEach(g=>{
+    const c=colors[g.cls];
+    const gg=document.createElementNS(NS,"g"); gg.setAttribute("class","grp");
+    const r=document.createElementNS(NS,"rect");
+    r.setAttribute("x",g.x); r.setAttribute("y",g.y); r.setAttribute("width",g.w); r.setAttribute("height",g.h);
+    r.setAttribute("rx",14); r.setAttribute("fill",c.fill); r.setAttribute("stroke",c.stroke);
+    r.setAttribute("stroke-dasharray","6 5"); r.setAttribute("stroke-width",2);
+    gg.appendChild(r);
+    const t=document.createElementNS(NS,"text"); t.setAttribute("class","gtitle");
+    t.setAttribute("x",g.x+12); t.setAttribute("y",g.y+20); t.setAttribute("fill",c.stroke); t.textContent=g.title;
+    gg.appendChild(t); vp.appendChild(gg);
+  });
+
+  // edges
+  const edgeEls={};
+  for(const id in data.edges){
+    const e=data.edges[id], A=data.nodes[e.a], B=data.nodes[e.b];
+    const p1=border(A,B.x,B.y), p2=border(B,A.x,A.y);
+    const line=document.createElementNS(NS,"line");
+    line.setAttribute("x1",p1.x); line.setAttribute("y1",p1.y); line.setAttribute("x2",p2.x); line.setAttribute("y2",p2.y);
+    line.setAttribute("class","edge"); line.setAttribute("marker-end","url(#ar_"+svg.id+")");
+    if(e.bi) line.setAttribute("marker-start","url(#ar_"+svg.id+")");
+    vp.appendChild(line); edgeEls[id]=line;
+  }
+
+  // nodes
+  const nodeEls={};
+  for(const id in data.nodes){
+    const n=data.nodes[id], c=colors[n.cls];
+    const g=document.createElementNS(NS,"g"); g.setAttribute("class","node");
+    const r=document.createElementNS(NS,"rect");
+    r.setAttribute("x",n.x-n.w/2); r.setAttribute("y",n.y-n.h/2); r.setAttribute("width",n.w); r.setAttribute("height",n.h);
+    r.setAttribute("rx",10); r.setAttribute("fill",c.fill); r.setAttribute("stroke",c.stroke); r.setAttribute("stroke-width",2);
+    g.appendChild(r);
+    const t1=document.createElementNS(NS,"text"); t1.setAttribute("class","lbl");
+    t1.setAttribute("x",n.x); t1.setAttribute("y",n.sub?n.y-3:n.y+4); t1.setAttribute("text-anchor","middle"); t1.textContent=n.label;
+    g.appendChild(t1);
+    if(n.sub){ const t2=document.createElementNS(NS,"text"); t2.setAttribute("class","subt");
+      t2.setAttribute("x",n.x); t2.setAttribute("y",n.y+13); t2.setAttribute("text-anchor","middle"); t2.textContent=n.sub; g.appendChild(t2); }
+    vp.appendChild(g); nodeEls[id]=g;
+  }
+
+  // zoom/pan propio
+  let view={k:1,tx:0,ty:0};
+  const applyView=()=>vp.setAttribute("transform",`translate(${view.tx},${view.ty}) scale(${view.k})`);
+  const toVB=(cx,cy)=>{const r=svg.getBoundingClientRect(); return {x:(cx-r.left)*(data.vbw/r.width), y:(cy-r.top)*(data.vbh/r.height)};};
+  const zoomAt=(cx,cy,f)=>{const p=toVB(cx,cy), wx=(p.x-view.tx)/view.k, wy=(p.y-view.ty)/view.k; view.k=Math.max(0.4,Math.min(4,view.k*f)); view.tx=p.x-wx*view.k; view.ty=p.y-wy*view.k; applyView();};
+  svg.addEventListener("wheel",e=>{e.preventDefault(); zoomAt(e.clientX,e.clientY,e.deltaY<0?1.15:1/1.15);},{passive:false});
+  let drag=null; svg.style.cursor="grab";
+  svg.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,tx:view.tx,ty:view.ty}; svg.setPointerCapture(e.pointerId); svg.style.cursor="grabbing";});
+  svg.addEventListener("pointermove",e=>{if(!drag)return; const r=svg.getBoundingClientRect(); view.tx=drag.tx+(e.clientX-drag.x)*(data.vbw/r.width); view.ty=drag.ty+(e.clientY-drag.y)*(data.vbh/r.height); applyView();});
+  const end=()=>{drag=null; svg.style.cursor="grab";};
+  svg.addEventListener("pointerup",end); svg.addEventListener("pointerleave",end);
+
+  let cur=-1, timer=null, hopTimers=[];
+  const clearHops=()=>{ hopTimers.forEach(clearTimeout); hopTimers=[]; };
+  const clearActive=()=>{ clearHops(); for(const id in edgeEls) edgeEls[id].classList.remove("active","rev"); for(const id in nodeEls) nodeEls[id].classList.remove("active"); };
+  const lightNode=id=>{ const el=nodeEls[id]; if(el){ el.classList.add("active"); vp.appendChild(el); } };
+  const lightEdge=(id,rev)=>{ const el=edgeEls[id]; if(!el)return; el.classList.add("active"); if(rev) el.classList.add("rev"); vp.appendChild(el); };
+  const HOP=520;  // ms entre hop y hop (se ve el orden del flujo)
+  const api={
+    steps:data.steps, get cur(){return cur;},
+    show(i){ cur=i; clearActive();
+      const s=data.steps[i];
+      // 1) prender el nodo de origen del primer hop
+      const e0=data.edges[s.e[0]];
+      lightNode(e0 ? (s.rev? e0.b : e0.a) : s.nodes[0]);
+      // 2) revelar cada flecha EN ORDEN, encendiendo su nodo destino → se ve cómo fluye
+      s.e.forEach((id,idx)=>{
+        hopTimers.push(setTimeout(()=>{
+          lightEdge(id,s.rev);
+          const e=data.edges[id]; if(e) lightNode(s.rev? e.a : e.b);
+        }, idx*HOP));
+      });
+      // 3) al terminar la cadena, prender nodos extra (ej. piezas de cortex)
+      hopTimers.push(setTimeout(()=>{ s.nodes.forEach(lightNode); }, s.e.length*HOP));
+      updatePanel(api,i);
+    },
+    next(){ this.show((cur+1)%data.steps.length); },
+    prev(){ this.show((cur-1+data.steps.length)%data.steps.length); },
+    play(speed,loopCb){ this.stop(); if(cur<0)this.show(0); else this.next();
+      timer=setInterval(()=>{ if(cur>=data.steps.length-1 && !loopCb()){ api.stop(); document.getElementById("play").textContent="▶ Reproducir"; return; } api.next(); }, speed); return timer;},
+    stop(){ if(timer){clearInterval(timer); timer=null;} clearHops(); },
+    get playing(){return !!timer;},
+    reset(){ this.stop(); clearActive(); cur=-1; },
+    zoomBtn(f){ const r=svg.getBoundingClientRect(); zoomAt(r.left+r.width/2,r.top+r.height/2,f); },
+    zoomReset(){ view={k:1,tx:0,ty:0}; applyView(); }
+  };
+  return api;
+}
+
+// ───────────────────────── UI compartida ─────────────────────────
+const scenes=[ createScene(document.getElementById("svg0"),data0), createScene(document.getElementById("svg1"),data1) ];
+let active=scenes[0];
+
+const steplist=document.getElementById("steplist");
+const desc=document.getElementById("desc");
+
+function buildSteplist(scene){
+  steplist.innerHTML="";
+  scene.steps.forEach((s,i)=>{ const li=document.createElement("li"); li.textContent=s.t; li.onclick=()=>{stopAll(); scene.show(i);}; steplist.appendChild(li); });
+}
+function updatePanel(scene,i){
+  if(scene!==active) return;
+  desc.innerHTML=scene.steps[i].d;
+  [...steplist.children].forEach((li,j)=>li.classList.toggle("active",j===i));
+}
+function stopAll(){ scenes.forEach(s=>s.stop()); document.getElementById("play").textContent="▶ Reproducir"; }
+
+// leyenda
+const legend=document.getElementById("legend");
+["nexus","shared","cortex","sentinel","mcp","ext"].forEach(k=>{ const c=colors[k]; const s=document.createElement("span"); s.innerHTML='<span class="sw" style="background:'+c.fill+';border-color:'+c.stroke+'"></span>'+c.name; legend.appendChild(s); });
+
+// tabs
+document.querySelectorAll(".tab").forEach(tab=>{
+  tab.onclick=()=>{
+    stopAll();
+    document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+    tab.classList.add("active");
+    const idx=+tab.dataset.scene;
+    document.getElementById("svg0").style.display = idx===0?"block":"none";
+    document.getElementById("svg1").style.display = idx===1?"block":"none";
+    active=scenes[idx];
+    buildSteplist(active);
+    if(active.cur>=0) active.show(active.cur); else { desc.innerHTML="Pulsá <b>▶ Reproducir</b> o tocá un paso de la lista."; [...steplist.children].forEach(li=>li.classList.remove("active")); }
+  };
+});
+
+// controles
+document.getElementById("play").onclick=()=>{ if(active.playing){ stopAll(); } else { document.getElementById("play").textContent="⏸ Pausar"; active.play(+document.getElementById("speed").value, ()=>document.getElementById("loop").checked); } };
+document.getElementById("next").onclick=()=>{ stopAll(); active.next(); };
+document.getElementById("prev").onclick=()=>{ stopAll(); active.prev(); };
+document.getElementById("reset").onclick=()=>{ stopAll(); active.reset(); desc.innerHTML="Pulsá <b>▶ Reproducir</b> o tocá un paso de la lista."; [...steplist.children].forEach(li=>li.classList.remove("active")); };
+document.getElementById("speed").oninput=()=>{ if(active.playing){ active.stop(); active.play(+document.getElementById("speed").value, ()=>document.getElementById("loop").checked); } };
+document.getElementById("zin").onclick=()=>active.zoomBtn(1.2);
+document.getElementById("zout").onclick=()=>active.zoomBtn(1/1.2);
+document.getElementById("zreset").onclick=()=>active.zoomReset();
+
+buildSteplist(active);
+</script>
+</body>
+</html>

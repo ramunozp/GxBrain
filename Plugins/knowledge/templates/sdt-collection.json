@@ -1,0 +1,53 @@
+{
+  "name": "sdt-collection",
+  "description": "SDT con colección de items tipados, lista para serialización JSON",
+  "objectType": "SDT",
+  "actions": [
+    {
+      "type": "CREATE_OBJECT",
+      "parameters": {
+        "name": "{{ObjectName}}",
+        "type": "SDT",
+        "description": "{{Description}}"
+      }
+    },
+    {
+      "type": "ADD_SDT_MEMBER",
+      "parameters": {
+        "objectName": "{{ObjectName}}",
+        "memberName": "{{ItemName}}",
+        "memberType": "{{ItemType}}",
+        "isCollection": false
+      }
+    },
+    {
+      "type": "CREATE_OBJECT",
+      "parameters": {
+        "name": "{{ObjectName}}Collection",
+        "type": "SDT",
+        "description": "Colección de {{ObjectName}}"
+      }
+    },
+    {
+      "type": "ADD_SDT_MEMBER",
+      "parameters": {
+        "objectName": "{{ObjectName}}Collection",
+        "memberName": "{{ObjectName}}Item",
+        "memberType": "{{ObjectName}}",
+        "isCollection": true
+      }
+    }
+  ],
+  "usage_example": {
+    "declaration": "&col{{ObjectName}} = new()    // tipo: {{ObjectName}}Collection\n    &item             = new()    // tipo: {{ObjectName}}",
+    "add_item": "&item.{{ItemName}} = 'valor'\n    &col{{ObjectName}}.{{ObjectName}}Item.Add(&item)",
+    "iterate": "For &item in &col{{ObjectName}}.{{ObjectName}}Item\n        // procesar &item.{{ItemName}}\n    EndFor",
+    "serialize": "&json = &col{{ObjectName}}.ToJson()"
+  },
+  "placeholders": {
+    "{{ObjectName}}": "Nombre del SDT elemento (PascalCase, ej: Cliente, Producto, ItemDetalle)",
+    "{{ItemName}}": "Nombre del primer miembro del SDT (ej: Id, Nombre, Codigo)",
+    "{{ItemType}}": "Tipo del primer miembro (ej: Numeric(10), VarChar(100))",
+    "{{Description}}": "Descripción del SDT"
+  }
+}

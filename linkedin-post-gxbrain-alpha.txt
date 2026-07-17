@@ -1,0 +1,45 @@
+🧠 GxBrain Alpha — Un coding agent dentro de GeneXus, potenciado por OpenCode
+
+No es un asistente. Es un agente.
+
+GxBrain es un plugin que mete un LLM directamente dentro del IDE de GeneXus, con capacidad real de leer, escribir, modificar y razonar sobre la KB. Todo desde un chat integrado o desde la terminal con la TUI de OpenCode.
+
+¿Qué puede hacer (o hará muy pronto)?
+
+🛠️ CRUD completo sobre la KB
+Crear, modificar y eliminar objetos transaccionales, procedimientos, web panels, SDTs... todo lo que la KB contiene.
+
+🗑️ Papelera de reciclaje
+Eliminaste un objeto y te arrepentiste a los 5 segundos. Se puede restaurar. Simple.
+
+📦 Import / Export de objetos
+TRN limpias: sin código custom, sin patterns heredados, sin ruido. Ideal para migraciones y limpieza.
+
+🧩 Lo que el LLM pueda imaginar
+Refactors masivos, generación de documentación, búsqueda semántica, análisis de impacto, normalización de nombres... cualquier tarea que puedas describir en lenguaje natural.
+
+🤖 Cualquier modelo compatible con OpenCode
+Claude, GPT-4, DeepSeek, Gemini, modelos locales vía Ollama... vos elegís. No hay vendor lock-in.
+
+🎓 Skills y RAG personalizables
+Sobreescribí los skills originales o agregá los tuyos. Reglas de negocio, guías de estilo, conocimiento específico de tu KB. Memoria, caching y sesiones incluidas.
+
+👥 Agentes
+Workflows autónomos con agentes que planifican, ejecutan y validan cambios de forma iterativa.
+
+📊 Estadísticas de uso
+Para saber cuánto, cómo y qué impacto está teniendo el agente en tu desarrollo.
+
+¿Por qué OpenCode?
+Porque es open source (@Anomaly), corre en local o en cloud, tiene 182k+ estrellas en GitHub y una comunidad activa que no para de crecer. Su arquitectura de agentes y su ecosistema de skills/RAG encajan perfecto con el modelo de trabajo de GeneXus.
+
+¿Por qué GeneXus?
+Porque llevamos casi 4 décadas generando código automáticamente a partir de conocimiento (@GeneXus, @Globant). Meter un coding agent dentro de ese ecosistema no es capricho: es la evolución natural.
+
+Esto es alpha. Hay bugs, hay bordes sin pulir y seguro más de un "funciona en mi máquina" 😅. Pero la base está sólida y el roadmap es ambicioso.
+
+Pronto en GitHub. Mientras tanto, acá hay una demo:
+
+📺 https://youtu.be/g1XezvZvjBw
+
+#GeneXus #OpenCode #AI #LowCode #CodingAgent #LLM #GenAI #SoftwareDevelopment #GeneXusNext #OpenSource

@@ -1,0 +1,47 @@
+<Project>
+  <!--
+    Referencias al SDK de GeneXus via NuGet (feed: genexus-build-sdk).
+    PrivateAssets="all": compile-time only, no copia a output, no fluye transitivamente.
+    Runtime lo provee genexus.exe — nunca copiar estas DLLs al DEPLOY.
+
+    Para actualizar el SDK: cambiar GxBrainSdkVersion en GxBrain.props.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Artech.Architecture.Common.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Architecture.UI.Framework.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Common.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Common.Framework.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Common.Helpers.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Common.Properties.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Genexus.Common.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Udm.Framework.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Artech.Udm.Architecture.Common.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>

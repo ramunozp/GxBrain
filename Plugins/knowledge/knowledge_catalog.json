@@ -1,0 +1,586 @@
+{
+  "version": "1.0",
+  "description": "GxBrain Knowledge Catalog — keyword index for lazy loading",
+  "entries": [
+    {
+      "id": "gxtools-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-gxtools-rag.md",
+      "keywords": ["tool", "get_", "set_", "create_object", "delete_object", "search_kb", "add_", "update_", "list_objects", "get_source", "get_rules", "get_events", "get_variables", "export_xpz", "import_xpz", "restore_object", "recycle_bin", "transaction_attributes", "sdt_structure", "domain_values"],
+      "priority": 10,
+      "sizeEstimate": 45000,
+      "description": "GxTools reference — all 32 tools with syntax"
+    },
+    {
+      "id": "transaction-reference",
+      "type": "Transaction",
+      "folder": "rag",
+      "file": "genexus-transaction-rag.md",
+      "keywords": ["transaction", "trn", "atributo", "attribute", "pk", "primary key", "nivel", "level", "trigger", "before insert", "after insert", "before update", "after update", "before delete", "after delete", "strong", "weak", "normalización", "foreign key", "referencia", "crud", "business component", "bc"],
+      "priority": 9,
+      "sizeEstimate": 18000,
+      "description": "Transaction full reference"
+    },
+    {
+      "id": "transaction-trigger",
+      "type": "Transaction",
+      "folder": "rag",
+      "file": "genexus-triggers-rag.md",
+      "keywords": ["trigger", "before", "after", "insert", "update", "delete", "orden", "pipeline", "base de datos", "commit", "rollback", "orden de ejecución", "trigger order"],
+      "priority": 8,
+      "sizeEstimate": 12000,
+      "description": "Transaction triggers and DB pipeline"
+    },
+    {
+      "id": "transaction-formula",
+      "type": "Transaction",
+      "folder": "rag",
+      "file": "genexus-formula-rag.md",
+      "keywords": ["formula", "sum", "count", "avg", "max", "min", "find", "agregación", "aggregate", "implicit filter", "where", "order", "distinct"],
+      "priority": 7,
+      "sizeEstimate": 12000,
+      "description": "Aggregation formulas in Transactions"
+    },
+    {
+      "id": "procedure-reference",
+      "type": "Procedure",
+      "folder": "rag",
+      "file": "genexus-procedure-rag.md",
+      "keywords": ["procedure", "proc", "parm", "in", "out", "inout", "call", "llamar", "source", "código", "for each", "where", "order", "return", "parámetro"],
+      "priority": 9,
+      "sizeEstimate": 14000,
+      "description": "Procedure full reference"
+    },
+    {
+      "id": "procedure-rest",
+      "type": "Procedure",
+      "folder": "rag",
+      "file": "genexus-api-rag.md",
+      "keywords": ["rest", "restpath", "restcode", "http", "get", "post", "put", "delete", "openapi", "swagger", "api rest", "endpoint", "servicio"],
+      "priority": 8,
+      "sizeEstimate": 13000,
+      "description": "REST Services and OpenAPI annotations"
+    },
+    {
+      "id": "webpanel-reference",
+      "type": "WebPanel",
+      "folder": "rag",
+      "file": "genexus-webpanel-rag.md",
+      "keywords": ["webpanel", "wp", "event", "start", "refresh", "load", "control", "grid", "tabla", "form", "web form", "variable", "rules", "layout", "combo", "check", "text", "button"],
+      "priority": 9,
+      "sizeEstimate": 16000,
+      "description": "WebPanel full reference"
+    },
+    {
+      "id": "webpanel-form",
+      "type": "WebPanel",
+      "folder": "rag",
+      "file": "genexus-form-rag.md",
+      "keywords": ["form", "control", "grid", "tabla", "combo", "check", "text", "button", "edit", "attribute", "variable", "componente", "webform", "ui"],
+      "priority": 7,
+      "sizeEstimate": 11000,
+      "description": "Form controls and UI patterns"
+    },
+    {
+      "id": "panel-reference",
+      "type": "Panel",
+      "folder": "rag",
+      "file": "genexus-panel-rag.md",
+      "keywords": ["panel", "mobile", "angular", "form", "event", "start", "refresh", "load"],
+      "priority": 8,
+      "sizeEstimate": 13000,
+      "description": "Panel (Mobile) reference"
+    },
+    {
+      "id": "sdt-reference",
+      "type": "SDT",
+      "folder": "rag",
+      "file": "genexus-sdt-rag.md",
+      "keywords": ["sdt", "structured data", "item", "collection", "nested", "nivel", "tojson", "fromjson", "serialización", "serialize", "xsd"],
+      "priority": 9,
+      "sizeEstimate": 14000,
+      "description": "SDT full reference"
+    },
+    {
+      "id": "sdt-serialization",
+      "type": "SDT",
+      "folder": "rag",
+      "file": "genexus-serialization-rag.md",
+      "keywords": ["tojson", "fromjson", "json", "serialize", "deserialize", "xml", "xsd", "serialización"],
+      "priority": 8,
+      "sizeEstimate": 10000,
+      "description": "SDT/BC JSON and XML serialization"
+    },
+    {
+      "id": "bc-reference",
+      "type": "BC",
+      "folder": "rag",
+      "file": "genexus-bc-rag.md",
+      "keywords": ["bc", "business component", "load", "save", "success", "fail", "getmessages", "new", "delete", "rollback", "commit", "bussinesscomponent", "isempty"],
+      "priority": 9,
+      "sizeEstimate": 17000,
+      "description": "Business Component CRUD lifecycle"
+    },
+    {
+      "id": "domain-reference",
+      "type": "Domain",
+      "folder": "rag",
+      "file": "genexus-domain-rag.md",
+      "keywords": ["domain", "dominio", "values", "valor", "enumerado", "based on", "tipo base", "base type"],
+      "priority": 8,
+      "sizeEstimate": 9000,
+      "description": "Domain definition and values"
+    },
+    {
+      "id": "dataprovider-reference",
+      "type": "DataProvider",
+      "folder": "rag",
+      "file": "genexus-dataprovider-rag.md",
+      "keywords": ["dataprovider", "dp", "data access", "carga", "base de datos", "select", "output"],
+      "priority": 8,
+      "sizeEstimate": 11000,
+      "description": "DataProvider reference"
+    },
+    {
+      "id": "dataselector-reference",
+      "type": "DataSelector",
+      "folder": "rag",
+      "file": "genexus-dataselector-rag.md",
+      "keywords": ["dataselector", "filtro", "filter", "where", "reusable", "reutilizable"],
+      "priority": 7,
+      "sizeEstimate": 8000,
+      "description": "DataSelector reusable filters"
+    },
+    {
+      "id": "webcomponent-reference",
+      "type": "WebComponent",
+      "folder": "rag",
+      "file": "genexus-webcomponent-rag.md",
+      "keywords": ["webcomponent", "wc", "embed", "componente", "event", "property", "parameter"],
+      "priority": 7,
+      "sizeEstimate": 13000,
+      "description": "WebComponent embedding and lifecycle"
+    },
+    {
+      "id": "masterpage-reference",
+      "type": "MasterPage",
+      "folder": "rag",
+      "file": "genexus-masterpage-rag.md",
+      "keywords": ["masterpage", "template", "placeholder", "content placeholder", "layout", "theme"],
+      "priority": 6,
+      "sizeEstimate": 10000,
+      "description": "MasterPage template development"
+    },
+    {
+      "id": "menu-reference",
+      "type": "Menu",
+      "folder": "rag",
+      "file": "genexus-menu-rag.md",
+      "keywords": ["menu", "dashboard", "item", "option", "navegación", "navigation"],
+      "priority": 6,
+      "sizeEstimate": 10000,
+      "description": "Menu and Dashboard development"
+    },
+    {
+      "id": "table-reference",
+      "type": "Table",
+      "folder": "rag",
+      "file": "genexus-table-rag.md",
+      "keywords": ["table", "tabla", "índice", "index", "foreign key", "fk", "primary key", "pk", "constraint", "columna", "column", "create table", "alter table"],
+      "priority": 8,
+      "sizeEstimate": 11000,
+      "description": "Table creation and indexes"
+    },
+    {
+      "id": "attribute-reference",
+      "type": "Attribute",
+      "folder": "rag",
+      "file": "genexus-attribute-rag.md",
+      "keywords": ["attribute", "atributo", "tipo", "type", "length", "decimals", "nullable", "description", "based on", "domain", "dominio"],
+      "priority": 7,
+      "sizeEstimate": 10000,
+      "description": "Attribute definition and types"
+    },
+    {
+      "id": "index-reference",
+      "type": "Table",
+      "folder": "rag",
+      "file": "genexus-index-rag.md",
+      "keywords": ["index", "índice", "idx_", "primary key", "foreign key", "composite", "selectividad", "unique"],
+      "priority": 7,
+      "sizeEstimate": 6000,
+      "description": "Database index creation and best practices"
+    },
+    {
+      "id": "query-reference",
+      "type": "Query",
+      "folder": "rag",
+      "file": "genexus-query-rag.md",
+      "keywords": ["query", "sql", "select", "where", "group by", "order by", "having", "join", "declarative"],
+      "priority": 7,
+      "sizeEstimate": 10000,
+      "description": "Query object SQL declarative patterns"
+    },
+    {
+      "id": "events-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-events-rag.md",
+      "keywords": ["event", "start", "refresh", "load", "after trn", "before trn", "user event", "event handler", "orden de eventos", "part events"],
+      "priority": 8,
+      "sizeEstimate": 12000,
+      "description": "Events and parts matrix per object type"
+    },
+    {
+      "id": "variable-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-variable-rag.md",
+      "keywords": ["variable", "&", "tipo", "datatype", "varchar", "numeric", "date", "boolean", "guid", "collection", "declarar", "declare", "scope", "ámbito"],
+      "priority": 8,
+      "sizeEstimate": 11000,
+      "description": "Variable types and declarations"
+    },
+    {
+      "id": "security-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-security-rag.md",
+      "keywords": ["security", "gam", "permiso", "permission", "authentication", "authorization", "seguridad", "nivel de acceso"],
+      "priority": 7,
+      "sizeEstimate": 13000,
+      "description": "Security and GAM permissions"
+    },
+    {
+      "id": "best-practices-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-best-practices-rag.md",
+      "keywords": ["best practice", "buena práctica", "arquitectura", "architecture", "capa", "layer", "patrón", "pattern", "performance", "rendimiento", "naming", "nomenclatura"],
+      "priority": 7,
+      "sizeEstimate": 11000,
+      "description": "Architecture and coding best practices"
+    },
+    {
+      "id": "module-reference",
+      "type": "Module",
+      "folder": "rag",
+      "file": "genexus-modules-folders-rag.md",
+      "keywords": ["module", "módulo", "folder", "carpeta", "organizar", "namespace", "package"],
+      "priority": 6,
+      "sizeEstimate": 10000,
+      "description": "Module and folder organization"
+    },
+    {
+      "id": "theme-reference",
+      "type": "Theme",
+      "folder": "rag",
+      "file": "genexus-theme-rag.md",
+      "keywords": ["theme", "estilo", "style", "dso", "token", "color", "font", "class"],
+      "priority": 5,
+      "sizeEstimate": 10000,
+      "description": "Theme and DSO styling"
+    },
+    {
+      "id": "externalobject-reference",
+      "type": "ExternalObject",
+      "folder": "rag",
+      "file": "genexus-externalobject-rag.md",
+      "keywords": ["external object", "api externa", "ws", "web service", "soap", "rest client", "consumir"],
+      "priority": 6,
+      "sizeEstimate": 10000,
+      "description": "External Object wrappers"
+    },
+    {
+      "id": "session-memory",
+      "type": null,
+      "folder": "rag",
+      "file": "gxbrain-session-memory-rag.md",
+      "keywords": ["sesión", "session", "historial", "history", "memory", "token", "caché"],
+      "priority": 9,
+      "sizeEstimate": 5000,
+      "description": "GxBrain session memory and token caching"
+    },
+    {
+      "id": "object-history",
+      "type": null,
+      "folder": "rag",
+      "file": "gxbrain-object-history-rag.md",
+      "keywords": ["historial", "history", "versión", "version", "cambio", "change tracking"],
+      "priority": 8,
+      "sizeEstimate": 5000,
+      "description": "GxBrain object history tracking"
+    },
+    {
+      "id": "object-version",
+      "type": null,
+      "folder": "rag",
+      "file": "gxbrain-object-version-rag.md",
+      "keywords": ["versión", "version", "control de versiones", "diff", "comparar", "rollback"],
+      "priority": 7,
+      "sizeEstimate": 4000,
+      "description": "GxBrain object versioning"
+    },
+    {
+      "id": "report-reference",
+      "type": "Report",
+      "folder": "rag",
+      "file": "genexus-report-rag.md",
+      "keywords": ["report", "reporte", "printblock", "print", "subtotal", "output", "layout", "listado", "impresión"],
+      "priority": 8,
+      "sizeEstimate": 11000,
+      "description": "Report full reference"
+    },
+    {
+      "id": "workwith-reference",
+      "type": "WorkWith",
+      "folder": "rag",
+      "file": "genexus-workwith-rag.md",
+      "keywords": ["workwith", "work with", "list", "detail", "search", "filtro", "grid", "crud", "angular", "smart devices"],
+      "priority": 7,
+      "sizeEstimate": 12000,
+      "description": "WorkWith patterns (WorkWithPlus / Work With)"
+    },
+    {
+      "id": "agent-reference",
+      "type": "Agent",
+      "folder": "rag",
+      "file": "genexus-agent-rag.md",
+      "keywords": ["agent", "agente", "ai", "inteligencia artificial", "llm", "tool", "skill", "autonomous"],
+      "priority": 8,
+      "sizeEstimate": 10000,
+      "description": "GeneXus Agent object reference"
+    },
+    {
+      "id": "apiobject-reference",
+      "type": "API",
+      "folder": "rag",
+      "file": "genexus-apiobject-rag.md",
+      "keywords": ["apiobject", "api object", "rest", "openapi", "service", "endpoint", "http method", "service group"],
+      "priority": 8,
+      "sizeEstimate": 11000,
+      "description": "API Object (Service Group) reference"
+    },
+    {
+      "id": "bpd-reference",
+      "type": "BPD",
+      "folder": "rag",
+      "file": "genexus-bpd-rag.md",
+      "keywords": ["bpd", "business process", "proceso", "workflow", "task", "lane", "bpmn"],
+      "priority": 5,
+      "sizeEstimate": 8000,
+      "description": "BPD Business Process Diagram"
+    },
+    {
+      "id": "dashboard-reference",
+      "type": "Dashboard",
+      "folder": "rag",
+      "file": "genexus-dashboard-rag.md",
+      "keywords": ["dashboard", "panel", "widget", "kpi", "chart", "gráfico", "visual", "tile"],
+      "priority": 6,
+      "sizeEstimate": 9000,
+      "description": "Dashboard object reference"
+    },
+    {
+      "id": "dataview-reference",
+      "type": "DataView",
+      "folder": "rag",
+      "file": "genexus-dataview-rag.md",
+      "keywords": ["dataview", "vista de datos", "sql view", "view", "select", "data access"],
+      "priority": 6,
+      "sizeEstimate": 8000,
+      "description": "DataView SQL-like data access"
+    },
+    {
+      "id": "deploymentunit-reference",
+      "type": "DeploymentUnit",
+      "folder": "rag",
+      "file": "genexus-deploymentunit-rag.md",
+      "keywords": ["deployment", "deploy", "unit", "package", "publicar", "publish", "cloud", "kubernetes"],
+      "priority": 5,
+      "sizeEstimate": 8000,
+      "description": "DeploymentUnit packaging and deployment"
+    },
+    {
+      "id": "document-reference",
+      "type": "Document",
+      "folder": "rag",
+      "file": "genexus-document-rag.md",
+      "keywords": ["document", "documento", "pdf", "word", "template", "plantilla", "archivo"],
+      "priority": 5,
+      "sizeEstimate": 7000,
+      "description": "Document object reference"
+    },
+    {
+      "id": "dso-reference",
+      "type": "DSO",
+      "folder": "rag",
+      "file": "genexus-dso-rag.md",
+      "keywords": ["dso", "design system", "token", "color", "font", "estilo", "css variable", "design token"],
+      "priority": 6,
+      "sizeEstimate": 9000,
+      "description": "DSO (Design System Object) tokens and styles"
+    },
+    {
+      "id": "file-reference",
+      "type": "File",
+      "folder": "rag",
+      "file": "genexus-file-rag.md",
+      "keywords": ["file", "archivo", "fileinfo", "upload", "download", "storage", "blob", "path"],
+      "priority": 6,
+      "sizeEstimate": 8000,
+      "description": "File handling and storage"
+    },
+    {
+      "id": "folder-reference",
+      "type": "Folder",
+      "folder": "rag",
+      "file": "genexus-folder-rag.md",
+      "keywords": ["folder", "carpeta", "organizar", "mover", "move", "namespace", "group"],
+      "priority": 5,
+      "sizeEstimate": 5000,
+      "description": "Folder organization"
+    },
+    {
+      "id": "gam-webpanel-reference",
+      "type": "WebPanel",
+      "folder": "rag",
+      "file": "genexus-gam-webpanel-rag.md",
+      "keywords": ["gam", "login", "autenticación", "authentication", "seguridad", "usuario", "rol", "permiso"],
+      "priority": 7,
+      "sizeEstimate": 10000,
+      "description": "GAM-integrated WebPanel patterns"
+    },
+    {
+      "id": "image-reference",
+      "type": "Image",
+      "folder": "rag",
+      "file": "genexus-image-rag.md",
+      "keywords": ["image", "imagen", "icon", "ícono", "bitmap", "png", "jpg", "svg", "resource"],
+      "priority": 5,
+      "sizeEstimate": 6000,
+      "description": "Image and icon resources"
+    },
+    {
+      "id": "language-reference",
+      "type": "Language",
+      "folder": "rag",
+      "file": "genexus-language-rag.md",
+      "keywords": ["language", "idioma", "traducción", "translation", "localización", "locale", "string resource", "multi-idioma"],
+      "priority": 5,
+      "sizeEstimate": 7000,
+      "description": "Language and localization"
+    },
+    {
+      "id": "logging-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-logging-rag.md",
+      "keywords": ["log", "logging", "nlog", "logger", "debug", "error", "info", "warn", "trace", "audit"],
+      "priority": 7,
+      "sizeEstimate": 9000,
+      "description": "Logging patterns and NLog configuration"
+    },
+    {
+      "id": "messages-reference",
+      "type": "SDT",
+      "folder": "rag",
+      "file": "genexus-messages-rag.md",
+      "keywords": ["messages", "mensaje", "error message", "getmessages", "sdt messages", "validación", "validation message", "business message", "&message", "&messages"],
+      "priority": 8,
+      "sizeEstimate": 8000,
+      "description": "Messages SDT and error handling"
+    },
+    {
+      "id": "parm-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-parm-rag.md",
+      "keywords": ["parm", "parámetro", "parameter", "in", "out", "inout", "firma", "signature"],
+      "priority": 8,
+      "sizeEstimate": 6000,
+      "description": "Parm rule and parameter declaration"
+    },
+    {
+      "id": "recycle-bin-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-recycle-bin-rag.md",
+      "keywords": ["recycle", "papelera", "restore", "restaurar", "borrado", "deleted", "recover"],
+      "priority": 7,
+      "sizeEstimate": 5000,
+      "description": "Recycle bin and object restore"
+    },
+    {
+      "id": "rewriter-reference",
+      "type": "URLRewrite",
+      "folder": "rag",
+      "file": "genexus-rewriter-rag.md",
+      "keywords": ["urlrewrite", "rewrite", "url", "seo", "friendly url", "ruta", "path", "routing"],
+      "priority": 6,
+      "sizeEstimate": 8000,
+      "description": "URL Rewriter rules"
+    },
+    {
+      "id": "sintaxis-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-sintaxis-rag.md",
+      "keywords": ["sintaxis", "syntax", "for each", "if", "do while", "case", "operador", "operator", "expresión", "expression", "assign", "función", "function"],
+      "priority": 9,
+      "sizeEstimate": 14000,
+      "description": "GeneXus language syntax and expressions"
+    },
+    {
+      "id": "stencil-reference",
+      "type": "Stencil",
+      "folder": "rag",
+      "file": "genexus-stencil-rag.md",
+      "keywords": ["stencil", "plantilla", "template", "control", "reutilizable", "reusable", "ui pattern"],
+      "priority": 5,
+      "sizeEstimate": 8000,
+      "description": "Stencil UI reusable patterns"
+    },
+    {
+      "id": "subtypegroup-reference",
+      "type": "SubTypeGroup",
+      "folder": "rag",
+      "file": "genexus-subtypegroup-rag.md",
+      "keywords": ["subtypegroup", "subtipo", "subtype", "group", "herencia", "inheritance", "tipo base"],
+      "priority": 5,
+      "sizeEstimate": 7000,
+      "description": "SubTypeGroup inheritance and subtypes"
+    },
+    {
+      "id": "urlrewrite-reference",
+      "type": "URLRewrite",
+      "folder": "rag",
+      "file": "genexus-urlrewrite-rag.md",
+      "keywords": ["urlrewrite", "url rewrite", "friendly url", "rule", "path", "redirect", "routing", "clean url"],
+      "priority": 6,
+      "sizeEstimate": 7000,
+      "description": "URLRewrite object rules"
+    },
+    {
+      "id": "usercontrol-reference",
+      "type": "UserControl",
+      "folder": "rag",
+      "file": "genexus-usercontrol-rag.md",
+      "keywords": ["usercontrol", "control de usuario", "custom control", "javascript", "wrap", "property", "method"],
+      "priority": 6,
+      "sizeEstimate": 9000,
+      "description": "UserControl custom controls"
+    },
+    {
+      "id": "xpz-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-xpz-rag.md",
+      "keywords": ["xpz", "export", "import", "exportar", "importar", "paquete", "package", "transfer", "backup", "migrate"],
+      "priority": 7,
+      "sizeEstimate": 7000,
+      "description": "XPZ export and import patterns"
+    }
+  ]
+}

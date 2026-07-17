@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.props" />
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.Artech.props" />
+
+  <PropertyGroup>
+    <AssemblyName>GxBrain</AssemblyName>
+    <RootNamespace>GxBrain.Nexus.Plugin</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x86</PlatformTarget>
+    <Version>$(GxBrainMajor).$(GxBrainMinor).$(GxBrainPatch).$(GxBrainBuild)</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <ProjectReference Include="..\..\shared\GxBrain.Core\GxBrain.Core.csproj" />
+    <ProjectReference Include="..\..\shared\GxBrain.Logging\GxBrain.Logging.csproj" />
+    <ProjectReference Include="..\..\shared\GxBrain.Memory\GxBrain.Memory.csproj" />
+    <ProjectReference Include="..\GxBrain.Nexus.Tools\GxBrain.Nexus.Tools.csproj" />
+    <ProjectReference Include="..\GxBrain.Nexus.Panel\GxBrain.Nexus.Panel.csproj" />
+    <!--<ProjectReference Include="..\..\cortex\GxBrain.Cortex.Bridge\GxBrain.Cortex.Bridge.csproj" />-->
+    <ProjectReference Include="..\..\sentinel\GxBrain.Sentinel.Refiner\GxBrain.Sentinel.Refiner.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="GxBrain.package" />
+    <EmbeddedResource Update="GxBrain.Package.Resources.resx" LogicalName="GxBrain.Package.Resources" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <GxBrainPluginsRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\'))</GxBrainPluginsRoot>
+    <GxBrainV3Root>$([System.IO.Path]::GetFullPath('$(GxBrainPluginsRoot)..\'))</GxBrainV3Root>
+    <GxBrainDeployTarget>$(GxBrainPluginsRoot)DEPLOY\GxBrain\</GxBrainDeployTarget>
+  </PropertyGroup>
+
+  <Target Name="CopyToDeploy" AfterTargets="AfterBuild" Condition="'$(Configuration)'=='Release'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GxBrainV3Root)DEPLOY\" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\GxBrain.package" DestinationFolder="$(GxBrainV3Root)DEPLOY\" />
+    <ItemGroup>
+      <ProjectDlls Include="
+        $(GxBrainPluginsRoot)src\shared\GxBrain.Core\bin\Release\$(TargetFramework)\GxBrain.Core.dll;
+        $(GxBrainPluginsRoot)src\shared\GxBrain.Logging\bin\Release\$(TargetFramework)\GxBrain.Logging.dll;
+        $(GxBrainPluginsRoot)src\shared\GxBrain.Memory\bin\Release\$(TargetFramework)\GxBrain.Memory.dll;
+        $(GxBrainPluginsRoot)src\sentinel\GxBrain.Sentinel.Refiner\bin\Release\$(TargetFramework)\GxBrain.Sentinel.Refiner.dll;
+        $(GxBrainPluginsRoot)src\nexus\GxBrain.Nexus.Tools\bin\Release\$(TargetFramework)\GxBrain.Nexus.Tools.dll;
+        $(GxBrainPluginsRoot)src\nexus\GxBrain.Nexus.Panel\bin\Release\$(TargetFramework)\GxBrain.Nexus.Panel.dll;
+        $(GxBrainPluginsRoot)src\shared\GxBrain.Logging\bin\Release\$(TargetFramework)\NLog.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ProjectDlls)" DestinationFolder="$(GxBrainDeployTarget)" SkipUnchangedFiles="True" />
+    <Copy SourceFiles="@(NativeLoaderDll)" DestinationFolder="$(GxBrainDeployTarget)" SkipUnchangedFiles="True" />
+    <ItemGroup>
+      <NLogConfig Include="$(GxBrainPluginsRoot)src\shared\GxBrain.Logging\NLog.config" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NLogConfig)" DestinationFolder="$(GxBrainDeployTarget)" SkipUnchangedFiles="True" />
+    <ItemGroup>
+      <KnowledgeFiles Include="$(GxBrainPluginsRoot)knowledge\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(KnowledgeFiles)"
+          DestinationFiles="@(KnowledgeFiles->'$(GxBrainDeployTarget)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="True" />
+    <Message Text="DEPLOY actualizado: DLL + package + knowledge base copiados." Importance="high" />
+  </Target>
+</Project>

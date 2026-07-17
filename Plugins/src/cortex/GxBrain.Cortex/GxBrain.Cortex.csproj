@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.props" />
+
+  <PropertyGroup>
+    <AssemblyName>GxBrain.Cortex</AssemblyName>
+    <RootNamespace>GxBrain.Cortex</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <ProjectReference Include="..\..\shared\GxBrain.Core\GxBrain.Core.csproj" />
+  </ItemGroup>
+</Project>

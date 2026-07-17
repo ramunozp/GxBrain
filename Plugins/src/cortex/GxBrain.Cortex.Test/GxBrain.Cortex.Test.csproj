@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.props" />
+
+  <PropertyGroup>
+    <!-- Runner híbrido NUnitLite: corre como .exe (CLI) y también embebido (dentro del IDE de
+         GeneXus, como el ToolTester). Mismo assembly de tests en los dos lugares. -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>GxBrain.Cortex.Test</RootNamespace>
+    <AssemblyName>GxBrain.Cortex.Test</AssemblyName>
+    <!-- x86: mismo target que el resto del plugin (necesario para correr dentro de genexus.exe) -->
+    <PlatformTarget>x86</PlatformTarget>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <!-- Proyecto de test: separado de producción. No entra en el plugin ni en el DEPLOY. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnitLite" Version="3.14.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GxBrain.Cortex\GxBrain.Cortex.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,12 @@
+{
+  "name": "webpanel-login",
+  "description": "WebPanel Login con GAM",
+  "objectType": "WebPanel",
+  "actions": [
+    { "type": "CREATE_OBJECT", "parameters": { "name": "Login", "type": "WebPanel", "description": "Pantalla de inicio de sesion" } },
+    { "type": "ADD_VARIABLE", "parameters": { "objectName": "Login", "variableName": "&email", "variableType": "VarChar(100)" } },
+    { "type": "ADD_VARIABLE", "parameters": { "objectName": "Login", "variableName": "&clave", "variableType": "VarChar(50)" } },
+    { "type": "ADD_VARIABLE", "parameters": { "objectName": "Login", "variableName": "&GAMError", "variableType": "GeneXus.SD.AccessManager.Error" } },
+    { "type": "ADD_VARIABLE", "parameters": { "objectName": "Login", "variableName": "&GAMSession", "variableType": "GeneXus.SD.AccessManager.Session" } }
+  ]
+}

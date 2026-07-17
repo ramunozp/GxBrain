@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.props" />
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>GxBrain.Nexus.Tools.Test</RootNamespace>
+    <AssemblyName>GxBrain.Nexus.Tools.Test</AssemblyName>
+    <!-- x86: GxBrain.Nexus.Tools.dll es x86 (mismo que genexus.exe) -->
+    <PlatformTarget>x86</PlatformTarget>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- NUnit 3.x: soporte estable para net48 con dotnet test y .NET SDK 9.x -->
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GxBrain.Nexus.Tools\GxBrain.Nexus.Tools.csproj" />
+    <!-- Para testear el pipeline de escritura (DryRunEngine, SentinelSvc) que vive en Nexus.Plugin. -->
+    <ProjectReference Include="..\GxBrain.Nexus.Plugin\GxBrain.Nexus.Plugin.csproj" />
+  </ItemGroup>
+
+</Project>

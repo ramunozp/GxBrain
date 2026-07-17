@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.genexus.com/addin/v1.0"
+         id="A7F3C2D1-8E4B-4A5C-9D6E-1B2F3E4A5C6D"
+         name="GxBrain">
+
+  <Commands>
+    <CommandDefinition id="GxBrainOpenChat" />
+    <CommandDefinition id="GxBrainOpenToolTester" />
+  </Commands>
+
+  <Menus>
+    <Menu type="menubar">
+      <Popup name="GxBrain" insertBefore="Window">
+        <Command refid="GxBrainOpenChat" />
+      </Popup>
+    </Menu>
+  </Menus>
+
+</Package>

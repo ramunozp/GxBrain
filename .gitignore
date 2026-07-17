@@ -1,0 +1,44 @@
+# Build outputs (.NET)
+bin/
+obj/
+Plugins/DEPLOY/
+
+# Visual Studio / MSBuild
+.vs/
+*.user
+*.suo
+
+# Test output
+TestResult.xml
+[Tt]est[Rr]esult*.xml
+
+# Logs
+*.log
+
+# Node (opencode local server)
+.opencode/node_modules/
+
+# Claude Code local state (machine-specific, not project config)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# graphify output (regenerable knowledge-graph artifacts)
+graphify-out/
+Plugins/graphify-out/
+
+# NuGet
+packages/
+*.nupkg
+
+# Binario de terceros (D2 diagram renderer, ~46MB) — necesario en runtime,
+# se excluye del repo por tamaño. Ver Plugins/knowledge/d2-validator/
+Plugins/knowledge/d2-validator/d2.exe
+
+# OS / editor artifacts
+Thumbs.db
+.DS_Store
+
+.superpowers
+Loop
+.ser.home
+docs

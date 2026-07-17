@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <GxBrainMajor>0</GxBrainMajor>
+    <GxBrainMinor>0</GxBrainMinor>
+    <GxBrainPatch>1</GxBrainPatch>
+    <GxBrainBuild>1500</GxBrainBuild>
+
+    <TargetFramework>net48</TargetFramework>
+
+    <GX_PROGRAM_DIR Condition="'$(GX_PROGRAM_DIR)'==''">$(GeneXusDir)</GX_PROGRAM_DIR>
+    <GX_SDK_DIR Condition="'$(GX_SDK_DIR)'==''">$(GeneXusSDKDir)</GX_SDK_DIR>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <GxBrainVersion>$(GxBrainMajor).$(GxBrainMinor).$(GxBrainPatch).$(GxBrainBuild)</GxBrainVersion>
+    <!-- VersiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n del SDK Artech (NuGet feed: genexus-build-sdk). Actualizar al hacer upgrade de GeneXus. -->
+    <GxBrainSdkVersion>18.14.5</GxBrainSdkVersion>
+  </PropertyGroup>
+
+</Project>

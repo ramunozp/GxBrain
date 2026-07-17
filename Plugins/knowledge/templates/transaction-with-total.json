@@ -1,0 +1,14 @@
+{
+  "name": "transaction-with-total",
+  "description": "Transaction con regla de totalizacion",
+  "objectType": "Transaction",
+  "actions": [
+    { "type": "CREATE_OBJECT", "parameters": { "name": "{{ObjectName}}", "type": "Transaction", "description": "{{Description}}" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Id" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Fecha" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Total" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Cantidad" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Precio" } },
+    { "type": "ADD_RULE", "parameters": { "objectName": "{{ObjectName}}", "rule": "{{ObjectName}}Total = {{ObjectName}}Precio * {{ObjectName}}Cantidad;" } }
+  ]
+}

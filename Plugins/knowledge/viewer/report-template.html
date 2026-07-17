@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { --border:#d0d7de; --accent:#0969da; --bg:#ffffff; --fg:#1f2328; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f6f8fa; color:var(--fg);
+         font-family:'Segoe UI',system-ui,Arial,sans-serif; line-height:1.55; }
+  main { max-width:1100px; margin:0 auto; padding:24px 32px 80px; background:var(--bg);
+         min-height:100vh; box-shadow:0 0 12px rgba(0,0,0,.06); }
+  h1,h2,h3 { line-height:1.25; }
+  h1 { border-bottom:3px solid var(--accent); padding-bottom:8px; color:#0a3069; }
+  h2 { border-left:5px solid var(--accent); border-bottom:1px solid var(--border);
+       padding:2px 0 6px 10px; margin-top:36px; color:#0a3069; background:#f0f6ff; }
+  h3 { color:#1a5fb4; }
+  table { border-collapse:collapse; width:100%; margin:12px 0; font-size:.93em; }
+  th,td { border:1px solid var(--border); padding:6px 10px; text-align:left; }
+  th { background:#f6f8fa; }
+  code { background:#f0f1f3; padding:2px 5px; border-radius:4px; font-size:.9em; }
+  pre code { display:block; padding:12px; overflow-x:auto; }
+  blockquote { border-left:4px solid var(--border); margin:12px 0; padding:4px 16px; color:#57606a; }
+
+  /* ── Diagramas ─────────────────────────────────────────── */
+  .diagram { border:1px solid var(--border); border-radius:8px; margin:20px 0;
+             background:#fff; position:relative; }
+  .diagram-toolbar { display:flex; gap:6px; align-items:center; padding:6px 10px;
+                     border-bottom:1px solid var(--border); background:#f6f8fa;
+                     border-radius:8px 8px 0 0; font-size:.85em; color:#57606a;
+                     user-select:none; }
+  .diagram-toolbar .spacer { flex:1; }
+  .diagram-toolbar button { border:1px solid var(--border); background:#fff; cursor:pointer;
+                            border-radius:6px; padding:3px 10px; font-size:1em; color:var(--fg); }
+  .diagram-toolbar button:hover { border-color:var(--accent); color:var(--accent); }
+  .diagram-toolbar button.active { border-color:var(--accent); color:var(--accent); background:#eef6ff; }
+  .diagram-toolbar select { border:1px solid var(--border); background:#fff; cursor:pointer;
+                            border-radius:6px; padding:3px 6px; font-size:.9em; color:var(--fg); }
+  .diagram-canvas.shadow-on svg .shape { filter:drop-shadow(4px 4px 5px rgba(0,0,0,.35)); }
+  .diagram-viewport { overflow:hidden; cursor:grab; height:480px; position:relative; }
+  .diagram-viewport.dragging { cursor:grabbing; }
+  .diagram-canvas { transform-origin:0 0; width:max-content; padding:16px; }
+  .diagram-canvas svg { display:block; max-width:none !important; height:auto; }
+  .diagram:fullscreen { background:#fff; display:flex; flex-direction:column; }
+  .diagram:fullscreen .diagram-viewport { flex:1; height:auto; }
+  .diagram-hint { position:absolute; bottom:8px; right:12px; font-size:.75em;
+                  color:#8b949e; pointer-events:none; }
+  .diagram-svg-name { padding:4px 12px; font-size:.72em; color:#8b949e; font-family:Consolas,monospace;
+                       border-top:1px solid var(--border); background:#f6f8fa; border-radius:0 0 8px 8px; }
+  @media print { .diagram-svg-name { display:none; } }
+  .diagram-error { border:1px solid #d1242f; background:#fff1f1; border-radius:6px;
+                   padding:12px; max-width:900px; }
+  .diagram-error-msg { color:#a40e26; font-weight:600; margin-bottom:8px; }
+  .diagram-error pre { background:#fff; border:1px solid #d0d7de; padding:10px;
+                       overflow:auto; max-height:300px; font-size:.82em; }
+
+  /* ── Grafo interactivo (json-depgraph) ─────────────────────── */
+  .diagram-toolbar input.depgraph-search { border:1px solid var(--border); border-radius:6px;
+                     padding:3px 8px; font-size:.85em; width:180px; margin-left:6px; }
+  .depgraph-node circle { cursor:pointer; transition:opacity .15s; }
+  .depgraph-node text { font-size:11px; fill:#1f2328; pointer-events:none; user-select:none; }
+  .depgraph-edge { stroke:#adb5bd; stroke-width:1.2; transition:opacity .15s; }
+  .depgraph-edge.depgraph-dim { opacity:.08; }
+  .depgraph-node.depgraph-dim { opacity:.15; }
+
+  /* ── Impresión / PDF ───────────────────────────────────── */
+  @media print {
+    * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
+    body { background:#fff; }
+    main { max-width:none; box-shadow:none; padding:0; }
+    .diagram { page:diagramPage; break-inside:avoid; break-before:page; border:none; }
+    .diagram-toolbar, .diagram-hint { display:none; }
+    .diagram-viewport { overflow:visible; height:auto !important; cursor:default; }
+    /* En papel no hay zoom: el diagrama se ajusta al ancho de la página apaisada. */
+    .diagram-canvas { transform:none !important; width:100%; padding:0; }
+    .diagram-canvas svg { max-width:100% !important; width:100%; height:auto; }
+  }
+  @page { size: A4; margin: 14mm; }
+  @page diagramPage { size: A4 landscape; margin: 8mm; }
+
+  /* ── Índice (tabla de contenido) ───────────────────────── */
+  #tocToggle { position:fixed; top:16px; left:16px; z-index:400; border:1px solid var(--border);
+               background:#fff; color:var(--fg); border-radius:6px; padding:6px 12px;
+               font-size:.85em; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  #tocToggle:hover { border-color:var(--accent); color:var(--accent); }
+  #tocPanel { position:fixed; top:56px; left:16px; z-index:399; width:280px;
+              max-height:calc(100vh - 76px); overflow-y:auto; background:#fff;
+              border:1px solid var(--border); border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.15);
+              padding:10px 14px; display:none; }
+  #tocPanel.open { display:block; }
+  #tocPanel .toc-title { font-size:.8em; font-weight:700; text-transform:uppercase;
+                          letter-spacing:.4px; color:#57606a; margin-bottom:6px; }
+  #tocPanel ul { list-style:none; margin:0; padding-left:0; }
+  #tocPanel ul ul { padding-left:14px; }
+  #tocPanel li { margin:2px 0; }
+  #tocPanel a { color:var(--fg); text-decoration:none; font-size:.88em; display:block;
+                padding:2px 4px; border-radius:4px; }
+  #tocPanel a:hover { background:#eef6ff; color:var(--accent); }
+  #tocPanel a.toc-h1 { font-weight:700; }
+  #tocPanel a.toc-h3 { color:#57606a; font-size:.85em; }
+  @media print { #tocToggle, #tocPanel { display:none !important; } }
+</style>
+</head>
+<body>
+<button id="tocToggle" type="button">&#9776; &Iacute;ndice</button>
+<nav id="tocPanel"><div class="toc-title">&Iacute;ndice</div><div id="tocList"></div></nav>
+<main id="content">Cargando…</main>
+
+<script id="report-md" type="text/plain">__MARKDOWN_B64__</script>
+<script>/*__MARKED_JS__*/</script>
+<script>
+(function () {
+  'use strict';
+
+  // ── 1. Markdown → HTML ─────────────────────────────────────
+  var b64 = document.getElementById('report-md').textContent.trim();
+  var mdText = new TextDecoder('utf-8').decode(
+    Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); }));
+  var html = marked.parse(mdText, { mangle: false, headerIds: false });
+  var content = document.getElementById('content');
+  content.innerHTML = html;
+
+  // ── 1b. Índice: se arma solo, a partir de los títulos REALES que terminaron en el
+  // reporte (h1/h2/h3) — no depende de que el LLM escriba una tabla de contenido a mano
+  // (frágil: anclas que no matchean, se desactualiza apenas cambia una sección).
+  (function buildToc() {
+    var heads = content.querySelectorAll('h1, h2, h3');
+    if (heads.length < 2) return; // reporte muy corto, no vale la pena
+    var used = {};
+    function slug(text) {
+      var base = text.toLowerCase().trim()
+        .replace(/[^\w\s-áéíóúñ]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-') || 'sec';
+      var s = base, i = 2;
+      while (used[s]) { s = base + '-' + (i++); }
+      used[s] = true;
+      return s;
+    }
+    var tocList = document.getElementById('tocList');
+    var stack = [{ level: 0, ul: document.createElement('ul') }];
+    tocList.appendChild(stack[0].ul);
+    Array.prototype.forEach.call(heads, function (h) {
+      var level = parseInt(h.tagName.substring(1), 10);
+      var id = slug(h.textContent);
+      h.id = id;
+      while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+      var parent = stack.length ? stack[stack.length - 1].ul : tocList.firstChild;
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + id;
+      a.className = 'toc-h' + level;
+      a.textContent = h.textContent;
+      li.appendChild(a);
+      parent.appendChild(li);
+      var childUl = document.createElement('ul');
+      li.appendChild(childUl);
+      stack.push({ level: level, ul: childUl });
+    });
+    var toggle = document.getElementById('tocToggle');
+    var panel = document.getElementById('tocPanel');
+    toggle.addEventListener('click', function () { panel.classList.toggle('open'); });
+    tocList.addEventListener('click', function (e) {
+      if (e.target.tagName === 'A') panel.classList.remove('open');
+    });
+    document.addEventListener('click', function (e) {
+      if (panel.classList.contains('open') && !panel.contains(e.target) && e.target !== toggle)
+        panel.classList.remove('open');
+    });
+  })();
+
+  // Los diagramas D2 ya llegan renderizados (SVG server-side, con d2.exe) y ya envueltos en la
+  // estructura .diagram/.diagram-toolbar/.diagram-viewport/.diagram-canvas — ver D2Renderer.cs
+  // (RenderBlock). marked.js los deja pasar tal cual (HTML crudo en el markdown). Solo falta
+  // contarlos para la numeración de los grafos interactivos de abajo.
+  var counter = content.querySelectorAll('.diagram').length;
+
+  // ── 2b. Bloques ```json-depgraph``` → grafo interactivo navegable ──
+  // Para KBs grandes donde el diagrama D2 estático se satura: mismo grafo de
+  // dependencyDiagram, pero renderizado como SVG con layout de fuerzas (Fruchterman-Reingold),
+  // con buscador y clic-para-aislar-vecinos. Ver DependencyGraphBuilder.cs (dependencyGraphJson).
+  var LAYER_COLORS = {
+    ui:             { fill:'#ffe6cc', stroke:'#ff6d00' },
+    logica:         { fill:'#fff3bf', stroke:'#f08c00' },
+    datos:          { fill:'#cfe8ff', stroke:'#1c64f2' },
+    vistas:         { fill:'#d3f9d8', stroke:'#2f9e44' },
+    automatizacion: { fill:'#ffd8a8', stroke:'#e8590c' },
+    externos:       { fill:'#f1f3f5', stroke:'#868e96' },
+    otros:          { fill:'#eef1f4', stroke:'#adb5bd' }
+  };
+
+  function buildDepGraph(data, n) {
+    var W = 1200, H = 800;
+    var nodes = data.nodes.map(function (nd) {
+      return { id: nd.id, layer: nd.layer || 'otros', cycle: !!nd.cycle,
+               x: Math.random() * W, y: Math.random() * H };
+    });
+    var byId = {};
+    nodes.forEach(function (nd) { byId[nd.id] = nd; });
+    var edges = (data.edges || []).filter(function (e) { return byId[e.from] && byId[e.to]; });
+
+    var area = W * H, k = Math.sqrt(area / Math.max(nodes.length, 1));
+    var iterations = Math.min(300, Math.max(80, Math.round(20000 / Math.max(nodes.length, 1))));
+    var temp = W / 10;
+    for (var it = 0; it < iterations; it++) {
+      nodes.forEach(function (v) { v.fx = 0; v.fy = 0; });
+      for (var i = 0; i < nodes.length; i++) {
+        for (var j = i + 1; j < nodes.length; j++) {
+          var a = nodes[i], b = nodes[j];
+          var dx = a.x - b.x, dy = a.y - b.y;
+          var dist = Math.sqrt(dx * dx + dy * dy) || 0.01;
+          var rep = (k * k) / dist;
+          var fx = (dx / dist) * rep, fy = (dy / dist) * rep;
+          a.fx += fx; a.fy += fy; b.fx -= fx; b.fy -= fy;
+        }
+      }
+      edges.forEach(function (e) {
+        var a = byId[e.from], b = byId[e.to];
+        var dx = a.x - b.x, dy = a.y - b.y;
+        var dist = Math.sqrt(dx * dx + dy * dy) || 0.01;
+        var attr = (dist * dist) / k;
+        var fx = (dx / dist) * attr, fy = (dy / dist) * attr;
+        a.fx -= fx; a.fy -= fy; b.fx += fx; b.fy += fy;
+      });
+      nodes.forEach(function (v) {
+        var disp = Math.sqrt(v.fx * v.fx + v.fy * v.fy) || 0.01;
+        var lim = Math.min(disp, temp);
+        v.x += (v.fx / disp) * lim; v.y += (v.fy / disp) * lim;
+        v.x = Math.max(30, Math.min(W - 30, v.x));
+        v.y = Math.max(30, Math.min(H - 30, v.y));
+      });
+      temp *= 0.97;
+    }
+
+    var svgNS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('width', W); svg.setAttribute('height', H);
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+    var edgeEls = edges.map(function (e) {
+      var a = byId[e.from], b = byId[e.to];
+      var line = document.createElementNS(svgNS, 'line');
+      line.setAttribute('class', 'depgraph-edge');
+      line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
+      line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+      line.dataset.from = e.from; line.dataset.to = e.to;
+      svg.appendChild(line);
+      return line;
+    });
+
+    var nodeEls = nodes.map(function (nd) {
+      var g = document.createElementNS(svgNS, 'g');
+      g.setAttribute('class', 'depgraph-node');
+      g.dataset.id = nd.id;
+      var colors = LAYER_COLORS[nd.layer] || LAYER_COLORS.otros;
+      var c = document.createElementNS(svgNS, 'circle');
+      c.setAttribute('cx', nd.x); c.setAttribute('cy', nd.y); c.setAttribute('r', 20);
+      c.setAttribute('fill', colors.fill);
+      c.setAttribute('stroke', nd.cycle ? '#d1242f' : colors.stroke);
+      c.setAttribute('stroke-width', nd.cycle ? 3 : 1.5);
+      var t = document.createElementNS(svgNS, 'text');
+      t.setAttribute('x', nd.x); t.setAttribute('y', nd.y + 32);
+      t.setAttribute('text-anchor', 'middle');
+      t.textContent = nd.id;
+      g.appendChild(c); g.appendChild(t);
+      svg.appendChild(g);
+      return g;
+    });
+
+    var wrap = document.createElement('div');
+    wrap.className = 'diagram diagram-depgraph';
+    wrap.innerHTML =
+      '<div class="diagram-toolbar">' +
+        '<span>Grafo interactivo ' + n + '</span>' +
+        '<input type="text" placeholder="Buscar objeto…" class="depgraph-search">' +
+        '<span class="spacer"></span>' +
+        '<button data-act="reset" title="Quitar filtro">✕ Mostrar todo</button>' +
+        '<button data-act="out"  title="Alejar">−</button>' +
+        '<button data-act="in"   title="Acercar">+</button>' +
+        '<button data-act="fit"  title="Ajustar">⤢ Ajustar</button>' +
+        '<button data-act="full" title="Pantalla completa">⛶ Pantalla completa</button>' +
+      '</div>' +
+      '<div class="diagram-viewport"><div class="diagram-canvas"></div>' +
+      '<span class="diagram-hint">rueda = zoom · arrastrar = mover · clic en un objeto = aislar vecinos</span></div>';
+    wrap.querySelector('.diagram-canvas').appendChild(svg);
+
+    function neighborsOf(id) {
+      var set = {}; set[id] = true;
+      edges.forEach(function (e) {
+        if (e.from === id) set[e.to] = true;
+        if (e.to === id) set[e.from] = true;
+      });
+      return set;
+    }
+    function applyFilter(activeIds) {
+      nodeEls.forEach(function (g) {
+        g.classList.toggle('depgraph-dim', !!activeIds && !activeIds[g.dataset.id]);
+      });
+      edgeEls.forEach(function (line) {
+        var show = !activeIds || (activeIds[line.dataset.from] && activeIds[line.dataset.to]);
+        line.classList.toggle('depgraph-dim', !show);
+      });
+    }
+
+    nodeEls.forEach(function (g) {
+      g.addEventListener('click', function (e) {
+        e.stopPropagation();
+        applyFilter(neighborsOf(g.dataset.id));
+      });
+    });
+    svg.addEventListener('click', function () { applyFilter(null); });
+
+    var searchInput = wrap.querySelector('.depgraph-search');
+    searchInput.addEventListener('input', function () {
+      var q = searchInput.value.trim().toLowerCase();
+      if (!q) { applyFilter(null); return; }
+      var matches = {};
+      nodes.forEach(function (nd) { if (nd.id.toLowerCase().indexOf(q) >= 0) matches[nd.id] = true; });
+      applyFilter(matches);
+    });
+
+    wrap.querySelector('.diagram-toolbar').addEventListener('click', function (e) {
+      if (e.target.getAttribute('data-act') === 'reset') { searchInput.value = ''; applyFilter(null); }
+    });
+
+    return wrap;
+  }
+
+  var depBlocks = content.querySelectorAll('pre code.language-json-depgraph');
+  Array.prototype.forEach.call(depBlocks, function (code) {
+    var pre = code.parentElement;
+    var data;
+    try { data = JSON.parse(code.textContent); } catch (e) { return; }
+    if (!data || !data.nodes || !data.nodes.length) { pre.parentNode.removeChild(pre); return; }
+    var wrap = buildDepGraph(data, ++counter);
+    pre.parentNode.replaceChild(wrap, pre);
+  });
+
+  // Los diagramas D2 ya son SVG estático embebido (renderizado server-side) — no hace falta
+  // ningún paso de render client-side acá, a diferencia de Mermaid antes. Directo al zoom/pan.
+  attachControls();
+
+  // ── 3. Zoom + pan + pantalla completa ──────────────────────
+  function attachControls() {
+    Array.prototype.forEach.call(document.querySelectorAll('.diagram'), function (dg) {
+      var vp = dg.querySelector('.diagram-viewport');
+      var cv = dg.querySelector('.diagram-canvas');
+      var s = 1, tx = 0, ty = 0;
+
+      function apply() { cv.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + s + ')'; }
+      // Con temas/sketch, cada diagrama D2 trae varios <svg> pre-renderizados apilados dentro de
+      // .diagram-canvas (uno por combinación), todos ocultos salvo el elegido — 'cv.querySelector
+      // ("svg")' siempre devuelve el PRIMERO del DOM sin importar cuál esté visible, así que tras
+      // cambiar de tema/sketch terminaba midiendo un <svg> con display:none (0x0), rompiendo el
+      // ajuste/centrado (bug real reportado 2026-07-16). Acá se busca puntualmente el visible.
+      function visibleSvg() {
+        var variants = cv.querySelectorAll('.diagram-theme-variant');
+        if (!variants.length) return cv.querySelector('svg');
+        for (var i = 0; i < variants.length; i++)
+          if (variants[i].style.display !== 'none') return variants[i].querySelector('svg');
+        return null;
+      }
+      function fit() {
+        var svg = visibleSvg(); if (!svg) return;
+        var r = svg.getBoundingClientRect(), w = r.width / s, h = r.height / s;
+        s = Math.min((vp.clientWidth - 32) / w, (vp.clientHeight - 32) / h, 1.5);
+        if (s <= 0 || !isFinite(s)) s = 1;
+        // El centrado se calcula sobre el ancho del <svg>, pero lo que se traslada es
+        // .diagram-canvas, que tiene 16px de padding propio a cada lado (ver CSS
+        // .diagram-canvas) — sin sumarlo acá el diagrama queda corrido hacia la derecha desde
+        // el primer render (bug real reportado 2026-07-16).
+        tx = (vp.clientWidth - (w + 32) * s) / 2; ty = 8; apply();
+      }
+      function zoomAt(f, cx, cy) {
+        var ns = Math.min(Math.max(s * f, 0.1), 8);
+        tx = cx - (cx - tx) * (ns / s); ty = cy - (cy - ty) * (ns / s); s = ns; apply();
+      }
+
+      vp.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        var b = vp.getBoundingClientRect();
+        zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - b.left, e.clientY - b.top);
+      }, { passive: false });
+
+      var drag = null;
+      vp.addEventListener('mousedown', function (e) {
+        drag = { x: e.clientX - tx, y: e.clientY - ty }; vp.classList.add('dragging');
+      });
+      window.addEventListener('mousemove', function (e) {
+        if (!drag) return; tx = e.clientX - drag.x; ty = e.clientY - drag.y; apply();
+      });
+      window.addEventListener('mouseup', function () { drag = null; vp.classList.remove('dragging'); });
+
+      dg.querySelector('.diagram-toolbar').addEventListener('click', function (e) {
+        var act = e.target.getAttribute('data-act'); if (!act) return;
+        if (act === 'in')  zoomAt(1.25, vp.clientWidth / 2, vp.clientHeight / 2);
+        if (act === 'out') zoomAt(1 / 1.25, vp.clientWidth / 2, vp.clientHeight / 2);
+        if (act === 'fit') fit();
+        if (act === 'full') {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else dg.requestFullscreen().then(function () { setTimeout(fit, 120); });
+        }
+        // Sombra: toggle CSS puro (.diagram-canvas.shadow-on), no hay SVGs distintos para esto
+        // — a diferencia de tema/sketch, D2ShadowEffect solo agrega un filter:drop-shadow por CSS.
+        if (act === 'shadow') {
+          cv.classList.toggle('shadow-on');
+          e.target.classList.toggle('active', cv.classList.contains('shadow-on'));
+        }
+      });
+
+      // Tema de color + estilo (sketch/normal): cada diagrama D2 trae pre-renderizadas todas las
+      // combinaciones (ver D2Renderer.RenderBlock) — acá solo se decide cuál queda visible, sin
+      // volver a invocar d2.exe (el visor es HTML estático, sin backend).
+      var themeSel = dg.querySelector('.diagram-theme-select');
+      var sketchSel = dg.querySelector('.diagram-sketch-select');
+      if (themeSel && sketchSel) {
+        var showVariant = function () {
+          var theme = themeSel.value, sketch = sketchSel.value;
+          Array.prototype.forEach.call(cv.querySelectorAll('.diagram-theme-variant'), function (v) {
+            v.style.display = (v.getAttribute('data-theme') === theme &&
+                                v.getAttribute('data-sketch') === sketch) ? 'block' : 'none';
+          });
+          // El estilo 'sketch' puede variar levemente el tamaño real del SVG (trazo a mano) —
+          // reajustar zoom/centrado tras el cambio, no solo al abrir el diagrama.
+          fit();
+        };
+        themeSel.addEventListener('change', showVariant);
+        sketchSel.addEventListener('change', showVariant);
+      }
+
+      fit();
+    });
+  }
+})();
+</script>
+</body>
+</html>

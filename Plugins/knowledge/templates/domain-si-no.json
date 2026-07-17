@@ -1,0 +1,15 @@
+{
+  "name": "domain-si-no",
+  "description": "Dominio booleano Si/No",
+  "objectType": "Domain",
+  "actions": [
+    { "type": "CREATE_OBJECT", "parameters": { "name": "DominioSiNo", "type": "Domain", "description": "Dominio booleano Si/No" } }
+  ],
+  "codeBlock": {
+    "objectName": "DominioSiNo",
+    "objectType": "Domain",
+    "variables": [],
+    "rules": [],
+    "source": ""
+  }
+}

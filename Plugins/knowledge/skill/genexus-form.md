@@ -1,0 +1,59 @@
+<!-- skill -->
+# Form — Skill de Acción
+
+## Triggers
+Activar cuando el usuario pide:
+- "agrega un campo al formulario"
+- "agrega un botón"
+- "agrega una grilla / grid"
+- "agrega un combo / select"
+- "modifica el layout del WebPanel"
+- "el WebPanel necesita un campo de tipo..."
+- "agrega un checkbox / switch / slider"
+- "el formulario necesita mostrar una lista"
+
+## RAG de referencia
+Leer antes de actuar: `knowledge/rag/genexus-form-rag.md`
+
+## Secuencia de herramientas
+
+### Caso: Agregar control Edit a un WebPanel existente
+1. `check_object_exists` (objectName, objectType="WebPanel")
+2. `get_variables_part` → verificar si ya existe la variable vinculada al control
+3. Si falta: `add_variable` (name, dataType)
+4. `get_events_part` → revisar si ya hay lógica que use esa variable
+5. `set_part_content` (part="EventsPart") → agregar o modificar lógica del evento si es necesario
+6. Validar contra `knowledge/standards/form_standard.md`
+
+### Caso: Agregar Grid con datos dinámicos
+1. `check_object_exists` (objectName, objectType="WebPanel")
+2. `get_variables_part` → verificar variable Collection of SDT para el source del Grid
+3. Si falta: `add_sdt_variable` (name, sdtType, isCollection=true)
+4. `get_events_part` → revisar evento Start donde se cargan los datos
+5. `set_part_content` (part="EventsPart") → agregar carga de datos en Start o evento específico
+6. Verificar que el Grid tenga columnas con headers definidos
+
+### Caso: Agregar Button con evento
+1. `check_object_exists` (objectName, objectType="WebPanel")
+2. `get_events_part` → leer eventos actuales
+3. `add_event` (eventName) → agregar el evento del botón SIN borrar eventos existentes
+4. `set_part_content` → agregar lógica dentro del nuevo evento
+5. Verificar que el botón referencie el evento correcto
+
+### Caso: Agregar ComboBox con opciones
+1. `check_object_exists` (objectName, objectType="WebPanel")
+2. `get_variables_part` → verificar variable vinculada al combo
+3. Si falta: `add_variable` (name, dataType)
+4. `get_events_part` → revisar si el evento Start inicializa el valor por defecto
+5. `set_part_content` → completar lógica de inicialización si aplica
+
+## Validación obligatoria
+Aplicar `knowledge/standards/form_standard.md`.
+
+## Restricciones críticas
+- Todo control Edit DEBE tener variable vinculada — sin variable no captura ni muestra datos (error R1)
+- Todo Button DEBE tener evento asignado — botón sin evento no hace nada (error R2)
+- Grid sin columnas definidas no muestra datos (error R3)
+- Usar `add_event` para agregar eventos — NUNCA sobrescribir EventsPart completo si ya tiene eventos
+- ComboBox debe tener lista de opciones o source definido (regla R6 del standard)
+- Variables siempre declaradas antes de usarlas en controles — verificar VariablesPart primero

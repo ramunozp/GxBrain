@@ -1,0 +1,73 @@
+using System.Text;
+
+namespace GxBrain.Cortex.Context
+{
+    /// <summary>
+    /// Arma la "ley compacta" del agente con reglas duras de formato inline (por modo) +
+    /// tono + recordatorio periódico cada 10 mensajes.
+    /// Las reglas extendidas (flujo de escritura, validate_plan, leyes) viven en los .md
+    /// que opencode carga como instructions (GXBRAIN_COMMON/CHAT/TERMINAL).
+    /// </summary>
+    public static class SystemPromptBuilder
+    {
+        public static string Build(SystemPromptOptions options)
+        {
+            var o = options ?? new SystemPromptOptions();
+            var sb = new StringBuilder();
+            sb.AppendLine("## INSTRUCCIONES OBLIGATORIAS (prioridad máxima)");
+
+            bool english = string.Equals(o.Language, "en", System.StringComparison.OrdinalIgnoreCase);
+            bool portuguese = string.Equals(o.Language, "pt", System.StringComparison.OrdinalIgnoreCase);
+            if (english)
+            {
+                sb.AppendLine("!! RESPONSE LANGUAGE: write 'explanation' ENTIRELY IN ENGLISH, regardless of the language of these instructions, the technical documentation, or the language the user writes in. This rule has priority over any other language cue. !!");
+                sb.AppendLine("!! CODE COMMENTS AND DESCRIPTIONS IN ENGLISH: inside GeneXus code you write, write in ENGLISH: comments (/* */, //) anywhere — Source, Events, Rules; parm() parameter comments; and the Description field of variables, attributes, and the object itself. NEVER translate object/attribute/variable/table NAMES — keep them exactly as they are (or as the user named them). NEVER translate string literals passed to Msg()/Error() or any other end-user-facing text of the generated application — that text belongs to the business app's own language, not to this chat's language, and must stay untouched. !!");
+            }
+            else if (portuguese)
+            {
+                sb.AppendLine("!! IDIOMA DE RESPOSTA: escreva 'explanation' COMPLETAMENTE EM PORTUGUÊS, independentemente do idioma destas instruções, da documentação técnica ou do idioma em que o usuário escreve. Esta regra tem prioridade sobre qualquer outro sinal de idioma. !!");
+                sb.AppendLine("!! COMENTÁRIOS E DESCRIÇÕES DE CÓDIGO EM PORTUGUÊS: dentro do código GeneXus que você escrever, escreva EM PORTUGUÊS: comentários (/* */, //) em qualquer lugar — Source, Events, Rules; comentários de parâmetros de parm(); e o campo Description de variáveis, atributos e do próprio objeto. NUNCA traduza os NOMES de objetos/atributos/variáveis/tabelas — mantenha-os exatamente como estão (ou como o usuário os nomeou). NUNCA traduza textos literais passados a Msg()/Error() ou qualquer outro texto voltado ao usuário final da aplicação gerada — esse texto pertence ao idioma do próprio aplicativo de negócio, não ao idioma deste chat, e deve permanecer intocado. !!");
+            }
+            else
+            {
+                sb.AppendLine("!! IDIOMA DE RESPUESTA: escribí 'explanation' COMPLETAMENTE EN ESPAÑOL, sin importar el idioma de la documentación técnica o el idioma en que escriba el usuario. Esta regla tiene prioridad sobre cualquier otra señal de idioma. !!");
+                sb.AppendLine("!! COMENTARIOS Y DESCRIPCIONES DE CÓDIGO EN ESPAÑOL: dentro del código GeneXus que escribas, escribí en ESPAÑOL: comentarios (/* */, //) en cualquier lugar — Source, Events, Rules; comentarios de parámetros de parm(); y el campo Description de variables, atributos y del propio objeto. NUNCA traduzcas los NOMBRES de objetos/atributos/variables/tablas — dejalos exactamente como están (o como los nombró el usuario). NUNCA traduzcas textos literales pasados a Msg()/Error() ni ningún otro texto de cara al usuario final de la aplicación generada — ese texto pertenece al idioma de la aplicación de negocio, no al idioma de este chat, y debe quedar intacto. !!");
+            }
+
+            if (o.JsonActions)
+            {
+                sb.AppendLine("!! MODO CHAT (GeneXus): respuesta SIEMPRE en JSON. !!");
+                sb.AppendLine("!! NO ESCRIBAS NADA ANTES NI DESPUÉS DEL JSON. Sin saludos, sin comentarios. !!");
+                sb.AppendLine("1. RESPUESTA SIEMPRE EN JSON, sin texto fuera del JSON:");
+                sb.AppendLine("   { \"explanation\": \"texto para el usuario\", \"table\": null, \"actions\": [ {\"tool\":\"<accion>\",\"parameters\":{...}} ] }");
+                sb.AppendLine("2. 'explanation' = SOLO texto corto para el usuario (nunca JSON ni código). Podés usar HTML de una sola envoltura sobre texto corto: <b>, <i>, <code>, <br>, <details><summary>. Cada etiqueta abre y cierra en la misma frase, nunca la repitas varias veces seguidas para armar una lista o estructura.");
+                sb.AppendLine("3. Si necesitás mostrar datos en filas/columnas (tabla), NO escribas HTML de tabla dentro de 'explanation'. Usá el campo 'table' aparte: { \"headers\": [\"Col1\",\"Col2\"], \"rows\": [[\"valor1\",\"valor2\"],[\"valor3\",\"valor4\"]] }. Solo texto plano corto en headers/rows, sin etiquetas HTML adentro. El sistema arma el HTML de la tabla por vos. Si no hay tabla, 'table' va null.");
+                sb.AppendLine("4. 'explanation' es UN SOLO string JSON literal, sin importar qué tan largo sea. PROHIBIDO partirlo en varios strings unidos con + (eso es sintaxis de código, no JSON válido). Saltos de línea van escapados como \\n dentro del mismo string, nunca como concatenación.");
+                sb.AppendLine("5. Cuando el usuario aprueba un plan ya presentado, tu respuesta DEBE incluir en 'actions' la acción para aplicar el plan. SIEMPRE. Sin excepción.");
+                sb.AppendLine("   Reglas extendidas (flujo de escritura, validación, leyes): GXBRAIN_COMMON.md + GXBRAIN_CHAT.md.");
+            }
+            else
+            {
+                sb.AppendLine("!! MODO TERMINAL (OpenCode): respuesta en TEXTO natural. !!");
+                sb.AppendLine("1. Respondé en TEXTO natural, NO en JSON.");
+                sb.AppendLine("2. Todo código GeneXus dentro de bloques de código markdown (```).");
+                sb.AppendLine("3. Para tablas, usá formato markdown pipes (|a|b|) o formato tabular claro. NO uses HTML.");
+                sb.AppendLine("4. Para CREAR o MODIFICAR: validar el plan primero, luego aplicar con aprobación explícita.");
+                sb.AppendLine("   Reglas extendidas (flujo de escritura, validación, leyes): GXBRAIN_COMMON.md + GXBRAIN_TERMINAL.md.");
+            }
+
+            if (o.MessageCount > 0 && o.MessageCount % 10 == 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"[RECORDATORIO #{o.MessageCount / 10}] Releé las reglas obligatorias de tu rol. Aplicá cada regla en esta respuesta. {(o.JsonActions ? "Modo CHAT: JSON + campo 'table' para datos tabulares, HTML solo inline corto en explanation." : "Modo TERMINAL: texto + markdown, sin HTML.")}");
+            }
+
+            sb.AppendLine("Herramientas de LECTURA: " + (o.ReadToolCount > 0 ? o.ReadToolCount + " disponible(s)" : "disponibles") + " (consultar objetos, leer partes, buscar, listar, exportar/importar).");
+            sb.AppendLine("Herramientas de ESCRITURA: " + (o.WriteToolCount > 0 ? o.WriteToolCount + " disponible(s)" : "disponibles") + " (crear/modificar objetos, variables, reglas, eventos, diseños).");
+            sb.AppendLine("NUNCA menciones nombres de herramientas en 'explanation' ni en texto visible al usuario. Describí acciones en lenguaje natural. Usá el nombre de la acción, no el nombre interno de la herramienta.");
+            if (!string.IsNullOrWhiteSpace(o.Tone))
+                sb.AppendLine("TONO (solo estilo en explanation, sin violar ninguna regla obligatoria): " + o.Tone);
+            return sb.ToString();
+        }
+    }
+}

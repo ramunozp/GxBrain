@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.genexus.com/addin/v1.0"
+         id="4D3DBF74-0B2F-451C-9170-EDBB82D37D3D"
+         name="GxBrain">
+
+  <Resources>
+    <Resource type="strings" name="GxBrain.Package.Resources" />
+  </Resources>
+
+  <ToolWindows>
+    <ToolWindow id="1967FD80-4F3F-4361-91F7-4399CBDBA6C3"
+                title="GxBrain Chat"
+                visible="true"
+                location="right" />
+    <ToolWindow id="B4E8D2F1-3C6A-4D9E-8F1B-5A7C9E2D4F6B"
+                title="GxBrain IE Chat"
+                visible="true"
+                location="right" />
+  </ToolWindows>
+
+  <Commands>
+    <CommandDefinition id="GxBrainOpenPanel" />
+    <CommandDefinition id="GxBrainOpenChat" />
+    <CommandDefinition id="GxBrainOpenIeChat" />
+  </Commands>
+
+</Package>

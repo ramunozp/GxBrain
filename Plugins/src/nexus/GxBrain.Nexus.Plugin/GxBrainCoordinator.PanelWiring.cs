@@ -1,0 +1,607 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GxBrain.Core.Models;
+using GxBrain.Core.Localization;
+using GxBrain.Logging;
+using GxBrain.Nexus.Panel;
+using GxBrain.Nexus.Tools.Context;
+using GxBrain.Nexus.Tools.Infrastructure;
+using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Cortex.Context;
+using GxBrain.Nexus.Plugin.Mcp;
+using GxBrain.Core.Tones;
+using GxBrain.Core.Interfaces;
+using GxBrain.Core.Tools;
+using GxBrain.Memory.SqlServer;
+using GxBrain.Nexus.Plugin.Mcp.Execution;
+using GxBrain.Nexus.Plugin.Mcp.Diff;
+using GxBrain.Sentinel;
+using GxBrain.Sentinel.Execution;
+using Artech.Architecture.UI.Framework.Services;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace GxBrain.Nexus.Plugin
+{
+    public partial class GxBrainCoordinator
+    {
+        public void WireIePanel(GxBrainIePanel panel)
+        {
+            if (panel == null) return;
+            GxBrain.Nexus.Panel.GxBrainIePanel.Pending = null;
+            _iePanel = panel;
+            _historySentToIe = false;
+            panel.GetWorkDir = () => GxBrainDir();
+
+            panel.OnProcessMessage = (json) =>
+            {
+                try
+                {
+                    var msg = JObject.Parse(json);
+                    var type = (string)msg["type"];
+                    var id   = (string)msg["id"];
+                    var prms = msg["params"] as JObject;
+
+                    switch (type)
+                    {
+                        case "init":
+                            EnsureSettings();
+                            var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
+                            panel.SendToJs(new { type = "initModels", models = JArray.Parse(modelsJson) });
+                            panel.SendToJs(new { type = "initSettings", settings = BuildSettingsJson() });
+                            EnsureContextBuildStarted();
+                            if (!string.IsNullOrWhiteSpace(_toneId))
+                                EnsureThinkingPhrases(_toneId);
+                            break;
+                        case "sendPrompt":
+                            var text = (string)prms?["text"];
+                            if (!string.IsNullOrEmpty(text))
+                            {
+                                if (_phaseOrch != null && _phaseOrch.IsActive)
+                                {
+                                    panel.SendToJs(new { type = "response", id, json = BuildPanelJson(Msg.PhasesRunningWait(_language), null, 0, 0, 0m) });
+                                    break;
+                                }
+                                var capturedId = id;
+                                var capturedPanel = panel;
+                                var phrase = PickThinkingPhrase();
+                                capturedPanel.SendToJs(new { type = "thinking", text = phrase });
+                                Task.Run(() =>
+                                {
+                                    var result = ProcessPrompt(text);
+                                    AccumulateFromResponse(result);
+                                    SendStatsToIe();
+                                    capturedPanel.SendToJs(new { type = "response", id = capturedId, json = result });
+                                });
+                            }
+                            break;
+                        case "setModel":
+                            var model = (string)prms?["model"];
+                            if (!string.IsNullOrWhiteSpace(model)) { EnsureSettings(); _model = model; _gxSettings.ChatModel = model; _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings); LoadStatsForModel(model); SendStatsToIe(); }
+                            break;
+                        case "confirmPlan":
+                            var aj = (string)prms?["aj"];
+                            if (!string.IsNullOrEmpty(aj))
+                            {
+                                // HandleApprove ahora puede bloquear (ShowDiffBlocking espera el click del
+                                // usuario en la ventana de diff). Este handler corre en el hilo de UI del
+                                // WebBrowser (window.external) — bloquear ACÁ significa que el propio hilo
+                                // de UI queda esperando una acción que se despacha... al hilo de UI. Deadlock
+                                // total, GeneXus se cuelga entero. Tiene que correr en background.
+                                var capturedId = id;
+                                var capturedPanel = panel;
+                                System.Threading.Tasks.Task.Run(() =>
+                                {
+                                    var ok = HandleApprove(aj);
+                                    capturedPanel.SendToJs(new { type = "response", id = capturedId, json = JsonConvert.SerializeObject(new { ok }) });
+                                });
+                            }
+                            break;
+                        case "cancelPlan":
+                            // El usuario descartó el plan (botón ✗ Cancelar) — deja de estar pendiente,
+                            // así un pedido nuevo no queda bloqueado esperando una tarjeta que ya no importa.
+                            ClearPendingPlan();
+                            panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = true }) });
+                            break;
+                        case "stopPrompt":
+                            // Botón "Detener" durante 'pensando...': corta el prompt en curso (LLM +
+                            // ciclos de Sentinel) para que el panel quede libre de inmediato — antes la
+                            // única forma de interrumpirlo era cerrar GeneXus. El propio Task.Run de
+                            // 'sendPrompt' recibe la OperationCanceledException, ProcessPrompt la
+                            // convierte en el mensaje "⏹ Operación cancelada." y llega solo por su cauce
+                            // normal — acá solo hace falta pedir la cancelación y confirmar el pedido.
+                            //
+                            // Bug real, reproducido: el turno de chat en sí usa _chatSessionId como clave
+                            // de sesión ante OpenCodeHttpClient, PERO Sentinel (ValidateAndCorrect →
+                            // SentinelSvc.AskLlmToCorrect) llama a Run() con _session.SessionId — una clave
+                            // DISTINTA. Como la mayoría del tiempo de espera real ocurre justo en la
+                            // corrección de Sentinel (ciclos largos), cancelar solo _chatSessionId fallaba
+                            // en silencio casi siempre: no encontraba ningún CTS activo con esa clave. Se
+                            // intentan ambas — cancelar una clave sin llamada activa es un no-op inocuo.
+                            Log.Info($"[GxBrain] stopPrompt recibido. Intentando cancelar sesiones chat='{_chatSessionId}' kb='{_session.SessionId}'.");
+                            var stoppedChat = _llmClient?.CancelRun(_chatSessionId ?? _session.SessionId) ?? false;
+                            var stoppedKb   = _llmClient?.CancelRun(_session.SessionId) ?? false;
+                            var stoppedOk   = stoppedChat || stoppedKb;
+                            Log.Info($"[GxBrain] stopPrompt resultado: chat={stoppedChat} kb={stoppedKb}.");
+                            panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = stoppedOk }) });
+                            break;
+                        case "confirmPhasePlan":
+                            var phJson = (string)prms?["phases"];
+                            if (!string.IsNullOrEmpty(phJson))
+                            {
+                                var phOk = HandleConfirmPhasePlan(phJson);
+                                panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = phOk }) });
+                            }
+                            else
+                            {
+                                panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = false }) });
+                            }
+                            break;
+                        case "confirmDocsSections":
+                            var dpsView     = (string)prms?["view"];
+                            var dpsFuncArr  = prms?["funcional"] as JArray;
+                            var dpsTecArr   = prms?["tecnico"] as JArray;
+                            var dpsSketch   = (bool?)prms?["sketch"] ?? false;
+                            var dpsAnimate  = (bool?)prms?["animate"] ?? true;
+                            var dpsShadow   = (bool?)prms?["shadow"] ?? false;
+                            if (!string.IsNullOrEmpty(dpsView))
+                            {
+                                var dpsFunc = dpsFuncArr?.Select(t => (string)t).ToList();
+                                var dpsTec  = dpsTecArr?.Select(t => (string)t).ToList();
+                                var dpsMsg  = ConfirmDocsSections(dpsView, dpsFunc, dpsTec, dpsSketch, dpsAnimate, dpsShadow);
+                                // Mismo bug de fondo que el picker (ver DetectDocsRequest en
+                                // Chat.cs): esta confirmación tampoco pasaba por SaveHistory —
+                                // se guarda acá también para que el historial de una sesión de
+                                // generación de reportes no quede completamente vacío.
+                                var dpsSectionsCount = (dpsFunc?.Count ?? 0) + (dpsTec?.Count ?? 0);
+                                SaveHistory(Msg.ConfirmedDocsGeneration(_language, dpsView, dpsSectionsCount), dpsMsg);
+                                panel.SendToJs(new { type = "response", id, json = BuildPanelJson(dpsMsg, 0, 0, 0m) });
+                            }
+                            else
+                            {
+                                panel.SendToJs(new { type = "response", id, json = BuildPanelJson(Msg.ViewNotSpecified(_language), 0, 0, 0m) });
+                            }
+                            break;
+                        case "saveApiKey":
+                            var provApi = (string)prms?["provider"];
+                            var keyApi  = (string)prms?["key"];
+                            if (!string.IsNullOrEmpty(provApi) && !string.IsNullOrEmpty(keyApi))
+                            { EnsureSettings(); _settingsSvc.SaveApiKey(provApi, keyApi); WriteOpencodeAuthKey(provApi, keyApi); }
+                            panel.SendToJs(new { type = "response", id, json = "true" });
+                            break;
+                        case "saveSettings":
+                            var settingsJson = (string)prms?["settings"];
+                            if (!string.IsNullOrEmpty(settingsJson)) HandleSaveSettings(settingsJson);
+                            break;
+                        case "checkAuth":
+                            var provCk = (string)prms?["provider"];
+                            var rowCk  = (string)prms?["row"] ?? "chat";
+                            if (!string.IsNullOrEmpty(provCk))
+                            { EnsureSettings(); var hasKey = HasOpencodeAuthKey(provCk) || !string.IsNullOrEmpty(_settingsSvc.GetApiKey(provCk)); panel.SendToJs(new { type = "keyStatus", row = rowCk, ok = hasKey, provider = provCk }); }
+                            break;
+                        case "newSession":
+                            _messageCount = 0;
+                            // "Nueva sesión" tiene que resetear TODO, no solo el historial visual — si
+                            // había una fase activa (ej. colgada, la razón más probable de que alguien
+                            // busque escapar con este botón), seguía corriendo en segundo plano aunque la
+                            // sesión visual fuera "nueva". La aborta con rollback antes de arrancar de cero.
+                            if (_phaseOrch != null && _phaseOrch.IsActive)
+                            {
+                                var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper);
+                                Log.Warn($"[GxBrain] Nueva sesión pedida con fase activa — abortada. Revertidas {reverted} fase(s).");
+                            }
+                            ClearPendingPlan();
+                            try { if (_memory != null) _chatSessionId = _memory.NewSessionWithEnv(_session.KbPath, _session.EnvironmentPath); }
+                            catch (Exception ex) { Log.Warn("[GxBrain] IeNewSession: " + ex.Message); }
+                            break;
+                        case "getModel":
+                            EnsureSettings();
+                            panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(_model ?? "") });
+                            break;
+                        case "getServeAuth":
+                            panel.SendToJs(new { type = "response", id, json = "{\"password\":\"\"}" });
+                            break;
+                    }
+                }
+                catch (Exception ex) { Log.Warn("[GxBrain] IePanel message: " + ex.Message); }
+            };
+            panel.OnPanelReady = () =>
+            {
+                Log.Info("[GxBrain] IePanel OnPanelReady _contextReady=" + _contextReady + " _summary=" + !string.IsNullOrEmpty(_summary));
+                EnsureSettings();
+                try
+                {
+                    var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
+                    panel.SendToJs(new { type = "initModels", models = JArray.Parse(modelsJson) });
+                }
+                catch (Exception ex) { Log.Warn("[GxBrain] IeModels: " + ex.Message); }
+                panel.SendToJs(new { type = "initSettings", settings = BuildSettingsJson() });
+                SendStatsToIe();
+                if (!string.IsNullOrEmpty(_model))
+                    panel.SendToJs(new { type = "setModel", model = _model });
+                try
+                {
+                    // Log detallado (bug real reportado 2026-07-16: reabrir GeneXus después de
+                    // generar un reporte cargaba el chat vacío, sin evidencia de POR QUÉ en el log
+                    // — no había ninguna línea que dijera si esto se ejecutó, si encontró
+                    // entradas, o si el JSON armado vino vacío). Con esto, la próxima vez que pase
+                    // el log dice exactamente en qué paso se perdió el historial.
+                    if (_memory == null)
+                    {
+                        Log.Warn("[GxBrain] IeHistory: _memory es null — no hay conexión a BD, no se puede restaurar historial.");
+                    }
+                    else if (string.IsNullOrEmpty(_chatSessionId))
+                    {
+                        Log.Warn("[GxBrain] IeHistory: _chatSessionId vacío en OnPanelReady — no se puede restaurar historial.");
+                    }
+                    else
+                    {
+                        var entries = _memory.GetRecentHistory(_chatSessionId, 20)?.ToList();
+                        Log.Info($"[GxBrain] IeHistory: sesión={_chatSessionId} GetRecentHistory devolvió {entries?.Count ?? 0} entrada(s).");
+                        var histJson = BuildHistoryJson(entries);
+                        if (!string.IsNullOrEmpty(histJson))
+                        {
+                            panel.SendToJs(new { type = "initHistory", history = histJson });
+                            _historySentToIe = true;
+                            Log.Info($"[GxBrain] IeHistory: initHistory enviado ({histJson.Length} chars).");
+                        }
+                        else
+                        {
+                            Log.Warn("[GxBrain] IeHistory: BuildHistoryJson devolvió vacío/null — no se envía initHistory.");
+                        }
+                    }
+                }
+                catch (Exception ex) { Log.Warn("[GxBrain] IeHistory: " + ex.Message); }
+                if (_contextReady)
+                {
+                    panel.SendToJs(new { type = "contextProgress", detail = _lastDetail ?? Msg.ContextReady(_language), done = true });
+                    if (!string.IsNullOrEmpty(_summary))
+                        panel.SendToJs(new { type = "firstMessage", text = _summary });
+                }
+                else
+                {
+                    EnsureContextBuildStarted();
+                    if (_contextReady)
+                    {
+                        panel.SendToJs(new { type = "contextProgress", detail = _lastDetail ?? Msg.ContextReady(_language), done = true });
+                        if (!string.IsNullOrEmpty(_summary))
+                            panel.SendToJs(new { type = "firstMessage", text = _summary });
+                    }
+                }
+            };
+            if (panel.IsReady)
+            {
+                Log.Info("[GxBrain] WireIePanel: panel ya listo, invocando OnPanelReady.");
+                panel.FlushPending();
+                panel.OnPanelReady?.Invoke();
+            }
+        }
+
+        // ── Generación del contexto de la KB ──────────────────────────────────
+
+        private void EnsureContextBuildStarted()
+        {
+            if (_ctxStarted) return;
+            _ctxStarted = true;
+
+            var ui = GxBrainPackage.UiSyncContext;
+            var timeoutCts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+
+            // Watchdog: si el build excede el timeout, forzar estado listo con error.
+            // El registro se cancela automáticamente cuando timeoutCts se dispose en el finally.
+            timeoutCts.Token.Register(() =>
+            {
+                Log.Warn("[GxBrain] Context build cancelado por timeout (5 min).");
+                _contextReady = true;
+                PostProgress(Msg.ContextCancelledTimeout(_language), true);
+            });
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    var baseDir = !string.IsNullOrEmpty(_session.EnvironmentPath)
+                        ? _session.EnvironmentPath
+                        : Path.GetTempPath();
+                    // Convención del proyecto (igual que los designs en DesignPaths): {environment}/web/GxBrain/...
+                    var ctxDir = Path.Combine(baseDir, "web", "GxBrain", "context");
+
+                    var store   = new ContextStore(ctxDir);
+                    var reader  = new UiKbReader(new KbReader(), ui);   // lee la KB en el hilo de UI
+                    var content = new UiObjectContentReader(new KbObjectContentReader(), ui); // contenido del objeto en foco
+                    var knowledgePath = ComputeKnowledgePath();
+                    // Conocimiento custom del usuario: {environment}/web/GxBrain/rag|skill/<tipo>_<contexto>.md,
+                    // se suma al rag/skill base del plugin (ver KnowledgeLoader.LoadCustomKnowledge).
+                    var customKnowledgePath = Path.Combine(baseDir, "web", "GxBrain");
+                    _ctxSvc = new ContextService(reader, store, this, content, knowledgePath, customKnowledgePath); // 'this' = IContextProgress
+
+                    var result = _ctxSvc.Build(_language);
+                    _summary = BuildSummary(result, _language);
+                    _contextReady = true;
+                    _iePanel?.SendToJs(new { type = "contextProgress", detail = Msg.ContextReady(_language), done = true });
+                    PostFirst(_summary);
+                    PushHistoryToActive();   // front ya cargado → el historial llega y queda listo para "Iniciar"
+                    StartRefreshTimer();
+                    var gxBrainDir = Path.Combine(baseDir, "web", "GxBrain");
+                    StartHttpServer(gxBrainDir);
+                    // Re-escribir el rol del agente ahora que el resumen de la KB existe
+                    // (si el guard de StartHttpServer ya había corrido sin summary).
+                    WriteAgentInstructions(gxBrainDir);
+                    Log.Info("[GxBrain] Contexto generado.");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("[GxBrain] Error generando contexto.", ex);
+                    _contextReady = true; // no bloquear el chat para siempre si falla
+                    PostProgress("No se pudo generar el contexto: " + ex.Message, true);
+                }
+                finally
+                {
+                    timeoutCts.Dispose();
+                }
+            });
+        }
+
+        // Envía el historial de la sesión persistente al panel activo. El front lo guarda y lo pinta
+        // recién al apretar "Iniciar" — no oculta el welcome ni pinta solo.
+        private void PushHistoryToActive()
+        {
+            if (_historySentToIe) return;
+            if (_memory == null || string.IsNullOrEmpty(_chatSessionId)) return;
+            string json;
+            try { json = BuildHistoryJson(_memory.GetRecentHistory(_chatSessionId, 20)); }
+            catch (Exception ex) { Log.Warn("[GxBrain] PushHistory build: " + ex.Message); return; }
+            if (string.IsNullOrEmpty(json)) return;
+            _historySentToIe = true;
+            _iePanel?.SendToJs(new { type = "initHistory", history = json });
+        }
+
+        // IContextProgress: ContextService reporta progreso por acá.
+        public void Report(ContextProgressEvent ev) => PostProgress(ev?.Detail ?? "", ev != null && ev.Done);
+
+        private void PostProgress(string detail, bool done)
+        {
+            _lastDetail = detail;
+            if (done) _contextReady = true;
+            _iePanel?.SendToJs(new { type = "contextProgress", detail, done });
+        }
+
+        private void PostFirst(string markdown)
+        {
+            _iePanel?.SendToJs(new { type = "firstMessage", text = markdown });
+        }
+
+        // header opcional: sin un título claro por mensaje, las tarjetas de fase se mezclan en el chat
+        // y es fácil perderse dónde terminó una fase y empezó la siguiente — sobre todo con varias
+        // fases seguidas, todas con forma de tarjeta y sin nada que las separe visualmente.
+        // footer opcional: el llamador decide el texto según lo que YA sabe que va a pasar (avanza sola,
+        // reintenta, o aborta pidiendo respuesta) — antes se adivinaba acá mismo con un texto fijo
+        // ("no hace falta que respondas") apenas viendo que no había acciones, sin saber el desenlace
+        // real; eso hizo que el aviso quedara mostrando "no hace falta que respondas" un instante antes
+        // de que el plan abortara pidiéndole al usuario que elija cómo seguir (bug real, reportado).
+        private void PostPhaseResult(string panelJson, string header = null, string footer = null)
+        {
+            if (!string.IsNullOrEmpty(header) || !string.IsNullOrEmpty(footer))
+            {
+                try
+                {
+                    var jo = JObject.Parse(panelJson);
+                    var expl = (string)jo["explanation"] ?? "";
+                    if (!string.IsNullOrEmpty(footer))
+                        expl += "<br><br><i>(" + footer + ")</i>";
+                    jo["explanation"] = (header ?? "") + expl;
+                    panelJson = jo.ToString(Formatting.None);
+                }
+                catch (Exception ex) { Log.Warn("[GxBrain] PostPhaseResult: no se pudo agregar header/footer. " + ex.Message); }
+            }
+            _iePanel?.SendToJs(new { type = "phaseMessage", json = panelJson });
+        }
+
+        // Aviso de "pensando" para la ejecución de una fase: a diferencia de sendPrompt (que muestra
+        // el indicador desde el JS antes de llamar), ExecuteNextPhase corre en background sin que el
+        // usuario haya tocado nada — sin este push, no hay forma de saber que algo está corriendo.
+        private void PostPhaseThinking(int number, int total, string description)
+        {
+            _iePanel?.SendToJs(new { type = "phaseThinking", number, total, text = description });
+        }
+
+        // Empuje de progreso EN VIVO durante los ciclos de corrección de Sentinel — antes el usuario
+        // veía "Fase X/Y: <descripción>" clavado en pantalla durante toda la corrección (que puede
+        // tardar minutos, varios ciclos, reintentos por timeout) sin ninguna señal de que seguía vivo.
+        // No toca #progTrack (la barra de fases) — solo actualiza el texto del bubble de "pensando",
+        // funciona igual dentro de una fase o en un sendPrompt normal.
+        private void PostSentinelProgress(string text)
+        {
+            _iePanel?.SendToJs(new { type = "sentinelProgress", text });
+        }
+
+        // Agrupa las acciones ejecutadas por objeto y genera un resumen legible en markdown.
+        // Ej: "- Transaction:Cliente → Modificadas Parts: Rules, Events. Evento 'Start' agregado."
+        private string BuildInterventionSummaryMarkdown(System.Collections.Generic.List<ToolCallEntry> actions)
+        {
+            if (actions == null || actions.Count == 0) return null;
+
+            var groups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<ToolCallEntry>>();
+            foreach (var a in actions)
+            {
+                if (a?.Parameters == null) continue;
+                var name = a.Parameters.TryGetValue("objectName", out var n) ? n?.ToString() ?? "" : "";
+                var type = a.Parameters.TryGetValue("objectType", out var t) ? t?.ToString() ?? "" : "";
+                var key = name + "|" + type;
+                if (!groups.ContainsKey(key))
+                    groups[key] = new System.Collections.Generic.List<ToolCallEntry>();
+                groups[key].Add(a);
+            }
+
+            if (groups.Count == 0) return null;
+
+            var lines = new System.Collections.Generic.List<string> { "**Objetos intervenidos:**" };
+
+            foreach (var kv in groups)
+            {
+                var parts = kv.Value;
+                var name  = kv.Key.Split('|')[0];
+                var type  = kv.Key.Split('|')[1];
+                var header = string.IsNullOrEmpty(type) ? name : type + ":" + name;
+                var bullets = new System.Collections.Generic.List<string>();
+
+                // Acción principal (CRUD)
+                foreach (var a in parts)
+                {
+                    var tool = a.Tool;
+                    if (tool == "create_object") { bullets.Add("Creado"); break; }
+                    if (tool == "delete_object") { bullets.Add("Eliminado"); break; }
+                    if (tool == "rename_object")
+                    {
+                        var nn = a.Parameters.TryGetValue("newObjectName", out var nno) ? nno?.ToString() : "?";
+                        bullets.Add("Renombrado a " + nn); break;
+                    }
+                    if (tool == "move_object_to_folder")
+                    {
+                        var tf = a.Parameters.TryGetValue("targetFolder", out var tfo) ? tfo?.ToString() : "?";
+                        bullets.Add("Movido a " + tf); break;
+                    }
+                }
+
+                // Modificaciones específicas
+                foreach (var a in parts)
+                {
+                    var tool = a.Tool;
+                    if (tool == "create_object" || tool == "delete_object" || tool == "rename_object" || tool == "move_object_to_folder")
+                        continue;
+
+                    if (tool == "set_part_content")
+                    {
+                        var pn = a.Parameters.TryGetValue("partName", out var pno) ? pno?.ToString() : null;
+                        if (string.IsNullOrEmpty(pn)) continue;
+                        var prefix = "Modificadas Parts:";
+                        var idx = bullets.FindIndex(b => b.StartsWith(prefix));
+                        if (idx < 0) bullets.Add(prefix + " " + pn);
+                        else if (!bullets[idx].Contains(pn)) bullets[idx] += ", " + pn;
+                    }
+                    else if (tool == "add_event")
+                    {
+                        var en = a.Parameters.TryGetValue("eventName", out var eno) ? eno?.ToString() : "?";
+                        bullets.Add("Evento '" + en + "' agregado");
+                    }
+                    else if (tool == "add_variable")
+                    {
+                        var vn = a.Parameters.TryGetValue("variableName", out var vno) ? vno?.ToString() : "?";
+                        bullets.Add("Variable &" + vn + " agregada");
+                    }
+                    else if (tool == "remove_variable")
+                    {
+                        var vn = a.Parameters.TryGetValue("variableName", out var vno) ? vno?.ToString() : "?";
+                        bullets.Add("Variable &" + vn + " eliminada");
+                    }
+                    else if (tool == "update_variable")
+                    {
+                        var vn = a.Parameters.TryGetValue("variableName", out var vno) ? vno?.ToString() : "?";
+                        bullets.Add("Variable &" + vn + " modificada");
+                    }
+                    else if (tool == "add_rule")
+                    {
+                        var rl = a.Parameters.TryGetValue("rule", out var rlo) ? rlo?.ToString() : "?";
+                        var shortRule = rl.Length > 60 ? rl.Substring(0, 57) + "..." : rl;
+                        bullets.Add("Regla '" + shortRule + "' agregada");
+                    }
+                    else if (tool == "add_sdt_variable" || tool == "add_sdt_item")
+                    {
+                        var vn = a.Parameters.TryGetValue("variableName", out var vno) ? vno?.ToString() : null;
+                        var si = a.Parameters.TryGetValue("sdtItemName", out var sio) ? sio?.ToString() : null;
+                        var label = vn ?? si ?? "?";
+                        bullets.Add((tool == "add_sdt_variable" ? "Variable SDT &" : "Item SDT ") + label + " agregado");
+                    }
+                    else if (tool == "add_transaction_attribute")
+                    {
+                        var at = a.Parameters.TryGetValue("attributeName", out var ato) ? ato?.ToString() : "?";
+                        bullets.Add("Atributo " + at + " agregado");
+                    }
+                    else if (tool == "add_transaction_level")
+                    {
+                        var ln = a.Parameters.TryGetValue("levelName", out var lno) ? lno?.ToString() : "?";
+                        bullets.Add("Nivel " + ln + " agregado");
+                    }
+                    else if (tool == "table_manage_index")
+                    {
+                        var ix = a.Parameters.TryGetValue("indexName", out var ixo) ? ixo?.ToString() : "?";
+                        bullets.Add("Índice " + ix + " gestionado");
+                    }
+                    else if (tool == "update_object_property")
+                    {
+                        var pn = a.Parameters.TryGetValue("propertyName", out var pno) ? pno?.ToString() : "?";
+                        bullets.Add("Propiedad " + pn + " actualizada");
+                    }
+                    else if (tool == "set_webform_content")
+                    {
+                        bullets.Add("WebForm actualizado");
+                    }
+                    else if (tool == "set_usercontrol_source")
+                    {
+                        bullets.Add("UserControl actualizado");
+                    }
+                    else if (tool == "add_menu_option")
+                    {
+                        bullets.Add("Opción de menú agregada");
+                    }
+                    else if (tool == "add_external_method")
+                    {
+                        bullets.Add("Método externo agregado");
+                    }
+                    else if (tool == "add_theme_style" || tool == "add_theme_color")
+                    {
+                        bullets.Add("Tema actualizado");
+                    }
+                    else if (tool == "add_dataselector_condition")
+                    {
+                        bullets.Add("Condición DataSelector agregada");
+                    }
+                    else
+                    {
+                        var ds = DescribeActionFriendly(a);
+                        if (!string.IsNullOrEmpty(ds))
+                            bullets.Add(ds);
+                    }
+                }
+
+                if (bullets.Count == 0) bullets.Add("Modificado");
+                lines.Add("- " + header + " → " + string.Join(". ", bullets));
+            }
+
+            return string.Join("\n", lines);
+        }
+
+        private void PostActionSummary(System.Collections.Generic.List<ToolCallEntry> actions)
+        {
+            var md = BuildInterventionSummaryMarkdown(actions);
+            if (!string.IsNullOrEmpty(md))
+                _iePanel?.SendToJs(new { type = "actionSummary", text = md });
+        }
+
+        private void StartRefreshTimer()
+        {
+            try
+            {
+                long ms = (long)Math.Max(1, _refreshHours) * 3600 * 1000;
+                _ctxTimer = new Timer(_ => SafeRefresh(), null, ms, ms);
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] StartRefreshTimer: " + ex.Message); }
+        }
+
+        private void SafeRefresh()
+        {
+            try
+            {
+                var diff = _ctxSvc?.Refresh(_language);
+                if (diff != null && diff.HasChanges)
+                    PostProgress(Msg.AutoRefreshContextUpdated(_language, diff.Added.Count, diff.Removed.Count, diff.Modified.Count), true);
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] Refresh: " + ex.Message); }
+        }
+    }
+}

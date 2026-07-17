@@ -1,0 +1,12 @@
+{
+  "name": "procedure-report",
+  "description": "Procedure con For Each e impresion",
+  "objectType": "Procedure",
+  "actions": [
+    { "type": "CREATE_OBJECT", "parameters": { "name": "{{ObjectName}}", "type": "Procedure", "description": "Reporte de {{Description}}" } },
+    { "type": "ADD_VARIABLE", "parameters": { "objectName": "{{ObjectName}}", "variableName": "&fechaInicio", "variableType": "Date" } },
+    { "type": "ADD_VARIABLE", "parameters": { "objectName": "{{ObjectName}}", "variableName": "&fechaFin", "variableType": "Date" } },
+    { "type": "ADD_RULE", "parameters": { "objectName": "{{ObjectName}}", "rule": "parm(in: &fechaInicio, in: &fechaFin);" } },
+    { "type": "UPDATE_SOURCE", "parameters": { "objectName": "{{ObjectName}}", "part": "source", "source": "For Each {{Transaction}}\n  Where {{Transaction}}Fecha >= &fechaInicio\n  Where {{Transaction}}Fecha <= &fechaFin\n  Print {{Transaction}}Info // {{Transaction}}Id, {{Transaction}}Nombre\nEndFor" } }
+  ]
+}

@@ -1,0 +1,478 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GxBrain.Core.Models;
+using GxBrain.Core.Localization;
+using GxBrain.Logging;
+using GxBrain.Nexus.Panel;
+using GxBrain.Nexus.Tools.Context;
+using GxBrain.Nexus.Tools.Infrastructure;
+using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Cortex.Context;
+using GxBrain.Nexus.Plugin.Mcp;
+using GxBrain.Core.Tones;
+using GxBrain.Core.Interfaces;
+using GxBrain.Core.Tools;
+using GxBrain.Memory.SqlServer;
+using GxBrain.Nexus.Plugin.Mcp.Execution;
+using GxBrain.Nexus.Plugin.Mcp.Diff;
+using GxBrain.Sentinel;
+using GxBrain.Sentinel.Execution;
+using Artech.Architecture.UI.Framework.Services;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace GxBrain.Nexus.Plugin
+{
+    public partial class GxBrainCoordinator
+    {
+
+        // ── REST interno (comunicación entre módulos) ─────────────────────────
+
+        // Arranca el server MCP (lo que opencode llama) en el puerto 5100+hash = el de mcp_port.txt.
+        // El mismo HttpListener sirve /context/prompt (el envelope que llegaría al LLM).
+        // Idempotente: si ya está iniciado, no re-bindea (evita el doble-bind del puerto).
+        private void StartHttpServer(string gxBrainDir)
+        {
+            if (_mcpServer != null) return;
+            int mcpPort = ComputePort(gxBrainDir);
+
+            // Pipeline de escritura (compartido por MCP y por el approve del Chat).
+            // _recycleBin/_memory: EnsureSettings() ya corrió antes de acá (ver Lifecycle.Start()),
+            // así que si hay connString ambos vienen resueltos. Antes se llamaba new ToolRegistry()
+            // sin argumentos → recycleBin/memory quedaban null, las tools de papelera e historial
+            // nunca se registraban y delete_object borraba siempre sin pasar por la papelera.
+            _toolsWrapper = new GxToolsWrapper(new ToolRegistry(_recycleBin, _memory));
+            // _phaseRollback: MISMO RollbackManager que usa PhaseOrchestrator — antes ExecutionEngine
+            // armaba uno propio y local, desconectado del que arma "deshacer todas las fases" (bug real,
+            // catastrófico: "se revirtieron N fases" no revertía nada). Ver comentario en ExecutionEngine.cs.
+            _execEngine   = new ExecutionEngine(_toolsWrapper, _phaseRollback);
+            _dryRun       = new DryRunEngine(_toolsWrapper);
+            _diffBuilder  = new DiffBuilder(_toolsWrapper);
+            _phaseOrch    = new PhaseOrchestrator(_phaseRollback);
+
+            try
+            {
+                // writeExecutor: las tools de escritura del MCP se rutean por DryRun → Execute (+ diff si es modify).
+                // validate_plan/apply_plan: flujo del Terminal (validar+corregir antes de mostrar; diff al aplicar).
+                // propose_phases/confirm_phases/get_phase_status/abort_phases: mismo PhaseOrchestrator que el Chat.
+                var server = new McpHttpServer(_toolsWrapper, BuildEnvelopeFor, ExecuteWriteAction,
+                    ValidatePlanForTerminal, ApplyPlanForTerminal, FlushPendingBatch,
+                    ProposePhasesForTerminal, ConfirmPhasesForTerminal, GetPhaseStatusForTerminal, AbortPhasesForTerminal,
+                    RunDocsPipelineForTerminal);
+                server.Start(_session, mcpPort);
+                _mcpServer = server; // solo si Start no tiró (bind OK)
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (MCP): " + ex.Message); }
+
+            // Motor LLM del Chat: opencode serve (lazy — arranca al primer prompt).
+            // El serve lee opencode.json del CWD (gxBrainDir), que apunta a este MCP.
+            try
+            {
+                if (_llmClient == null)
+                {
+                    EnsureOpencodeConfig(gxBrainDir, mcpPort);
+                    int servePort = ComputeServePort(gxBrainDir);
+                    _serveRunner = new Mcp.Runner.OpenCodeServeRunner();
+                    _serveRunner.SetPort(servePort);
+                    _llmClient = new Mcp.Runner.OpenCodeHttpClient(_serveRunner, null, gxBrainDir);
+                    // Sentinel necesita el LLM para corregir (camino del approve por lotes). Le damos también
+                    // el conocimiento (RAG + skills por tipo) para que corrija con los patrones reales, no a ciegas,
+                    // y un KbMemoryAccessor (objeto en foco + relaciones de 1er nivel, acotado) — con un accessor
+                    // (no la instancia directa) porque _ctxSvc todavía puede ser null acá y se resuelve recién al
+                    // usarse, tomando siempre el ContextService vigente.
+                    if (_dryRun != null)
+                        // customPath = gxBrainDir ({environment}/web/GxBrain): conocimiento custom del usuario
+                        // en rag/ y skill/, se suma al rag/skill base del plugin (KnowledgeLoader.LoadCustomKnowledge).
+                        _sentinel = new SentinelSvc(_llmClient, _dryRun, new KnowledgeLoader(ComputeKnowledgePath(), gxBrainDir),
+                            new KbMemoryAccessor(() => _ctxSvc));
+                    Log.Info($"[GxBrain] Motor LLM listo (serve puerto {servePort}, CWD {gxBrainDir}). Arranca al primer prompt.");
+                }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM): " + ex.Message); }
+        }
+
+        // Puerto del opencode serve: 4100-4999 con el MISMO hash que el MCP (alineados por KB).
+        private static int ComputeServePort(string path)
+        {
+            unchecked
+            {
+                int h = 23;
+                foreach (char c in path ?? string.Empty) h = h * 31 + c;
+                return 4100 + Math.Abs(h % 900);
+            }
+        }
+
+        // Escribe/mergea opencode.json en el CWD del serve con la entrada MCP de GxBrain.
+        // Mismo formato que GxBrain.Connect (Terminal), pero automático para el Chat.
+        private void EnsureOpencodeConfig(string gxBrainDir, int mcpPort)
+        {
+            try
+            {
+                Directory.CreateDirectory(gxBrainDir);
+                // Carpetas rag/skill del conocimiento custom del usuario + README explicando la convención
+                // <tipo>_<contexto>.md. Ver KnowledgeLoader.LoadCustomKnowledge para cómo se consumen.
+                KnowledgeLoader.EnsureCustomKnowledgeScaffold(gxBrainDir);
+                var path = Path.Combine(gxBrainDir, "opencode.json");
+                Newtonsoft.Json.Linq.JObject config;
+                if (File.Exists(path))
+                {
+                    var content = File.ReadAllText(path);
+                    config = string.IsNullOrWhiteSpace(content)
+                        ? new Newtonsoft.Json.Linq.JObject()
+                        : Newtonsoft.Json.Linq.JObject.Parse(content);
+                }
+                else config = new Newtonsoft.Json.Linq.JObject();
+
+                if (!(config["mcp"] is Newtonsoft.Json.Linq.JObject))
+                    config["mcp"] = new Newtonsoft.Json.Linq.JObject();
+
+                ((Newtonsoft.Json.Linq.JObject)config["mcp"])["gxbrain"] = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["type"]    = "remote",
+                    ["url"]     = $"http://localhost:{mcpPort}",
+                    ["enabled"] = true,
+                    ["timeout"] = 600000,
+                    // Identifica ante McpHttpServer que estas llamadas vienen del opencode serve que
+                    // GxBrain lanza para el Chat — sin esto, el servidor no puede distinguir una
+                    // confirmación de fase que llegó por el tool MCP (en vez del botón del panel) de
+                    // una que vino de una Terminal externa real, y terminaba tratando al Chat como
+                    // Terminal (no auto-avanzaba de fase, quedaba trabado tras la fase 1).
+                    ["headers"] = new Newtonsoft.Json.Linq.JObject { ["X-GxBrain-Origin"] = "chat" }
+                };
+
+                // Agente liviano para DecomposeIntoPhases: solo tiene que leer el texto del pedido y
+                // devolver un array JSON, no necesita tocar la KB. Sin tools, no puede irse a llamar
+                // get_context/get_source_part por su cuenta y alargar la llamada más allá del timeout.
+                if (!(config["agent"] is Newtonsoft.Json.Linq.JObject))
+                    config["agent"] = new Newtonsoft.Json.Linq.JObject();
+                ((Newtonsoft.Json.Linq.JObject)config["agent"])[PhaseDecomposeAgent] = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["description"] = "Descomposición liviana de pedidos complejos en fases (sin acceso a herramientas)",
+                    ["tools"] = new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["gxbrain_*"] = false,
+                        ["write"]     = false,
+                        ["edit"]      = false,
+                        ["bash"]      = false,
+                        ["question"]  = false
+                    }
+                };
+
+                // Agente "build" (el que responde el chat real): confirmado con evidencia real (log +
+                // storage de opencode) que la causa raíz de los cuelgues de ~520s era la tool nativa
+                // 'question' — el modelo, ante una duda de si el usuario ya aprobó un plan, la invoca
+                // para preguntar por una UI interactiva que en este flujo HTTP nadie contesta, y el
+                // turno queda esperando esa respuesta para siempre. GXBRAIN_COMMON.md ya le prohíbe en
+                // texto "preguntar" — esto lo prohíbe también a nivel de herramienta, para que ni
+                // pueda invocarla aunque el modelo (sobre todo uno débil) no seiga esa instrucción.
+                // write/edit/bash tampoco tienen uso legítimo acá: toda escritura real pasa por las
+                // tools gxbrain_* (que quedan habilitadas).
+                ((Newtonsoft.Json.Linq.JObject)config["agent"])["build"] = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["tools"] = new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["question"] = false,
+                        ["write"]    = false,
+                        ["edit"]     = false,
+                        ["bash"]     = false
+                    }
+                };
+
+                // instructions: opencode carga estos archivos como reglas en cada sesión.
+                // Así el LLM sabe que es asistente GeneXus y usa las tools gxbrain_* (Terminal y Chat).
+                var instr = config["instructions"] as Newtonsoft.Json.Linq.JArray;
+                if (instr == null) { instr = new Newtonsoft.Json.Linq.JArray(); config["instructions"] = instr; }
+                void Ensure(string file)
+                {
+                    if (!instr.Any(t => string.Equals((string)t, file, StringComparison.OrdinalIgnoreCase)))
+                        instr.Add(file);
+                }
+                Ensure(CommonInstructionsFile);
+
+                // Limpiar instrucciones viejas o contradictorias
+                for (int i = instr.Count - 1; i >= 0; i--)
+                {
+                    var s = (string)instr[i];
+                    if (string.Equals(s, AgentInstructionsFile, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(s, "GXBRAIN_CHAT.md", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(s, "GXBRAIN_TERMINAL.md", StringComparison.OrdinalIgnoreCase))
+                        instr.RemoveAt(i);
+                }
+
+                File.WriteAllText(path, config.ToString(Newtonsoft.Json.Formatting.Indented));
+                Log.Info($"[GxBrain] opencode.json actualizado en {path} (mcp.gxbrain → localhost:{mcpPort}, instructions).");
+
+                WriteAgentInstructions(gxBrainDir);
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] EnsureOpencodeConfig: " + ex.Message); }
+        }
+
+        // Escribe/actualiza la API key en el auth.json de opencode (donde opencode REALMENTE lee las keys).
+        // Antes GxBrain la guardaba SOLO en su SQL → opencode nunca la usaba. Mezcla con los proveedores
+        // existentes (no pisa los demás) y reinicia el serve para que tome la key nueva.
+        private void WriteOpencodeAuthKey(string provider, string key)
+        {
+            if (string.IsNullOrWhiteSpace(provider)) return;
+            try
+            {
+                var authPath = ResolveOpencodeAuthPath();
+                if (string.IsNullOrEmpty(authPath)) { Log.Warn("[GxBrain] auth.json de opencode no resuelto — key no propagada."); return; }
+
+                if (!File.Exists(authPath)) Directory.CreateDirectory(Path.GetDirectoryName(authPath));
+                var existing = File.Exists(authPath) ? File.ReadAllText(authPath) : null;
+                File.WriteAllText(authPath, BuildMergedAuthJson(existing, provider, key));
+                Log.Info($"[GxBrain] API key de '{provider}' escrita en el auth.json de opencode ({authPath}).");
+
+                // opencode lee el auth al ARRANCAR el serve → reiniciarlo para que tome la key nueva en el próximo prompt.
+                try { _serveRunner?.Stop(); Log.Info("[GxBrain] opencode serve detenido — reinicia con la key nueva en el próximo prompt."); }
+                catch (Exception ex) { Log.Warn("[GxBrain] No se pudo reiniciar el serve tras guardar la key: " + ex.Message); }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] WriteOpencodeAuthKey: " + ex.Message); }
+        }
+
+        // Mezcla la key del proveedor con el auth.json existente, PRESERVANDO los demás proveedores.
+        // Formato de opencode: { "<provider>": { "type":"api", "key":"..." } }.
+        public static string BuildMergedAuthJson(string existingJson, string provider, string key)
+        {
+            Newtonsoft.Json.Linq.JObject root;
+            try
+            {
+                root = string.IsNullOrWhiteSpace(existingJson)
+                    ? new Newtonsoft.Json.Linq.JObject()
+                    : Newtonsoft.Json.Linq.JObject.Parse(existingJson);
+            }
+            catch { root = new Newtonsoft.Json.Linq.JObject(); }
+
+            root[provider] = new Newtonsoft.Json.Linq.JObject
+            {
+                ["type"] = "api",
+                ["key"]  = key ?? string.Empty
+            };
+            return root.ToString(Newtonsoft.Json.Formatting.Indented);
+        }
+
+        // Ruta del auth.json de opencode: $XDG_DATA_HOME/opencode/auth.json o $HOME/.local/share/opencode/auth.json.
+        private static string ResolveOpencodeAuthPath()
+        {
+            var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+            string baseDir;
+            if (!string.IsNullOrWhiteSpace(xdg))
+            {
+                baseDir = Path.Combine(xdg, "opencode");
+            }
+            else
+            {
+                var home = Environment.GetEnvironmentVariable("USERPROFILE");
+                if (string.IsNullOrWhiteSpace(home)) home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (string.IsNullOrWhiteSpace(home)) return null;
+                baseDir = Path.Combine(home, ".local", "share", "opencode");
+            }
+            return Path.Combine(baseDir, "auth.json");
+        }
+
+        // Verifica si opencode tiene una API key configurada para un provider, leyendo
+        // auth.json y account.json (%USERPROFILE%\.local\share\opencode\) dinámicamente.
+        // Retorna true si encuentra key no vacía en cualquiera de los dos archivos.
+        private static bool HasOpencodeAuthKey(string provider)
+        {
+            var authPath = ResolveOpencodeAuthPath();
+            if (string.IsNullOrEmpty(authPath)) return false;
+
+            // 1) auth.json: { "provider": { "type":"api", "key":"..." } }
+            try
+            {
+                if (File.Exists(authPath))
+                {
+                    var root = JObject.Parse(File.ReadAllText(authPath));
+                    var entry = root[provider] as JObject;
+                    if (entry != null && !string.IsNullOrEmpty(entry["key"]?.ToString()))
+                        return true;
+                }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] HasOpencodeAuthKey (auth.json): " + ex.Message); }
+
+            // 2) account.json: { "accounts": { "<id>": { "serviceID":"provider", "credential":{ "key":"..." } } } }
+            try
+            {
+                var accountPath = Path.Combine(Path.GetDirectoryName(authPath), "account.json");
+                if (File.Exists(accountPath))
+                {
+                    var root = JObject.Parse(File.ReadAllText(accountPath));
+                    var accounts = root["accounts"] as JObject;
+                    if (accounts != null)
+                    {
+                        foreach (var prop in accounts.Properties())
+                        {
+                            var acc = prop.Value as JObject;
+                            if (acc != null && (string)acc["serviceID"] == provider)
+                            {
+                                var cred = acc["credential"] as JObject;
+                                if (cred != null && !string.IsNullOrEmpty(cred["key"]?.ToString()))
+                                    return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] HasOpencodeAuthKey (account.json): " + ex.Message); }
+
+            return false;
+        }
+
+        private const string AgentInstructionsFile = "GXBRAIN_AGENT.md";
+        private const string CommonInstructionsFile  = "GXBRAIN_COMMON.md";
+        private const string PhaseDecomposeAgent     = "phase-decompose";
+
+        // Escribe GXBRAIN_COMMON.md con reglas compartidas (flujo validate_plan, get_context,
+        // preservación de código, leyes). Las reglas de formato por modo (Chat/JSON/HTML vs
+        // Terminal/texto/markdown) van inline en SystemPromptBuilder, que las distingue por request.
+        // Idempotente — se re-escribe cuando el contexto está listo o se refresca.
+        private void WriteAgentInstructions(string gxBrainDir)
+        {
+            try
+            {
+                var kbName = string.IsNullOrEmpty(_session.KbPath)
+                    ? "actual"
+                    : Path.GetFileName(_session.KbPath.TrimEnd('\\', '/'));
+
+                var toneLine = !string.IsNullOrWhiteSpace(_tone)
+                    ? "- Tono de la respuesta: " + _tone + "\n"
+                    : "";
+
+                var summaryBlock = !string.IsNullOrEmpty(_summary)
+                    ? "\n## Resumen de la KB\n" + _summary + "\n"
+                    : "";
+
+                var common = new System.Text.StringBuilder();
+                common.AppendLine("# Asistente GeneXus 18 — GxBrain");
+                common.AppendLine();
+                common.AppendLine($"Sos un asistente experto en GeneXus 18 trabajando sobre la Knowledge Base \"{kbName}\".");
+                common.AppendLine();
+                common.AppendLine("Tenés herramientas MCP del server `gxbrain` (prefijo `gxbrain_`). USALAS para inspeccionar y modificar la KB — nunca inventes datos ni código de la KB.");
+                common.AppendLine();
+                common.AppendLine("## Flujo obligatorio");
+                common.AppendLine("1. Antes de CREAR o MODIFICAR objetos, o escribir código GeneXus (rules, events, source, variables), tu PRIMER paso es llamar `gxbrain_get_context` con el pedido del usuario. Devuelve las reglas, los patrones (RAG), los skills del tipo de objeto y el estado actual del objeto. NO escribas código de memoria — basate en lo que devuelve.");
+                common.AppendLine("2. Para consultas de lectura simples (contar/listar/buscar objetos, ver propiedades, parts, historial): llamá la tool de lectura directa — ej `gxbrain_list_objects_by_type`, `gxbrain_get_kb_info`, `gxbrain_search_kb_objects`, `gxbrain_get_object_context`.");
+                common.AppendLine("3. Seguí SIEMPRE el formato de respuesta que te indica el contexto del pedido (las INSTRUCCIONES OBLIGATORIAS). No mezcles formatos.");
+                common.AppendLine();
+                common.AppendLine("## Flujo de ESCRITURA (crear/modificar) — OBLIGATORIO, sin excepción");
+                common.AppendLine("Para CREAR o MODIFICAR objetos NO llames las tools de escritura (`create_object`, `add_event`, `set_part_content`, etc.) una por una. Usá SIEMPRE estos dos pasos:");
+                common.AppendLine("1. Armá el plan como array JSON `[{\"tool\":\"...\",\"parameters\":{...}}]` y llamá `gxbrain_validate_plan` con ese plan en el parámetro `actions`. GxBrain lo valida y CORRIGE contra GeneXus (DryRun real + Sentinel) y te devuelve el plan ya correcto con un `planId`.");
+                common.AppendLine("2. Presentále al usuario EL PLAN QUE DEVOLVIÓ validate_plan (el corregido, no el tuyo original) y pedí su aprobación explícita.");
+                common.AppendLine("3. Recién cuando el usuario apruebe, llamá `gxbrain_apply_plan` con el `planId`. Si es una MODIFICACIÓN, GxBrain abre una ventana de diferencias (diff) en GeneXus y aplica solo si el usuario aprueba el diff. Si es una CREACIÓN, aplica directo.");
+                common.AppendLine("4. Nunca apliques nada antes de la aprobación. Una sola llamada a apply_plan por plan.");
+                common.AppendLine();
+                common.AppendLine("## Reglas (leyes GxBrain)");
+                common.AppendLine("- ANTES de crear/modificar: validá el plan con `gxbrain_validate_plan`, presentá el plan corregido y esperá la aprobación explícita. Recién ahí `gxbrain_apply_plan`. Las de lectura van directo, sin pedir permiso.");
+                common.AppendLine("- Verificá contra la KB antes de modificar (usá las tools, no supongas). Si el nombre de objeto ya existe, avisá.");
+                common.AppendLine("- Seguí las definiciones reales de la KB, no ejemplos genéricos.");
+                common.AppendLine("- Objetos completos y plan completo en una sola respuesta. Todo código GeneXus dentro de bloques de código.");
+                common.AppendLine("- Al modificar EventsPart, SourcePart, RulesPart u otras parts con set_part_content, NUNCA elimines comentarios (// o /* */) ni líneas no relacionadas. Solo cambiá lo que el usuario pidió explícitamente. El contenido original incluyendo comentarios debe preservarse.");
+                common.AppendLine("- Ante un pedido sobre \"objetos\", \"transacciones\", \"procedures\", etc., asumí que es la KB de GeneXus y usá las tools — NO preguntes \"¿de qué objetos?\".");
+                common.AppendLine("- PROHIBIDO terminantemente mencionar:");
+                common.AppendLine("  * Nombres internos de tools: create_object, add_variable, set_part_content, add_event, apply_plan, validate_plan, etc.");
+                common.AppendLine("  * Procesos internos: DryRun, Sentinel, planId");
+                common.AppendLine("  * Limitaciones técnicas del SDK o cualquier detalle de implementación");
+                common.AppendLine("  Si NECESITÁS referirte a una tool, usá SIEMPRE su descripción funcional:");
+                common.AppendLine("  \"la herramienta que agrega variables\" en vez de \"add_variable\"");
+                common.AppendLine("  \"el proceso de validación\" en vez de \"DryRun\"");
+                common.AppendLine("  \"la herramienta que crea objetos\" en vez de \"create_object\"");
+                common.AppendLine("  INCORRECTO (NUNCA): \"Los tipos Numeric no sobreviven al add_variable — solo admite length\"");
+                common.AppendLine("  CORRECTO: \"Ajusté los tipos de dato al formato compatible.\"");
+                common.AppendLine("- OBLIGATORIO: todo objeto, variable, atributo, SDT item o cualquier elemento creado debe incluir el parámetro 'description' con una descripción real, precisa y detallada de su propósito. NO uses descripciones genéricas ni las omitas.");
+                common.AppendLine("- FORMATO OBLIGATORIO de parm(): en Procedures, DataProviders y cualquier objeto que use parm(), el parm() debe escribirse SIEMPRE de esta forma exacta:");
+                common.AppendLine("  parm(");
+                common.AppendLine("  \tin:  &pMonto,              /* Monto de la cuota sobre la que se calcula el impuesto */");
+                common.AppendLine("  \tin:  &pPorcentaje,         /* Porcentaje del impuesto a aplicar (ej: 21 para IVA 21%) */");
+                common.AppendLine("  \tout: &oTotalConImpuesto    /* Total resultante incluyendo el impuesto calculado */");
+                common.AppendLine("  \t);");
+                common.AppendLine("  Reglas ESTRICTAS:");
+                common.AppendLine("  (a) cada parametro en su propia linea");
+                common.AppendLine("  (b) sangria de tab antes de in:/out:/inout:");
+                common.AppendLine("  (c) coma ',' al final de cada parametro excepto el ultimo (el ultimo NO lleva coma)");
+                common.AppendLine("  (d) comentario /* descripcion */ OBLIGATORIO en cada linea — la descripcion DEBE reflejar el rol de esa variable dentro del proposito especifico de ESTE objeto, no una descripcion generica del dato; reutiliza la misma descripcion contextual que pusiste en add_variable");
+                common.AppendLine("  (e) parentesis de cierre ')' y punto y coma ';' en linea propia con tab");
+                common.AppendLine("  NUNCA omitir los comentarios /* */. NUNCA en una sola linea.");
+                common.AppendLine("  INCORRECTO (sin comentarios): parm(");
+                common.AppendLine("  \tin:  &pMonto,");
+                common.AppendLine("  \tout: &oTotal");
+                common.AppendLine("  \t);");
+                common.AppendLine("- OBLIGATORIO: todo Procedure y DataProvider creado o cuyo SourcePart se modifique debe incluir un bloque de comentario de descripcion al INICIO del SourcePart, ANTES de cualquier codigo. Formato exacto:");
+                common.AppendLine("  /*");
+                common.AppendLine("  * Descripcion del proposito y funcionamiento del objeto.");
+                common.AppendLine("  */");
+                common.AppendLine("  Si el objeto ya tiene uno, PRESERVALO. Solo agregalo si no existe.");
+                common.Append(toneLine);
+                common.Append(summaryBlock);
+
+                File.WriteAllText(Path.Combine(gxBrainDir, CommonInstructionsFile), common.ToString());
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] WriteAgentInstructions: " + ex.Message); }
+        }
+
+        // Handler del endpoint /context/prompt y de la tool MCP get_context: arma el envelope con
+        // cortex (in-process). Antes jsonActions quedaba SIEMPRE en false asumiendo que solo el
+        // Terminal llama por acá — falso: el Chat también llama get_context mid-turno (paso
+        // obligatorio de la regla general), y recibía instrucciones de Terminal ("modo texto, sin
+        // JSON") contradiciendo su propio modo, lo que confundió al modelo hasta hacerle abortar un
+        // plan de fases en curso (bug real, verificado en log). callerOrigin viene del header
+        // X-GxBrain-Origin (build 1298) — "chat" → jsonActions=true; "terminal"/null (config vieja
+        // o /context/prompt, que no lo manda) → false, mismo comportamiento que siempre tuvo para
+        // Terminal real (el bug histórico documentado abajo no se reintroduce: ese pasaba cuando
+        // jsonActions era true PARA TODOS; acá solo lo es para quien se identificó como Chat).
+        private ContextEnvelope BuildEnvelopeFor(string prompt, string tone, string callerOrigin)
+        {
+            bool jsonActions = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase);
+            // Mismo Paso 0 que ProcessPrompt aplica en Chat (GxBrainLaws.Nivel0) — sin esto, un intento de
+            // jailbreak/override de leyes se bloqueaba en Chat pero pasaba libre en Terminal, porque acá
+            // era el único punto donde Terminal le manda texto de prompt a GxBrain (vía get_context).
+            if (GxBrainLaws.Nivel0.ContainsViolation(prompt))
+            {
+                Log.Warn("[GxBrain] get_context (Terminal) rechazado por GxBrainLaws (Paso 0).");
+                return new ContextEnvelope(null, 0, 0, new List<ContextSection>(), Msg.GenericDenialResponse(_language));
+            }
+            FlushPendingBatch();
+            var t = string.IsNullOrEmpty(tone) ? _tone : tone;
+            _messageCount++;
+            return _ctxSvc?.BuildPromptContext(prompt, t, _readTools, _writeTools, jsonActions: jsonActions, recentHistory: BuildRecentHistoryBlock(), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language);
+        }
+
+        // Puerto determinista 5100-5999 derivado del path de la KB (convención del plan).
+        private static int ComputePort(string path)
+        {
+            unchecked
+            {
+                int h = 23;
+                foreach (char c in path ?? string.Empty) h = h * 31 + c;
+                return 5100 + Math.Abs(h % 900);
+            }
+        }
+
+        private static string BuildSummary(ContextBuildResult r, string language = "es")
+        {
+            bool en = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase);
+            bool pt = string.Equals(language, "pt", StringComparison.OrdinalIgnoreCase);
+            string title = en ? "Context generated." : pt ? "Contexto gerado." : "Contexto generado.";
+            if (r == null) return title;
+            var types = string.Join(", ", r.Manifest.CountByType
+                .OrderByDescending(k => k.Value)
+                .Take(5)
+                .Select(k => $"{k.Key}: {k.Value}"));
+            var objectsLabel = en ? "Objects" : pt ? "Objetos" : "Objetos";
+            var byTypeLabel = en ? "By type" : pt ? "Por tipo" : "Por tipo";
+            return $"**{title}** {objectsLabel}: {r.Inventory.Count}. {byTypeLabel}: {types}.";
+        }
+
+        // ── Prompt ────────────────────────────────────────────────────────────
+
+        // sessionIdOverride: usado por ExecuteNextPhase para que cada fase corra en su PROPIA sesión de
+        // opencode, aislada de _chatSessionId. Sin esto, el modelo seguía viendo todo el historial del
+        // pedido original al ejecutar la fase 1, y terminaba metiendo cambios de la fase 4 en el mismo
+        // plan — justo lo que dividir en fases debía evitar.
+    }
+}

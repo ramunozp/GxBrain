@@ -1,0 +1,397 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using Artech.Architecture.Common.Descriptors;
+using Artech.Architecture.Common.Objects;
+using Artech.Architecture.UI.Framework.Services;
+using Artech.Genexus.Common;
+using GxBrain.Core.Interfaces;
+using GxBrain.Core.Models;
+using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Logging;
+
+namespace GxBrain.Nexus.Tools.Tools.Base
+{
+    public abstract class KbToolBase : IKbTool
+    {
+        protected readonly GxLogger Log;
+
+        protected KbToolBase()
+        {
+            Log = GxLogger.For(GetType());
+        }
+
+        public abstract string Name { get; }
+        public abstract string Description { get; }
+        public abstract IReadOnlyList<ToolParameter> Parameters { get; }
+
+        // Null = aplica a todos los tipos de objeto
+        public virtual IReadOnlyList<string> ApplicableTypes => null;
+
+        // Null = no requiere Part específico
+        public virtual string RequiredPart => null;
+
+        // Default true = read-only. Override false en tools que modifican la KB.
+        public virtual bool IsReadOnly => true;
+
+        // Default true = requiere diff approval antes de marcar dirty.
+        // Override false en tools que se ejecutan directamente sin diff.
+        public virtual bool RequiresDiffApproval => true;
+
+        public ToolResult Execute(SessionContext session, IReadOnlyDictionary<string, object> parameters)
+        {
+            Log.Info($"Tool '{Name}' invocada. Sesión: {session?.SessionId ?? "null"}.");
+            try
+            {
+                // Validar sesión
+                if (session == null)
+                    return ToolResult.Fail("SessionContext no proporcionado.");
+
+                // Validar parámetros requeridos
+                string paramError = ValidateRequiredParameters(parameters);
+                if (paramError != null)
+                    return ToolResult.Fail(paramError);
+
+                var result = ExecuteCore(session, parameters);
+
+                if (result.Success)
+                    Log.Info($"Tool '{Name}' completada exitosamente.");
+                else
+                    Log.Warn($"Tool '{Name}' retornó error: {result.Error}");
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Excepción en tool '{Name}'.", ex);
+                return ToolResult.Fail($"Error interno en tool '{Name}': {ex.Message}");
+            }
+        }
+
+        protected abstract ToolResult ExecuteCore(
+            SessionContext session,
+            IReadOnlyDictionary<string, object> parameters);
+
+        // ── Helpers para extraer parámetros ──────────────────────────────────
+
+        protected string GetString(IReadOnlyDictionary<string, object> p, string key,
+            string defaultValue = null)
+        {
+            return p.TryGetValue(key, out var val) ? val?.ToString() : defaultValue;
+        }
+
+        protected bool GetBool(IReadOnlyDictionary<string, object> p, string key,
+            bool defaultValue = false)
+        {
+            if (!p.TryGetValue(key, out var val)) return defaultValue;
+            if (val is bool b) return b;
+            return bool.TryParse(val?.ToString(), out var parsed) ? parsed : defaultValue;
+        }
+
+        protected int GetInt(IReadOnlyDictionary<string, object> p, string key,
+            int defaultValue = 0)
+        {
+            if (!p.TryGetValue(key, out var val)) return defaultValue;
+            if (val is int i) return i;
+            return int.TryParse(val?.ToString(), out var parsed) ? parsed : defaultValue;
+        }
+
+        // ── Validación de Part vs tipo de objeto ─────────────────────────────
+
+        protected ToolResult ValidatePart(string objectType, string part)
+        {
+            string error = KbObjectPartRegistry.ValidatePartForType(objectType, part);
+            return error != null ? ToolResult.Fail(error) : null;
+        }
+
+        // ── Contenido intentado, para diagnóstico en el log ─────────────────
+        // Sin esto, el log solo muestra el error de GeneXus (ej. src0265) pero nunca
+        // qué texto se intentó guardar y fue rechazado — imposible reconstruir el intento
+        // fallido a partir del log solo.
+        protected static string AttemptPreview(string content, int max = 2000)
+        {
+            if (string.IsNullOrEmpty(content)) return "(vacío)";
+            return content.Length <= max
+                ? content
+                : content.Substring(0, max) + $"... [truncado, {content.Length} chars totales]";
+        }
+
+        // ── Error de guardado con detalle real de GeneXus ──────────────────────
+
+        // obj.Save() puede lanzar ValidationException con SOLO "Validation of X 'Y' failed."
+        // en ex.Message — el detalle real (línea/regla que falló) vive en vex.Output.ErrorText.
+        // Sin extraerlo, el LLM (o el corrector de Sentinel) corrige a ciegas y nunca converge:
+        // verificado en log real, mismo error repetido idéntico en ciclos sucesivos de Sentinel
+        // porque nunca recibió más información que el mensaje genérico. Primer lugar donde se
+        // detectó esto: SetPartContentTool.BuildSaveError.
+        // 'attemptedContent': el texto (rule/eventCode/part) que se intentó guardar y GeneXus rechazó.
+        // Bug real, reproducido (Factura/LineaSubtotal, src0056 "Missed ';'"): el error de GeneXus cita
+        // "Line: 2, Char: 1" pero el corrector (Sentinel) o el usuario leyendo el log NUNCA veían qué
+        // texto había en esa línea — solo la tenían en el turno donde la escribieron, varios mensajes
+        // atrás. Sin el contenido real a la vista, corregir "a ciegas" nunca converge. Opcional (no
+        // todos los llamadores tienen un único bloque de texto que mostrar).
+        protected static string BuildSaveError(string action, Exception ex, string attemptedContent = null)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"GeneXus rechazó {action}: {ex.Message}");
+            if (ex is Artech.Common.Diagnostics.ValidationException vex && vex.Output != null && vex.Output.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("DETALLE DE GENEXUS:");
+                sb.AppendLine(vex.Output.ErrorText);
+            }
+            if (!string.IsNullOrWhiteSpace(attemptedContent))
+            {
+                sb.AppendLine();
+                sb.AppendLine("TEXTO INTENTADO (rechazado por GeneXus):");
+                sb.AppendLine(AttemptPreview(attemptedContent));
+            }
+            sb.AppendLine();
+            sb.AppendLine("GUÍA DE CORRECCIÓN:");
+            sb.AppendLine("- El error de validación puede estar en CUALQUIER Part del objeto, no solo en la que editás.");
+            sb.AppendLine("- Re-leer VariablesPart con get_variables_part — variables mal definidas son causa común.");
+            sb.AppendLine("- Si el código usa SDT colección: NUNCA usar ':='. Patrón: &Item = new() → &Item.Prop = valor → &Coleccion.Add(&Item).");
+            sb.AppendLine("- Verificar que todas las variables referenciadas estén declaradas en el objeto.");
+            sb.AppendLine("- Tras corregir, SIEMPRE re-leer las Parts involucradas antes de reintentar.");
+            return sb.ToString().TrimEnd();
+        }
+
+        // ── Límite de longitud de Description ──────────────────────────────────
+        // Verificado contra la KB real (INFORMATION_SCHEMA.COLUMNS, GX_KB_perueba2, 2026-07-17):
+        // OBJECT.obj_title, EntityVersion.EntityVersionDescription y
+        // ModelEntityVersion.ModelEntityVersionDescription son varchar(256). Atributos y variables
+        // son KBObjects (o versionan como tal), así que su Description pasa por las mismas columnas.
+        // GeneXus/SQL rechaza el Save() entero con "String or binary data would be truncated" si se
+        // supera.
+        //
+        // Pedido explícito del usuario (2026-07-17): NO truncar en silencio — el modelo debe recibir
+        // el límite exacto y decidir él mismo cómo acortar el texto. Truncar a ciegas puede cortar una
+        // palabra a la mitad o perder la parte más importante de la descripción sin que nadie se entere.
+        // Mismo patrón que ValidateNameLength: rechaza con el número exacto en vez de "arreglarlo" solo.
+        public const int MaxDescriptionLength = 256;
+
+        protected static string ValidateDescriptionLength(string desc, string kindLabel)
+        {
+            if (string.IsNullOrEmpty(desc) || desc.Length <= MaxDescriptionLength) return null;
+            return $"La descripción de {kindLabel} tiene {desc.Length} caracteres; " +
+                   $"el límite de la KB es {MaxDescriptionLength} caracteres. " +
+                   $"Escribí una descripción de máximo {MaxDescriptionLength} caracteres.";
+        }
+
+        // ── Límite de longitud de nombres (Attribute/Table/Object) ────────────
+        // Verificado por reflexión contra Artech.Architecture.Common.dll y Artech.Genexus.Common.dll
+        // (2026-07-17): el modelo expone GetPropertyValue<T>("SignificantAttributeNameLength" /
+        // "SignificantTableNameLength" / "SignificantObjectNameLength"), preferencia CONFIGURABLE por
+        // KB (default GeneXus 30, puede cambiar en cualquier momento vía Model Properties del IDE) — no
+        // es un valor fijo, por eso se lee del modelo en cada solicitud, nunca cacheado. El límite físico
+        // duro es 128 (columna OBJECT.obj_name en SQL Server, verificado con INFORMATION_SCHEMA.COLUMNS),
+        // así que el valor leído siempre se acota con Math.Min a ese techo.
+        private const int HardNameLengthCeiling = 128;
+        private const int DefaultSignificantNameLength = 30; // default GeneXus si la preferencia no se pudo leer
+
+        public const string SignificantAttributeNameLengthProperty = "SignificantAttributeNameLength";
+        public const string SignificantTableNameLengthProperty = "SignificantTableNameLength";
+        public const string SignificantObjectNameLengthProperty = "SignificantObjectNameLength";
+
+        // Devuelve el límite de caracteres configurado en ESTE modelo para el tipo de nombre indicado
+        // (una de las tres constantes *Property de arriba), acotado al techo físico de la KB.
+        protected static int GetMaxNameLength(KBModel model, string propertyName)
+        {
+            try
+            {
+                if (model != null)
+                {
+                    int configured = model.GetPropertyValue<int>(propertyName);
+                    if (configured > 0) return Math.Min(configured, HardNameLengthCeiling);
+                }
+            }
+            catch { /* preferencia no disponible en este modelo: usar default de GeneXus */ }
+            return DefaultSignificantNameLength;
+        }
+
+        // Valida un nombre contra el límite leído del modelo; null si es válido, mensaje de error si no.
+        // No trunca — mismo criterio que ValidateDescriptionLength: rechaza con el número exacto para
+        // que el LLM lo corrija él mismo, en vez de acortar en silencio (riesgo de colisiones/identificadores
+        // inválidos, o de perder la parte importante del texto).
+        protected static string ValidateNameLength(string name, string kindLabel, KBModel model, string propertyName)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            int max = GetMaxNameLength(model, propertyName);
+            if (name.Length <= max) return null;
+            return $"El nombre '{name}' de {kindLabel} tiene {name.Length} caracteres; " +
+                   $"el límite configurado en esta KB ({propertyName}) es {max} caracteres. " +
+                   $"Usá un nombre de máximo {max} caracteres.";
+        }
+
+        // Pedido explícito del usuario (2026-07-17): en vez de solo RECHAZAR después de que el LLM ya
+        // generó un nombre/descripción demasiado largo (parche reactivo — cuesta un ciclo completo de
+        // Sentinel para enterarse), avisar los límites reales de ESTA KB por adelantado, en cada
+        // solicitud, para que el modelo los respete desde el primer intento. Se lee en vivo del modelo
+        // (nunca cacheado — SignificantXNameLength es configurable y puede cambiar), así que el número
+        // que ve el LLM siempre es el real de la KB activa, no un valor fijo.
+        public static string BuildKbLimitsContextBlock()
+        {
+            var model = GetCurrentModel();
+            if (model == null) return null;
+            int attrMax  = GetMaxNameLength(model, SignificantAttributeNameLengthProperty);
+            int tableMax = GetMaxNameLength(model, SignificantTableNameLengthProperty);
+            int objMax   = GetMaxNameLength(model, SignificantObjectNameLengthProperty);
+            return "LÍMITES REALES DE ESTA KB (verificados contra el modelo activo, respetalos SIEMPRE " +
+                   "al elegir nombres y escribir descripciones — evitan que GeneXus rechace el guardado):\n" +
+                   $"- Descripción de cualquier objeto/atributo/variable/método: máximo {MaxDescriptionLength} caracteres.\n" +
+                   $"- Nombre de atributo, variable, item de SDT o método externo: máximo {attrMax} caracteres.\n" +
+                   $"- Nombre de Transaction o Table: máximo {tableMax} caracteres.\n" +
+                   $"- Nombre de otros objetos (Procedure, WebPanel, Panel, etc.): máximo {objMax} caracteres.";
+        }
+
+        // ── Helpers para construir listas de parámetros ───────────────────────
+
+        protected static List<ToolParameter> Params(params ToolParameter[] ps) =>
+            new List<ToolParameter>(ps);
+
+        protected static ToolParameter Required(string name, string type, string description,
+            List<string> allowed = null)
+        {
+            return new ToolParameter
+            {
+                Name = name,
+                Type = type,
+                Description = description,
+                Required = true,
+                AllowedValues = allowed
+            };
+        }
+
+        protected static ToolParameter Optional(string name, string type, string description,
+            object defaultVal = null, List<string> allowed = null)
+        {
+            return new ToolParameter
+            {
+                Name = name,
+                Type = type,
+                Description = description,
+                Required = false,
+                DefaultValue = defaultVal,
+                AllowedValues = allowed
+            };
+        }
+
+        // ── Helpers de acceso al SDK ──────────────────────────────────────────
+
+        protected static KBModel GetCurrentModel()
+        {
+            return UIServices.KB?.CurrentKB?.DesignModel;
+        }
+
+        protected static KBObject FindObject(KBModel model, string name, string type)
+        {
+            var typeDesc = KBObjectDescriptor.Get(type);
+            if (typeDesc != null)
+            {
+                return model.Objects.GetAll()
+                    .FirstOrDefault(o =>
+                        string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)
+                        && o.Type == typeDesc.Id);
+            }
+            return model.Objects.GetAll()
+                .FirstOrDefault(o =>
+                    string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // ── Descripción de acción para el plan (visible al usuario) ───────────
+
+        public virtual string DescribeAction(IReadOnlyDictionary<string, object> p)
+        {
+            if (p == null) return "Acción";
+
+            string objName = null;
+            p.TryGetValue("objectName", out var on);
+            if (on != null) objName = on.ToString();
+
+            string objType = null;
+            p.TryGetValue("objectType", out var ot);
+            if (ot != null) objType = ot.ToString();
+
+            if (p.TryGetValue("itemName", out var inm) && inm != null)
+            {
+                var d = "Item " + inm;
+                if (p.TryGetValue("basedOnDomain", out var dom) && dom != null) d += " (Domain " + dom + ")";
+                else if (p.TryGetValue("dataType", out var dt) && dt != null) d += " (" + dt + ")";
+                return d;
+            }
+
+            if (p.TryGetValue("eventName", out var ev) && ev != null)
+                return objName != null ? "Evento " + ev + " en " + objName : "Evento " + ev;
+
+            if (p.TryGetValue("variableName", out var vn) && vn != null)
+                return "Variable &" + vn;
+
+            if (p.TryGetValue("rule", out var rl) && rl != null)
+                return "Regla: " + rl;
+
+            if (p.TryGetValue("attributeName", out var at) && at != null)
+                return "Atributo " + at;
+
+            if (p.TryGetValue("newObjectName", out var nn) && nn != null)
+                return "Renombrar a " + nn;
+
+            if (p.TryGetValue("targetFolder", out var tf) && tf != null)
+                return "Mover a " + tf;
+
+            if (p.TryGetValue("propertyName", out var prop) && prop != null)
+                return "Propiedad " + prop;
+
+            if (p.TryGetValue("indexName", out var idx) && idx != null)
+                return "Índice " + idx;
+
+            if (p.TryGetValue("menuOptionName", out var mo) && mo != null)
+                return "Opción de menú " + mo;
+
+            if (p.TryGetValue("levelName", out var ln) && ln != null)
+                return "Nivel " + ln;
+
+            if (p.TryGetValue("partName", out var pn) && pn != null)
+                return "Modificar " + FriendlyPartName(pn.ToString());
+
+            if (objType != null && objName != null)
+                return objType + " " + objName;
+
+            if (objName != null)
+                return "Modificar " + objName;
+
+            return "Acción";
+        }
+
+        // Nombre de part en lenguaje simple para el usuario — nunca el nombre técnico del SDK
+        // (SourcePart, RulesPart, etc.), que no significa nada fuera del contexto de GeneXus.
+        private static string FriendlyPartName(string partName)
+        {
+            switch (partName)
+            {
+                case "SourcePart":    return "el código";
+                case "RulesPart":     return "las reglas y parámetros";
+                case "VariablesPart": return "las variables";
+                case "EventsPart":    return "los eventos";
+                case "FormPart":      return "el formulario";
+                case "WebFormPart":   return "el formulario web";
+                default:              return partName;
+            }
+        }
+
+        // ── Validación de parámetros requeridos ───────────────────────────────
+
+        private string ValidateRequiredParameters(IReadOnlyDictionary<string, object> parameters)
+        {
+            foreach (var param in Parameters)
+            {
+                if (!param.Required) continue;
+                if (parameters == null || !parameters.TryGetValue(param.Name, out var val)
+                    || val == null || string.IsNullOrWhiteSpace(val.ToString()))
+                {
+                    return $"Parámetro requerido faltante: '{param.Name}'. {param.Description}";
+                }
+            }
+            return null;
+        }
+    }
+}

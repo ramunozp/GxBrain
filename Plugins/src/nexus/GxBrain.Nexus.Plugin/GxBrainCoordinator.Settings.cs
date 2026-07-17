@@ -1,0 +1,379 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GxBrain.Core.Models;
+using GxBrain.Core.Localization;
+using GxBrain.Logging;
+using GxBrain.Nexus.Panel;
+using GxBrain.Nexus.Tools.Context;
+using GxBrain.Nexus.Tools.Infrastructure;
+using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Cortex.Context;
+using GxBrain.Nexus.Plugin.Mcp;
+using GxBrain.Core.Tones;
+using GxBrain.Core.Interfaces;
+using GxBrain.Core.Tools;
+using GxBrain.Memory.SqlServer;
+using GxBrain.Nexus.Plugin.Mcp.Execution;
+using GxBrain.Nexus.Plugin.Mcp.Diff;
+using GxBrain.Sentinel;
+using GxBrain.Sentinel.Execution;
+using Artech.Architecture.UI.Framework.Services;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace GxBrain.Nexus.Plugin
+{
+    public partial class GxBrainCoordinator
+    {
+
+        // ── Settings del Chat ─────────────────────────────────────────────────
+
+        private string GxBrainDir()
+        {
+            if (_gxBrainDirCache != null) return _gxBrainDirCache;
+            var baseDir = !string.IsNullOrEmpty(_session.EnvironmentPath)
+                ? _session.EnvironmentPath
+                : (!string.IsNullOrEmpty(_session.KbPath) ? _session.KbPath : Path.GetTempPath());
+            _gxBrainDirCache = Path.Combine(baseDir, "web", "GxBrain");
+            return _gxBrainDirCache;
+        }
+
+        // Carga las preferencias persistidas (BD) una vez y las refleja en los campos en memoria.
+        private void EnsureSettings()
+        {
+            if (_settingsSvc != null) return;
+            var connStr = _session.ConnectionString;
+            if (!string.IsNullOrWhiteSpace(connStr))
+            {
+                // El schema (incl. GxBrain_Settings) se crea al arrancar el coordinator (idempotente).
+                try { DatabaseInitializer.EnsureSchema(connStr); }
+                catch (Exception ex) { Log.Warn("[GxBrain] EnsureSchema: " + ex.Message); }
+            }
+            _settingsSvc = new SettingsRepository(connStr ?? string.Empty);
+
+            // Historial + caché + papelera de reciclaje (misma BD). Antes _recycleBin nunca se
+            // instanciaba en ningún composition root real → ToolRegistry recibía siempre null,
+            // las 3 tools de papelera no se registraban y delete_object borraba sin pasar por
+            // gb.GxBrain_RecycleBin (bug real, no un caso raro de DB caída). Ver ToolRegistry.cs.
+            if (!string.IsNullOrWhiteSpace(connStr))
+            {
+                if (_memory == null) _memory = new MemoryRepository(connStr);
+                if (_cache  == null) _cache  = new CacheRepository(connStr);
+                if (_recycleBin == null) _recycleBin = new RecycleBinRepository(connStr);
+            }
+            if (_memory != null && string.IsNullOrEmpty(_chatSessionId))
+            {
+                try { _chatSessionId = _memory.GetOrCreateSessionWithEnv(_session.KbPath, _session.EnvironmentPath); }
+                catch (Exception ex) { Log.Warn("[GxBrain] GetOrCreateSession: " + ex.Message); _chatSessionId = _session.SessionId; }
+            }
+
+            _gxSettings  = _settingsSvc.LoadWithEnv(_session.KbPath, _session.EnvironmentPath);
+            if (!string.IsNullOrWhiteSpace(_gxSettings.ChatModel)) _model = _gxSettings.ChatModel;
+            // Auto-select first free model if no model configured for this KB/environment
+            if (string.IsNullOrWhiteSpace(_model))
+            {
+                var freeModel = GetFirstFreeModel();
+                if (!string.IsNullOrWhiteSpace(freeModel))
+                {
+                    _model = freeModel;
+                    _gxSettings.ChatModel = freeModel;
+                    _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
+                    Log.Info($"[GxBrain] Auto-seleccionado modelo free por defecto: {freeModel}");
+                }
+            }
+            _agentModel = _gxSettings.AgentModel ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(_agentModel))
+            {
+                _agentModel = _model;
+                _gxSettings.AgentModel = _model;
+                _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
+            }
+            _toneId     = string.IsNullOrWhiteSpace(_gxSettings.Tone) ? "default" : _gxSettings.Tone;
+            _language   = string.IsNullOrWhiteSpace(_gxSettings.Language) ? "es" : _gxSettings.Language;
+            _readonly   = _gxSettings.ReadOnly;
+            NLogConfigurator.SetEnabled(_gxSettings.EnableLogging);
+            _tone       = ResolveToneText(_toneId, _language);
+        }
+
+        // Normaliza a "es"/"en"/"pt" — mismo criterio que langKey() del lado JS.
+        private static string langKeyFor(string language)
+        {
+            if (string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)) return "en";
+            if (string.Equals(language, "pt", StringComparison.OrdinalIgnoreCase)) return "pt";
+            return "es";
+        }
+
+        // "en" → inglés, "pt" → portugués, cualquier otro valor → español (incluye "auto", valor
+        // legado de cuando existía esa opción — nunca hizo detección real, así que se quitó del
+        // selector y el default explícito pasó a ser español).
+        private static string SystemPromptFor(ToneDefinition def, string language)
+        {
+            if (string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)) return def.SystemPromptEn;
+            if (string.Equals(language, "pt", StringComparison.OrdinalIgnoreCase)) return def.SystemPromptPt;
+            return def.SystemPromptEs;
+        }
+
+        private static Dictionary<string, string> UiFor(ToneDefinition def, string language)
+        {
+            if (string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)) return def.UIen;
+            if (string.Equals(language, "pt", StringComparison.OrdinalIgnoreCase)) return def.UIpt;
+            return def.UIes;
+        }
+
+        private static string ResolveToneText(string toneId, string language)
+        {
+            var def = ToneLibrary.Get(toneId);
+            return SystemPromptFor(def, language);
+        }
+
+        private void EnsureThinkingPhrases(string toneId)
+        {
+            var def = ToneLibrary.Get(toneId);
+            if (def.ThinkingPhrases.Count > 0) return;
+            var ui = UiFor(def, _language);
+            var fallback = ui != null && ui.ContainsKey("thinking") ? ui["thinking"] : "...";
+            // El caché es por TONO + IDIOMA — sin el idioma en la clave, cambiar de idioma seguía
+            // trayendo las frases ya generadas en el idioma anterior (mismo tono, misma clave vieja).
+            var cacheKey = "thinking:" + toneId + ":" + langKeyFor(_language);
+
+            string json = null;
+            if (_settingsSvc != null)
+            {
+                try { json = _settingsSvc.ReadGlobalStat(cacheKey); }
+                catch (Exception ex) { Log.Warn("[GxBrain] ReadThinkingPhrases: " + ex.Message); }
+            }
+
+            if (!string.IsNullOrEmpty(json))
+            {
+                try
+                {
+                    var arr = JsonConvert.DeserializeObject<List<string>>(json);
+                    if (arr != null && arr.Count > 0) { def.ThinkingPhrases = arr; return; }
+                }
+                catch { }
+            }
+
+            def.ThinkingPhrases = def.ThinkingFallbacks.Count > 0
+                ? new List<string>(def.ThinkingFallbacks)
+                : new List<string> { fallback };
+
+            if (_llmClient != null && !string.IsNullOrWhiteSpace(_model))
+            {
+                var captureToneId = toneId;
+                var captureDef = def;
+                var captureLanguage = _language;
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        string prompt;
+                        if (string.Equals(captureLanguage, "en", StringComparison.OrdinalIgnoreCase))
+                            prompt = "Generate 20 short thinking phrases (max 50 characters each) for this character. The phrases should be what the character might think or say while processing a user's question. Return ONLY a raw JSON array of strings.\n\nCharacter: " + captureDef.SystemPromptEn;
+                        else if (string.Equals(captureLanguage, "pt", StringComparison.OrdinalIgnoreCase))
+                            prompt = "Gere 20 frases curtas de pensamento (m\u00e1x. 50 caracteres cada) para este personagem. As frases devem ser o que o personagem pensaria ou diria enquanto processa a pergunta de um usu\u00e1rio. Retorne APENAS um array JSON de strings.\n\nPersonagem: " + captureDef.SystemPromptPt;
+                        else
+                            prompt = "Gener\u00e1 20 frases de pensamiento cortas (m\u00e1x 50 caracteres cada una) para este personaje. Las frases deben ser lo que el personaje podr\u00eda pensar o decir mientras procesa la pregunta de un usuario. Devolv\u00e9 SOLO un array JSON de strings.\n\nPersonaje: " + captureDef.SystemPromptEs;
+
+                        var opts = new LlmRunOptions
+                        {
+                            SessionId = _chatSessionId ?? _session.SessionId,
+                            AgentType = null,
+                            Model = _model,
+                        };
+                        var oldTimeout = _llmClient.TimeoutSeconds;
+                        _llmClient.TimeoutSeconds = 15;
+                        try
+                        {
+                            var resp = _llmClient.Run(opts, prompt);
+                            if (resp != null && !string.IsNullOrWhiteSpace(resp.Explanation))
+                            {
+                                var arr = JsonConvert.DeserializeObject<List<string>>(resp.Explanation);
+                                if (arr != null && arr.Count > 0)
+                                {
+                                    captureDef.ThinkingPhrases = arr;
+                                    if (_settingsSvc != null)
+                                    {
+                                        try { _settingsSvc.SaveGlobalStat(cacheKey, JsonConvert.SerializeObject(arr)); }
+                                        catch (Exception ex) { Log.Warn("[GxBrain] SaveThinkingPhrases: " + ex.Message); }
+                                    }
+                                }
+                            }
+                        }
+                        finally { _llmClient.TimeoutSeconds = oldTimeout; }
+                    }
+                    catch (Exception ex) { Log.Warn("[GxBrain] LLM thinking phrases fall\u00f3: " + ex.Message); }
+                });
+            }
+        }
+
+        private string PickThinkingPhrase()
+        {
+            var def = ToneLibrary.Get(_toneId);
+            if (def.ThinkingPhrases.Count == 0) EnsureThinkingPhrases(_toneId);
+            if (def.ThinkingPhrases.Count == 0)
+            {
+                var ui = UiFor(def, _language);
+                return ui != null && ui.ContainsKey("thinking") ? ui["thinking"] : "...";
+            }
+            var idx = _thinkingRand.Next(def.ThinkingPhrases.Count);
+            var phrase = def.ThinkingPhrases[idx];
+            def.ThinkingPhrases.RemoveAt(idx);
+            return phrase;
+        }
+
+        private string GetFirstFreeModel()
+        {
+            try
+            {
+                var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
+                if (!string.IsNullOrEmpty(modelsJson) && modelsJson != "[]")
+                {
+                    var modelsArray = JArray.Parse(modelsJson);
+                    foreach (var modelObj in modelsArray)
+                    {
+                        var modelId = (string)modelObj["id"];
+                        if (!string.IsNullOrWhiteSpace(modelId) &&
+                            (modelId.Contains("free") || modelId.StartsWith("opencode")))
+                        {
+                            return modelId;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("[GxBanner] GetFirstFreeModel error: " + ex.Message);
+            }
+            return null;
+        }
+
+        // saveSettings desde el panel: { chatModel, agentModel, tone, language, readonly }.
+        private void HandleSaveSettings(string json)
+        {
+            try
+            {
+                EnsureSettings();
+                var j = JObject.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+
+                var chatModel = (string)j["chatModel"];
+                if (!string.IsNullOrWhiteSpace(chatModel)) { _model = chatModel; _gxSettings.ChatModel = chatModel; }
+
+                var agentModel = (string)j["agentModel"];
+                if (agentModel != null) { _agentModel = agentModel; _gxSettings.AgentModel = agentModel; }
+
+                // Idioma ANTES que tono: EnsureThinkingPhrases (más abajo) usa _language para generar/
+                // leer el caché correcto — si corriera con el idioma viejo, seguiría trayendo frases del
+                // idioma anterior aunque el usuario haya cambiado ambos en el mismo guardado.
+                var lang = (string)j["language"];
+                bool languageChanged = !string.IsNullOrWhiteSpace(lang) && lang != _language;
+                if (!string.IsNullOrWhiteSpace(lang)) { _language = lang; _gxSettings.Language = lang; }
+
+                var tone = (string)j["tone"];
+                bool toneChanged = !string.IsNullOrWhiteSpace(tone) && tone != _toneId;
+                if (!string.IsNullOrWhiteSpace(tone)) { _toneId = tone; _gxSettings.Tone = tone; }
+
+                // Las frases de "pensando" quedan cacheadas por tono+idioma (ver EnsureThinkingPhrases).
+                // El cliente manda 'tone' SIEMPRE (aunque no haya cambiado) junto con 'language' en cada
+                // guardado — por eso este chequeo va SUELTO (no como "else" del bloque de arriba): si
+                // fuera un else, cambiar solo el idioma nunca entraba acá porque 'tone' siempre viene no
+                // vacío. Se limpia el tono ACTUAL (ya actualizado si cambió) ante CUALQUIERA de los dos
+                // cambios, para forzar a EnsureThinkingPhrases a releer/regenerar con la combinación
+                // correcta (bug real reportado: cambiar a portugués seguía mostrando "Validando contra
+                // GeneXus" en español, porque el chequeo viejo nunca se ejecutaba).
+                if (toneChanged || languageChanged)
+                {
+                    ToneLibrary.Get(_toneId).ThinkingPhrases.Clear();
+                    EnsureThinkingPhrases(_toneId);
+                }
+
+                var ro = j["readonly"];
+                if (ro != null && ro.Type == JTokenType.Boolean) { _readonly = (bool)ro; _gxSettings.ReadOnly = _readonly; }
+
+                var el = j["enableLogging"];
+                if (el != null && el.Type == JTokenType.Boolean) { _gxSettings.EnableLogging = (bool)el; NLogConfigurator.SetEnabled((bool)el); }
+
+                var to = j["chatTimeoutSeconds"];
+                if (to != null && int.TryParse(to.ToString(), out var sec) && sec > 0)
+                    _gxSettings.ChatTimeoutSeconds = sec;
+
+                var docsExcluded = j["docsExcludedObjects"];
+                if (docsExcluded != null) _gxSettings.DocsExcludedObjects = (string)docsExcluded ?? "";
+
+                _tone = ResolveToneText(_toneId, _language);
+                _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
+                Log.Info($"[GxBrain] Settings guardados: model={_model} tone={_toneId} lang={_language} ro={_readonly}.");
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] HandleSaveSettings: " + ex.Message); }
+        }
+
+        private static readonly string[] SupportedLanguages = { "es", "en", "pt" };
+
+        // JObject con los 3 idiomas de la UI de un tono: {es:{...}, en:{...}, pt:{...}}. Se manda
+        // TODO junto (no solo el idioma activo) para que cambiar el idioma en Ajustes sea instantáneo
+        // en el cliente, sin depender de un round-trip al servidor ni de recargar el panel.
+        private static JObject BuildToneUiAllLanguages(ToneDefinition t)
+        {
+            var o = new JObject();
+            foreach (var lang in SupportedLanguages)
+            {
+                var d = UiFor(t, lang);
+                var jo = new JObject();
+                if (d != null) foreach (var kv in d) jo[kv.Key] = kv.Value;
+                o[lang] = jo;
+            }
+            return o;
+        }
+
+        // Igual criterio que BuildToneUiAllLanguages, pero para los labels fijos del chrome (PanelLabels).
+        private static JObject BuildLabelsAllLanguages()
+        {
+            var o = new JObject();
+            foreach (var lang in SupportedLanguages)
+                o[lang] = JObject.FromObject(PanelLabels.Build(lang));
+            return o;
+        }
+
+        // JSON que consume gxInitSettings(): tono actual + lista de tonos (con UI en los 3 idiomas) +
+        // labels del chrome (en los 3 idiomas) — el cliente elige qué idioma mostrar y puede cambiarlo
+        // sin volver a pedirle nada al servidor (ver onLangChange en el JS del panel).
+        private string BuildSettingsJson()
+        {
+            EnsureSettings();
+            var def = ToneLibrary.Get(_toneId);
+            var ui  = UiFor(def, _language);
+
+            var tones = new JArray();
+            foreach (var t in ToneLibrary.All)
+            {
+                tones.Add(new JObject
+                {
+                    ["id"]   = t.Id,
+                    ["name"] = t.DisplayName,
+                    ["ui"]   = BuildToneUiAllLanguages(t)
+                });
+            }
+
+            var o = new JObject
+            {
+                ["agentModel"]      = string.IsNullOrWhiteSpace(_agentModel) ? (_model ?? "") : _agentModel,
+                ["tone"]            = _toneId,
+                ["tonePreview"]     = ui != null && ui.ContainsKey("tone_preview") ? ui["tone_preview"] : "",
+                ["language"]        = _language,
+                ["settingLanguage"] = _language,
+                ["readonly"]        = _readonly,
+                ["enableLogging"]   = _gxSettings?.EnableLogging ?? false,
+                ["chatTimeoutSeconds"] = (_gxSettings != null && _gxSettings.ChatTimeoutSeconds > 0) ? _gxSettings.ChatTimeoutSeconds : 300,
+                ["docsExcludedObjects"] = _gxSettings?.DocsExcludedObjects ?? "",
+                ["tones"]           = tones,
+                ["labelsAll"]       = BuildLabelsAllLanguages()
+            };
+            return o.ToString(Formatting.None);
+        }
+
+    }
+}

@@ -1,0 +1,146 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GxBrain.Core.Models;
+using GxBrain.Logging;
+using GxBrain.Nexus.Panel;
+using GxBrain.Nexus.Tools.Context;
+using GxBrain.Nexus.Tools.Infrastructure;
+using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Cortex.Context;
+using GxBrain.Nexus.Plugin.Mcp;
+using GxBrain.Core.Tones;
+using GxBrain.Core.Interfaces;
+using GxBrain.Core.Tools;
+using GxBrain.Memory.SqlServer;
+using GxBrain.Nexus.Plugin.Mcp.Execution;
+using GxBrain.Nexus.Plugin.Mcp.Diff;
+using GxBrain.Sentinel;
+using GxBrain.Sentinel.Execution;
+using Artech.Architecture.UI.Framework.Services;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace GxBrain.Nexus.Plugin
+{
+    public partial class GxBrainCoordinator
+    {
+        public void Start()
+        {
+            // EnsureSettings ANTES que BuildToolLists: resuelve _recycleBin/_memory desde la
+            // connString real, para que la lista de tools que ve el LLM (read/write) ya incluya
+            // papelera de reciclaje e historial cuando corresponda (antes quedaban afuera siempre).
+            EnsureSettings();
+            BuildToolLists();
+            var baseDir = !string.IsNullOrEmpty(_session.EnvironmentPath) ? _session.EnvironmentPath : _session.KbPath;
+            var gxBrainDir = Path.Combine(baseDir, "web", "GxBrain");
+            StartHttpServer(gxBrainDir);
+            EnsureContextBuildStarted();
+            WirePendingIePanel();
+            IsRunning = true;
+            _engineReady.Set();
+            Log.Info("[GxBrain] Coordinator iniciado.");
+        }
+
+        private void WirePendingIePanel()
+        {
+            var p = GxBrain.Nexus.Panel.GxBrainIePanel.Pending;
+            if (p == null) return;
+            Log.Info("[GxBrain] WirePendingIePanel: (re)conectando panel IE.");
+            WireIePanel(p);
+            if (p.IsReady) p.OnPanelReady?.Invoke();
+        }
+
+        public void WriteMcpPortFile(string kbLocation, string envPath)
+        {
+            Log.Info($"[GxBrain] WriteMcpPortFile kbLocation='{kbLocation}' envPath='{envPath}'");
+            try
+            {
+                var envDir = Path.IsPathRooted(envPath) ? envPath : Path.Combine(kbLocation, envPath);
+                var gxBrainDir = Path.Combine(envDir, "web", "GxBrain");
+                Directory.CreateDirectory(gxBrainDir);
+                int port = ComputePort(gxBrainDir);
+                _mcpPortFile = Path.Combine(gxBrainDir, "mcp_port.txt");
+                File.WriteAllText(_mcpPortFile, port.ToString());
+                Log.Info($"[GxBrain] Puerto MCP {port} escrito en {_mcpPortFile}");
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] WriteMcpPortFile: " + ex.Message); }
+        }
+
+        private void AccumulateFromResponse(string responseJson)
+        {
+            try
+            {
+                var obj = JObject.Parse(responseJson);
+                _totalTokensIn += (int)(obj["tokensIn"] ?? 0);
+                _totalTokensOut += (int)(obj["tokensOut"] ?? 0);
+                _totalCost += (decimal)(obj["costUsd"] ?? 0m);
+                SaveStatsForModel(_model);
+                if (_totalTokensIn > 0)
+                    Log.Info($"[GxBrain] Stats acumulados: tin={_totalTokensIn} tout={_totalTokensOut} cost={_totalCost}");
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] AccumulateFromResponse: " + ex.Message); }
+        }
+
+        private void LoadStatsForModel(string model)
+        {
+            if (string.IsNullOrEmpty(model) || _settingsSvc == null) { _totalTokensIn = 0; _totalTokensOut = 0; _totalCost = 0m; return; }
+            try
+            {
+                var repo = _settingsSvc as GxBrain.Memory.SqlServer.SettingsRepository;
+                if (repo == null) return;
+                var kb = _session.KbPath;
+                var env = _session.EnvironmentPath ?? "";
+                _totalTokensIn = int.TryParse(repo.ReadStatWithEnv(kb, env, "stin:" + model), out var tin) ? tin : 0;
+                _totalTokensOut = int.TryParse(repo.ReadStatWithEnv(kb, env, "stout:" + model), out var tout) ? tout : 0;
+                _totalCost = decimal.TryParse(repo.ReadStatWithEnv(kb, env, "stcost:" + model),
+                    System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var cost) ? cost : 0m;
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] LoadStatsForModel: " + ex.Message); }
+        }
+
+        private void SaveStatsForModel(string model)
+        {
+            if (string.IsNullOrEmpty(model) || _settingsSvc == null) return;
+            try
+            {
+                var repo = _settingsSvc as GxBrain.Memory.SqlServer.SettingsRepository;
+                if (repo == null) return;
+                var kb = _session.KbPath;
+                var env = _session.EnvironmentPath ?? "";
+                repo.SaveStatWithEnv(kb, env, "stin:" + model, _totalTokensIn.ToString());
+                repo.SaveStatWithEnv(kb, env, "stout:" + model, _totalTokensOut.ToString());
+                repo.SaveStatWithEnv(kb, env, "stcost:" + model, _totalCost.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] SaveStatsForModel: " + ex.Message); }
+        }
+
+        private void SendStatsToIe()
+        {
+            _iePanel?.SendToJs(new { type = "updateStats", tin = _totalTokensIn, tout = _totalTokensOut, cost = _totalCost });
+        }
+
+        public void Stop()
+        {
+            IsRunning = false;
+            _engineReady.Reset();
+            try { _ctxTimer?.Dispose(); _ctxTimer = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop timer: " + ex.Message); }
+            try { _mcpServer?.Stop(); _mcpServer = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop mcp: " + ex.Message); }
+            try { _llmClient?.Dispose(); _llmClient = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop llm: " + ex.Message); }
+            try { _serveRunner?.Dispose(); _serveRunner = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop serve: " + ex.Message); }
+            if (!string.IsNullOrEmpty(_mcpPortFile) && File.Exists(_mcpPortFile))
+            {
+                try { File.Delete(_mcpPortFile); Log.Info("[GxBrain] mcp_port.txt borrado."); } catch { }
+            }
+            Log.Info("[GxBrain] Coordinator detenido.");
+        }
+
+        public void Dispose() => Stop();
+    }
+}

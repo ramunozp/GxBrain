@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.props" />
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.Artech.props" />
+
+  <PropertyGroup>
+    <AssemblyName>GxBrain.Nexus.Tools</AssemblyName>
+    <RootNamespace>GxBrain.Nexus.Tools</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\shared\GxBrain.Core\GxBrain.Core.csproj" />
+    <ProjectReference Include="..\..\shared\GxBrain.Logging\GxBrain.Logging.csproj" />
+    <ProjectReference Include="..\..\cortex\GxBrain.Cortex\GxBrain.Cortex.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <!-- Artech.Udm.Architecture.Common viene via GxBrain.Artech.props -->
+  </ItemGroup>
+</Project>

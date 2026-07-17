@@ -1,0 +1,11 @@
+{
+  "name": "transaction-crud",
+  "description": "Transaction CRUD simple con Id, Nombre, Fecha",
+  "objectType": "Transaction",
+  "actions": [
+    { "type": "CREATE_OBJECT", "parameters": { "name": "{{ObjectName}}", "type": "Transaction", "description": "Transaction basica CRUD" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Id" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Nombre" } },
+    { "type": "ADD_ATTRIBUTE", "parameters": { "objectName": "{{ObjectName}}", "attributeName": "{{ObjectName}}Fecha" } }
+  ]
+}
