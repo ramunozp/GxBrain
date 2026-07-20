@@ -589,7 +589,7 @@ namespace GxBrain.Nexus.Plugin
                     key.SetValue(appName, 11001, Microsoft.Win32.RegistryValueKind.DWord);
                 }
             }
-            catch { }
+            catch (Exception ex) { GxLogger.For<GxBrainPackage>().Warn("[SetIeEmulationMode] " + ex.Message); }
         }
 
     }

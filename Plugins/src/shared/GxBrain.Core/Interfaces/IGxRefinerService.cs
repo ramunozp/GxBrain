@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using GxBrain.Core.Models;
 
 namespace GxBrain.Core.Interfaces
@@ -21,6 +22,7 @@ namespace GxBrain.Core.Interfaces
         // en vez de solo reaccionar después de que GeneXus ya rechazó. Se antepone al prompt de
         // corrección para que el modelo no repita el mismo error de longitud al reescribir. Null-safe.
         RefinerResult Refine(SessionContext session, string llmResponse, string objectType, string model = null,
-            Action<string> onProgress = null, DryRunResult knownFailedDryRun = null, string kbLimitsHint = null);
+            Action<string> onProgress = null, DryRunResult knownFailedDryRun = null, string kbLimitsHint = null,
+            CancellationToken cancellationToken = default(CancellationToken));
     }
 }

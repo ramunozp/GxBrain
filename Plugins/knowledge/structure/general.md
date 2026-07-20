@@ -1,7 +1,8 @@
 # GeneXus General — Reglas estructurales mínimas
 
 Variables: prefijo `&` obligatorio
-Keywords: PascalCase (`For Each`, `EndFor`, `If`, `ElseIf`, `Else`, `EndIf`, `Do While`, `EndDo`, `Case`, `EndCase`, `Where`, `Order`, `Group By`)
+Keywords: PascalCase (`For Each`, `EndFor`, `If`, `Else`, `EndIf`, `Do While`, `EndDo`, `Case`, `EndCase`, `Where`, `Order`, `Group By`)
+`ElseIf` NO EXISTE en GeneXus (error real reproducido: `Invalid attribute 'ElseIf'`) — para "else if" anidar `Else` + `If` propio, cada uno con su propio `EndIf`.
 Strings: comillas simples `'texto'` o dobles `"texto"`
 parm(): multilinea con tab, direcciones in:/out:/inout: explícitas
 Tipos primitivos: `Character`, `VarChar`, `LongVarChar`, `Numeric`, `Date`, `DateTime`, `Boolean`, `Image`, `GUID`, `BlobFile`

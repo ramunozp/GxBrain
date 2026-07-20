@@ -2189,10 +2189,14 @@ Procedure ServicioFactory_ObtenerServicio
   Code
     If &pNombreServicio = 'Cliente'
       Call 'ClienteService.Procesar' returning &oResultado
-    ElseIf &pNombreServicio = 'Pago'
-      Call 'PagoService.Procesar' returning &oResultado
-    ElseIf &pNombreServicio = 'Notificacion'
-      Call 'NotificacionService.Enviar' returning &oResultado
+    Else
+      If &pNombreServicio = 'Pago'
+        Call 'PagoService.Procesar' returning &oResultado
+      Else
+        If &pNombreServicio = 'Notificacion'
+          Call 'NotificacionService.Enviar' returning &oResultado
+        EndIf
+      EndIf
     EndIf
 ```
 

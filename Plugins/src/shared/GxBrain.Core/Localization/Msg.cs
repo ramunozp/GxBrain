@@ -4,7 +4,7 @@ namespace GxBrain.Core.Localization
 {
     /// <summary>
     /// Mensajes de estado/error cortos que el propio plugin le muestra al usuario en el chat
-    /// (no pasan por el LLM). Trilingüe: es (default) / en / pt. Ver también SystemPromptBuilder
+    /// (no pasan por el LLM). Trilingüe: es (default, neutro) / en / pt. Ver también SystemPromptBuilder
     /// (idioma de la respuesta del LLM) y DocumentationPipeline (idioma del reporte).
     /// </summary>
     public static class Msg
@@ -22,7 +22,7 @@ namespace GxBrain.Core.Localization
         // ── GxBrainCoordinator.Chat.cs ───────────────────────────────────────
 
         public static string ContextGeneratingRaw(string language) => Pick(language,
-            "Generando el contexto de la KB… esperá unos segundos.",
+            "Generando el contexto de la KB… espera unos segundos.",
             "Generating the KB context… wait a few seconds.",
             "Gerando o contexto da KB… aguarde alguns segundos.");
 
@@ -42,90 +42,90 @@ namespace GxBrain.Core.Localization
             "Não foi possível atualizar o contexto: " + exMessage);
 
         public static string DocsPickSections(string language, string docsView) => Pick(language,
-            "📚 Elegí qué secciones incluir en el reporte " + docsView + ":",
+            "📚 Elige qué secciones incluir en el reporte " + docsView + ":",
             "📚 Choose which sections to include in the " + docsView + " report:",
             "📚 Escolha quais seções incluir no relatório " + docsView + ":");
 
         public static string PendingPlanExists(string language, string summary) => Pick(language,
-            $"Tenés un plan pendiente sin resolver ({summary}). Aprobalo o cancelalo con los botones de arriba antes de pedir algo nuevo.",
+            $"Tienes un plan pendiente sin resolver ({summary}). Apruébalo o cancélalo con los botones de arriba antes de pedir algo nuevo.",
             $"You have an unresolved pending plan ({summary}). Approve or cancel it with the buttons above before asking for something new.",
             $"Você tem um plano pendente sem resolver ({summary}). Aprove ou cancele com os botões acima antes de pedir algo novo.");
 
         public static string PhasesSplit(string language, int phaseCount) => Pick(language,
-            $"Tu pedido fue dividido en <b>{phaseCount} fases</b>. Revisá el plan y confirmá para que GxBrain las ejecute en orden.",
+            $"Tu pedido fue dividido en <b>{phaseCount} fases</b>. Revisa el plan y confirma para que GxBrain las ejecute en orden.",
             $"Your request was split into <b>{phaseCount} phases</b>. Review the plan and confirm so GxBrain runs them in order.",
             $"Seu pedido foi dividido em <b>{phaseCount} fases</b>. Revise o plano e confirme para que o GxBrain as execute em ordem.");
 
         public static string OperationCancelled(string language) => Pick(language,
-            "⏹ Operación cancelada.",
-            "⏹ Operation cancelled.",
-            "⏹ Operação cancelada.");
+            "⏹ Se detuvieron todas las tareas en curso.",
+            "⏹ All ongoing tasks were stopped.",
+            "⏹ Todas as tarefas em andamento foram interrompidas.");
 
         public static string AiEngineUnavailableRetry(string language) => Pick(language,
-            "El motor de IA no está disponible. Esperá unos segundos y reintentá; si sigue, revisá el modelo y su API key en los ajustes del chat.",
+            "El motor de IA no está disponible. Espera unos segundos e inténtalo de nuevo; si continúa, revisa el modelo y su API key en los ajustes del chat.",
             "The AI engine is not available. Wait a few seconds and retry; if it persists, check the model and its API key in chat settings.",
             "O motor de IA não está disponível. Aguarde alguns segundos e tente novamente; se persistir, revise o modelo e sua API key nas configurações do chat.");
 
         // No response generada a un prompt largo (Chat.cs ~L412-414)
         public static string NoSubstantiveResponse(string language) => Pick(language,
-            "El asistente no generó respuesta. Si el problema persiste, iniciá una nueva conversación.",
+            "El asistente no generó respuesta. Si el problema persiste, inicia una nueva conversación.",
             "The assistant did not generate a response. If the problem persists, start a new conversation.",
             "O assistente não gerou resposta. Se o problema persistir, inicie uma nova conversa.");
 
         // ── GxBrainCoordinator.EngineHelpers.cs ──────────────────────────────
 
         public static string NoModelConfigured(string language) => Pick(language,
-            "No hay un modelo de IA configurado. Elegí un modelo en los ajustes del chat antes de escribir.",
+            "No hay un modelo de IA configurado. Elige un modelo en los ajustes del chat antes de escribir.",
             "No AI model is configured. Choose a model in chat settings before writing.",
             "Nenhum modelo de IA está configurado. Escolha um modelo nas configurações do chat antes de escrever.");
 
         public static string AiEngineStartTimeout(string language) => Pick(language,
-            "El motor de IA no pudo iniciarse en 2 minutos. Revisá el modelo y su API key.",
+            "El motor de IA no pudo iniciarse en 2 minutos. Revisa el modelo y su API key.",
             "The AI engine could not start within 2 minutes. Check the model and its API key.",
             "O motor de IA não conseguiu iniciar em 2 minutos. Revise o modelo e sua API key.");
 
         public static string AiEngineUnavailableCheckSettings(string language) => Pick(language,
-            "El motor de IA no está disponible. Revisá el modelo y su API key en los ajustes.",
+            "El motor de IA no está disponible. Revisa el modelo y su API key en los ajustes.",
             "The AI engine is not available. Check the model and its API key in settings.",
             "O motor de IA não está disponível. Revise o modelo e sua API key nas configurações.");
 
         public static string TimeoutFree(string language, string modelRef, string timeoutMsg) => Pick(language,
-            modelRef + " no respondió dentro del tiempo configurado (" + timeoutMsg + "). Los modelos gratuitos pueden estar en cola de espera o tardar más en arrancar. Probá de nuevo en unos segundos. Si sigue fallando, aumentá el tiempo máximo en Ajustes o cambiá a otro modelo.",
+            modelRef + " no respondió dentro del tiempo configurado (" + timeoutMsg + "). Los modelos gratuitos pueden estar en cola de espera o tardar más en arrancar. Inténtalo de nuevo en unos segundos. Si sigue fallando, aumenta el tiempo máximo en Ajustes o cambia a otro modelo.",
             modelRef + " did not respond within the configured time (" + timeoutMsg + "). Free models can be queued or slower to start. Try again in a few seconds. If it keeps failing, increase the max time in Settings or switch models.",
             modelRef + " não respondeu dentro do tempo configurado (" + timeoutMsg + "). Modelos gratuitos podem estar na fila ou demorar mais para iniciar. Tente novamente em alguns segundos. Se continuar falhando, aumente o tempo máximo nas Configurações ou troque de modelo.");
 
         public static string TimeoutPaid(string language, string modelRef, string timeoutMsg) => Pick(language,
-            modelRef + " no respondió dentro del tiempo configurado (" + timeoutMsg + "). Podés probar de nuevo, reducir el tamaño del pedido, o aumentar el tiempo máximo en Ajustes.",
+            modelRef + " no respondió dentro del tiempo configurado (" + timeoutMsg + "). Puedes probar de nuevo, reducir el tamaño del pedido, o aumentar el tiempo máximo en Ajustes.",
             modelRef + " did not respond within the configured time (" + timeoutMsg + "). You can try again, reduce the request size, or increase the max time in Settings.",
             modelRef + " não respondeu dentro do tempo configurado (" + timeoutMsg + "). Você pode tentar novamente, reduzir o tamanho do pedido, ou aumentar o tempo máximo nas Configurações.");
 
         public static string AuthFree(string language, string modelRef) => Pick(language,
-            modelRef + " requiere autenticación aunque sea gratuito. Configurá la API key del proveedor en Ajustes del chat.",
+            modelRef + " requiere autenticación aunque sea gratuito. Configura la API key del proveedor en Ajustes del chat.",
             modelRef + " requires authentication even though it's free. Configure the provider's API key in chat Settings.",
             modelRef + " requer autenticação mesmo sendo gratuito. Configure a API key do provedor nas Configurações do chat.");
 
         public static string AuthPaid(string language, string modelRef) => Pick(language,
-            modelRef + " no pudo autenticarse: falta la API key o es inválida. Configurala en Ajustes del chat.",
+            modelRef + " no pudo autenticarse: falta la API key o es inválida. Configúrala en Ajustes del chat.",
             modelRef + " could not authenticate: the API key is missing or invalid. Configure it in chat Settings.",
             modelRef + " não conseguiu se autenticar: falta a API key ou é inválida. Configure-a nas Configurações do chat.");
 
         public static string QuotaFree(string language, string modelRef) => Pick(language,
-            modelRef + " alcanzó el límite de uso gratuito. Los modelos gratuitos tienen cuota diaria o mensual. Probá más tarde, cambiá a otro modelo gratuito, o usá un modelo de pago.",
+            modelRef + " alcanzó el límite de uso gratuito. Los modelos gratuitos tienen cuota diaria o mensual. Prueba más tarde, cambia a otro modelo gratuito, o usa un modelo de pago.",
             modelRef + " reached the free usage limit. Free models have a daily or monthly quota. Try later, switch to another free model, or use a paid model.",
             modelRef + " atingiu o limite de uso gratuito. Modelos gratuitos têm cota diária ou mensal. Tente mais tarde, troque para outro modelo gratuito, ou use um modelo pago.");
 
         public static string QuotaPaid(string language, string modelRef) => Pick(language,
-            modelRef + " no tiene crédito o cuota disponible. Recargá saldo en tu cuenta del proveedor o cambiá de modelo en Ajustes.",
+            modelRef + " no tiene crédito o cuota disponible. Recarga saldo en tu cuenta del proveedor o cambia de modelo en Ajustes.",
             modelRef + " has no credit or quota available. Top up your balance with the provider or switch models in Settings.",
             modelRef + " não tem crédito ou cota disponível. Recarregue o saldo na sua conta do provedor ou troque de modelo nas Configurações.");
 
         public static string GenericErrorFree(string language, string modelRef, string detail) => Pick(language,
-            modelRef + " devolvió un error. Los modelos gratuitos pueden fallar ocasionalmente. Probá de nuevo o cambiá de modelo en Ajustes. (Detalle: " + detail + ")",
+            modelRef + " devolvió un error. Los modelos gratuitos pueden fallar ocasionalmente. Prueba de nuevo o cambia de modelo en Ajustes. (Detalle: " + detail + ")",
             modelRef + " returned an error. Free models can occasionally fail. Try again or switch models in Settings. (Detail: " + detail + ")",
             modelRef + " retornou um erro. Modelos gratuitos podem falhar ocasionalmente. Tente novamente ou troque de modelo nas Configurações. (Detalhe: " + detail + ")");
 
         public static string GenericErrorPaid(string language, string modelRef, string detail) => Pick(language,
-            modelRef + " devolvió un error. Probá de nuevo o cambiá de modelo en Ajustes. (Detalle: " + detail + ")",
+            modelRef + " devolvió un error. Prueba de nuevo o cambia de modelo en Ajustes. (Detalle: " + detail + ")",
             modelRef + " returned an error. Try again or switch models in Settings. (Detail: " + detail + ")",
             modelRef + " retornou um erro. Tente novamente ou troque de modelo nas Configurações. (Detalhe: " + detail + ")");
 
@@ -140,7 +140,7 @@ namespace GxBrain.Core.Localization
         // ── GxBrainCoordinator.Docs.cs ────────────────────────────────────────
 
         public static string AiEngineNotReadyYet(string language) => Pick(language,
-            "El motor de IA todavía no está listo — probá de nuevo en unos segundos.",
+            "El motor de IA todavía no está listo — prueba de nuevo en unos segundos.",
             "The AI engine is not ready yet — try again in a few seconds.",
             "O motor de IA ainda não está pronto — tente novamente em alguns segundos.");
 
@@ -167,7 +167,7 @@ namespace GxBrain.Core.Localization
         // ── GxBrainCoordinator.PanelWiring.cs ─────────────────────────────────
 
         public static string PhasesRunningWait(string language) => Pick(language,
-            "⏳ Plan de fases en ejecución. Esperá a que complete antes de enviar un nuevo pedido.",
+            "⏳ Plan de fases en ejecución. Espera a que complete antes de enviar un nuevo pedido.",
             "⏳ Phase plan running. Wait for it to finish before sending a new request.",
             "⏳ Plano de fases em execução. Aguarde a conclusão antes de enviar um novo pedido.");
 
@@ -219,7 +219,7 @@ namespace GxBrain.Core.Localization
             "o sistema vai tentar novamente automaticamente antes de decidir como seguir");
 
         public static string FooterNeedsUserInput(string language) => Pick(language,
-            "el sistema no pudo resolver esta fase solo — respondé indicando cómo preferís continuar",
+            "el sistema no pudo resolver esta fase solo — responde indicando cómo prefieres continuar",
             "the system couldn't resolve this phase on its own — reply indicating how you'd like to proceed",
             "o sistema não conseguiu resolver esta fase sozinho — responda indicando como prefere continuar");
 
@@ -247,17 +247,17 @@ namespace GxBrain.Core.Localization
             "Erro ao validar o plano: " + exMessage);
 
         public static string NoActionsToValidate(string language) => Pick(language,
-            "No recibí acciones para validar. Pasá 'actions' como string de array JSON: [{\"tool\":\"...\",\"parameters\":{...}}].",
+            "No recibí acciones para validar. Pasa 'actions' como string de array JSON: [{\"tool\":\"...\",\"parameters\":{...}}].",
             "I didn't receive any actions to validate. Pass 'actions' as a JSON array string: [{\"tool\":\"...\",\"parameters\":{...}}].",
             "Não recebi ações para validar. Passe 'actions' como string de array JSON: [{\"tool\":\"...\",\"parameters\":{...}}].");
 
         public static string ActionsNotInCurrentPhase(string language, int? phaseIndex, int? totalPhases, string objectNames) => Pick(language,
-            $"Ninguna de las acciones corresponde a la fase actual. Fase {phaseIndex}/{totalPhases}: {objectNames}. Llamá get_phase_status si no estás seguro.",
+            $"Ninguna de las acciones corresponde a la fase actual. Fase {phaseIndex}/{totalPhases}: {objectNames}. Llama get_phase_status si no estás seguro.",
             $"None of the actions belong to the current phase. Phase {phaseIndex}/{totalPhases}: {objectNames}. Call get_phase_status if unsure.",
             $"Nenhuma das ações corresponde à fase atual. Fase {phaseIndex}/{totalPhases}: {objectNames}. Chame get_phase_status se não tiver certeza.");
 
         public static string PlanRejected(string language, string explanation) => Pick(language,
-            "PLAN RECHAZADO por la validación de GeneXus.\n" + (explanation ?? "") + "\nCorregí el plan y volvé a llamar validate_plan.",
+            "PLAN RECHAZADO por la validación de GeneXus.\n" + (explanation ?? "") + "\nCorrige el plan y vuelve a llamar validate_plan.",
             "PLAN REJECTED by GeneXus validation.\n" + (explanation ?? "") + "\nFix the plan and call validate_plan again.",
             "PLANO REJEITADO pela validação do GeneXus.\n" + (explanation ?? "") + "\nCorrija o plano e chame validate_plan novamente.");
 
@@ -277,7 +277,7 @@ namespace GxBrain.Core.Localization
             "Pipeline de escrita não inicializado.");
 
         public static string NoPlanToApply(string language) => Pick(language,
-            "No hay plan para aplicar. Pasá el planId de validate_plan, o 'actions' como array JSON.",
+            "No hay plan para aplicar. Pasa el planId de validate_plan, o 'actions' como array JSON.",
             "There is no plan to apply. Pass the planId from validate_plan, or 'actions' as a JSON array.",
             "Não há plano para aplicar. Passe o planId de validate_plan, ou 'actions' como array JSON.");
 
@@ -287,7 +287,7 @@ namespace GxBrain.Core.Localization
             "O plano não passou na revalidação do GeneXus.\n" + (explanation ?? ""));
 
         public static string PlanMissingCreateForObject(string language) => Pick(language,
-            "El plan incluye acciones sobre un objeto que no existe en la KB y este mismo plan no lo crea (falta 'create_object'). No se aplicó nada. Agregá 'create_object' para ese objeto o revisá el nombre.",
+            "El plan incluye acciones sobre un objeto que no existe en la KB y este mismo plan no lo crea (falta 'create_object'). No se aplicó nada. Agrega 'create_object' para ese objeto o revisa el nombre.",
             "The plan includes actions on an object that doesn't exist in the KB and this same plan doesn't create it (missing 'create_object'). Nothing was applied. Add 'create_object' for that object or check the name.",
             "O plano inclui ações sobre um objeto que não existe na KB e este mesmo plano não o cria (falta 'create_object'). Nada foi aplicado. Adicione 'create_object' para esse objeto ou revise o nome.");
 
@@ -300,7 +300,7 @@ namespace GxBrain.Core.Localization
         public static string ModifyDeleteObjectAction(string language) => Pick(language, "MODIFICAR/BORRAR un objeto", "MODIFY/DELETE an object", "MODIFICAR/EXCLUIR um objeto");
 
         public static string NotAppliedYetShowPlan(string language, string action, string planId) => Pick(language,
-            "No se aplicó todavía. Para " + action + ", mostrale este plan al usuario en el chat (una tarjeta con Aprobar/Rechazar) y esperá su aprobación explícita — nunca lo apliques vos directamente con apply_plan. planId: " + planId,
+            "No se aplicó todavía. Para " + action + ", muéstrale este plan al usuario en el chat (una tarjeta con Aprobar/Rechazar) y espera su aprobación explícita — nunca lo apliques directamente con apply_plan. planId: " + planId,
             "Not applied yet. To " + action + ", show this plan to the user in the chat (a card with Approve/Reject) and wait for their explicit approval — never apply it directly with apply_plan. planId: " + planId,
             "Ainda não aplicado. Para " + action + ", mostre este plano ao usuário no chat (um cartão com Aprovar/Rejeitar) e aguarde a aprovação explícita — nunca aplique diretamente com apply_plan. planId: " + planId);
 
@@ -315,12 +315,12 @@ namespace GxBrain.Core.Localization
             "Erro ao aplicar o plano: " + exMessage);
 
         public static string PhasePlanAlreadyRunning(string language, string origin, int currentIndex, int total) => Pick(language,
-            $"Ya hay un plan de fases en curso (origen: {origin}), fase {currentIndex}/{total}. Esperá a que termine o cancelalo con abort_phases antes de proponer uno nuevo.",
+            $"Ya hay un plan de fases en curso (origen: {origin}), fase {currentIndex}/{total}. Espera a que termine o cancélalo con abort_phases antes de proponer uno nuevo.",
             $"There is already a phase plan running (origin: {origin}), phase {currentIndex}/{total}. Wait for it to finish or cancel it with abort_phases before proposing a new one.",
             $"Já há um plano de fases em andamento (origem: {origin}), fase {currentIndex}/{total}. Aguarde terminar ou cancele com abort_phases antes de propor um novo.");
 
         public static string NoPhasesReceived(string language) => Pick(language,
-            "No recibí 'phases'. Pasala como string de array JSON: [{\"number\":1,\"description\":\"...\",\"objectNames\":[\"Obj1\"],\"scope\":\"...\"}, ...]. Mínimo 2 fases.",
+            "No recibí 'phases'. Pásala como string de array JSON: [{\"number\":1,\"description\":\"...\",\"objectNames\":[\"Obj1\"],\"scope\":\"...\"}, ...]. Mínimo 2 fases.",
             "I didn't receive 'phases'. Pass it as a JSON array string: [{\"number\":1,\"description\":\"...\",\"objectNames\":[\"Obj1\"],\"scope\":\"...\"}, ...]. Minimum 2 phases.",
             "Não recebi 'phases'. Passe como string de array JSON: [{\"number\":1,\"description\":\"...\",\"objectNames\":[\"Obj1\"],\"scope\":\"...\"}, ...]. Mínimo de 2 fases.");
 
@@ -330,7 +330,7 @@ namespace GxBrain.Core.Localization
             "Não consegui analisar 'phases' como array JSON de fases: " + exMessage);
 
         public static string PhasesNeedAtLeastTwo(string language) => Pick(language,
-            "El plan de fases necesita al menos 2 fases (si es 1 sola tarea, no hace falta este flujo — usá validate_plan/apply_plan directo).",
+            "El plan de fases necesita al menos 2 fases (si es 1 sola tarea, no hace falta este flujo — usa validate_plan/apply_plan directo).",
             "A phase plan needs at least 2 phases (if it's a single task, this flow isn't needed — use validate_plan/apply_plan directly).",
             "O plano de fases precisa de pelo menos 2 fases (se for uma única tarefa, esse fluxo não é necessário — use validate_plan/apply_plan direto).");
 
@@ -345,7 +345,7 @@ namespace GxBrain.Core.Localization
             "Erro ao propor o plano de fases: " + exMessage);
 
         public static string PlanIdNotFound(string language) => Pick(language,
-            "No encontré ese planId (puede haber expirado o ya haberse confirmado). Volvé a llamar propose_phases.",
+            "No encontré ese planId (puede haber expirado o ya haberse confirmado). Vuelve a llamar propose_phases.",
             "I couldn't find that planId (it may have expired or already been confirmed). Call propose_phases again.",
             "Não encontrei esse planId (pode ter expirado ou já ter sido confirmado). Chame propose_phases novamente.");
 
@@ -355,7 +355,7 @@ namespace GxBrain.Core.Localization
             "Orquestrador de fases não inicializado.");
 
         public static string PhasePlanAlreadyRunningSimple(string language) => Pick(language,
-            "Ya hay un plan de fases en curso. Cancelalo con abort_phases antes de confirmar uno nuevo.",
+            "Ya hay un plan de fases en curso. Cancélalo con abort_phases antes de confirmar uno nuevo.",
             "There is already a phase plan running. Cancel it with abort_phases before confirming a new one.",
             "Já há um plano de fases em andamento. Cancele com abort_phases antes de confirmar um novo.");
 
@@ -395,7 +395,7 @@ namespace GxBrain.Core.Localization
                 (objectNames != null ? $"\nObjetos: {objectNames}" : "") +
                 (scope != null ? $"\nAlcance: {scope}" : "") +
                 (originChat ? "\n\nGxBrain va a ejecutar esta fase y avanzar solo a las siguientes."
-                            : "\n\nTrabajá esta fase con validate_plan/apply_plan. Al aplicar, el sistema avanza solo a la próxima fase."),
+                            : "\n\nTrabaja esta fase con validate_plan/apply_plan. Al aplicar, el sistema avanza solo a la próxima fase."),
             $"Phase {currentIndex}/{total} started: {description}" +
                 (objectNames != null ? $"\nObjects: {objectNames}" : "") +
                 (scope != null ? $"\nScope: {scope}" : "") +
@@ -449,7 +449,7 @@ namespace GxBrain.Core.Localization
         // ── ResolvePlanActionsForChat / ApplyPlanCore / ShowDiffBlocking (Plan.cs) ───────────
 
         public static string PlanAlreadyExecutedOrExpired(string language) => Pick(language,
-            "El plan ya fue ejecutado o expiró. El LLM interpretó tu pedido como ya resuelto. Usá el botón Nueva Conversación y reenviá el pedido.",
+            "El plan ya fue ejecutado o expiró. El LLM interpretó tu pedido como ya resuelto. Usa el botón Nueva Conversación y reenvía el pedido.",
             "The plan was already executed or expired. The LLM interpreted your request as already resolved. Use the New Conversation button and resend the request.",
             "O plano já foi executado ou expirou. O LLM interpretou seu pedido como já resolvido. Use o botão Nova Conversa e reenvie o pedido.");
 
@@ -459,7 +459,7 @@ namespace GxBrain.Core.Localization
             "O plano não passou na validação do GeneXus.\n" + (explanation ?? ""));
 
         public static string ReadOnlyModeActiveDisable(string language) => Pick(language,
-            "Modo solo lectura activado. Desactivalo en Configuración para aplicar cambios.",
+            "Modo solo lectura activado. Desactívalo en Configuración para aplicar cambios.",
             "Read-only mode is active. Disable it in Settings to apply changes.",
             "Modo somente leitura ativado. Desative-o nas Configurações para aplicar mudanças.");
 
@@ -485,7 +485,7 @@ namespace GxBrain.Core.Localization
             "Cambios aplicados.", "Changes applied.", "Mudanças aplicadas.");
 
         public static string DiffAlreadyPending(string language) => Pick(language,
-            "Ya hay una ventana de diff pendiente. Resolvé esa antes de continuar.",
+            "Ya hay una ventana de diff pendiente. Resuelve esa antes de continuar.",
             "There is already a pending diff window. Resolve that one before continuing.",
             "Já há uma janela de diff pendente. Resolva essa antes de continuar.");
 

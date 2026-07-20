@@ -55,7 +55,7 @@ Cada tipo de declaración contiene elementos específicos que siguen reglas sint
 - **Fórmulas y expresiones**: Valores derivados de otros atributos o variables
 
 #### Estructuras de Control
-- **Condicionales**: If, ElseIf, Else, EndIf
+- **Condicionales**: If, Else, EndIf. `ElseIf` NO EXISTE (error real reproducido: `Invalid attribute 'ElseIf'`) — para "else if" anidar `Else` + `If` propio, cada uno con su propio `EndIf`.
 - **Ciclos**: For each, For in, Do while, Endfor
 - **Selección múltiple**: Do Case, Endcase
 - **Manejo de excepciones**: Try, Catch, Endtry

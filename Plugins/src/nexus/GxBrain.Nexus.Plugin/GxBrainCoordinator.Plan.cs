@@ -82,6 +82,11 @@ namespace GxBrain.Nexus.Plugin
                 if (corrected.Count == 0)
                     return Msg.PlanRejected(_language, expl);
 
+                // Dependencias reales (ver DryRunEngine) que ESTA validación comprometió contra la KB real
+                // antes de mostrar el plan por Terminal — guardadas para poder revertirlas si el plan
+                // nunca se aprueba (ver RollbackPendingRealDependencyCommits).
+                _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
+
                 // Descartar cualquier plan pendiente de un intento anterior de ESTA MISMA edición — el
                 // modelo suele iterar varias veces (validate_plan repetido) hasta llegar a la versión que
                 // realmente quiere dar. Bug real, reproducido: el modelo iteró 9 veces la modificación de
@@ -127,9 +132,9 @@ namespace GxBrain.Nexus.Plugin
                     // separado después) — GxBrain arma la tarjeta Aprobar/Rechazar a partir de ESTE
                     // array. Explicitarlo para que no lo confunda con el flujo de Terminal (donde sí
                     // espera un "sí" en texto y recién ahí llama apply_plan).
-                    sb.AppendLine("Respondé con este JSON EXACTO — copiá el array 'actions' TAL CUAL, no lo dejes vacío. " +
+                    sb.AppendLine("Responde con este JSON EXACTO — copia el array 'actions' TAL CUAL, no lo dejes vacío. " +
                         "Estas acciones SON la propuesta: el chat las muestra al usuario con botones Aprobar/Rechazar automáticamente. " +
-                        "No hay un paso separado donde vos esperás un 'sí' en texto y recién ahí las mandás — mandalas YA, en esta misma respuesta. " +
+                        "No hay un paso separado donde se espera un 'sí' en texto y recién ahí se mandan — mándalas YA, en esta misma respuesta. " +
                         "El JSON no se ve en pantalla, solo 'explanation':");
                     sb.AppendLine("{\"actions\":" + actionsJson + ",\"explanation\":\"...explicación del plan...\"}");
                 }
@@ -328,10 +333,10 @@ namespace GxBrain.Nexus.Plugin
             sb.AppendLine(Msg.ApprovePhasePlanQuestion(language));
             sb.AppendLine();
             sb.AppendLine("=== INSTRUCCIÓN INTERNA — NO MOSTRAR AL USUARIO NUNCA ===");
-            sb.AppendLine("Copiá TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, sin resumir ni parafrasear, sin aplicar tono/personaje dentro de ella. " +
-                           "Si el usuario aprueba, llamá confirm_phases con planId=\"" + planId + "\". " +
-                           "Tras confirmar, trabajá SOLO los objetos de la fase 1 (validate_plan/apply_plan como siempre — " +
-                           "si volvés a mandar el plan completo, GxBrain filtra solo por los objetos de la fase actual); " +
+            sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, sin resumir ni parafrasear, sin aplicar tono/personaje dentro de ella. " +
+                           "Si el usuario aprueba, llama confirm_phases con planId=\"" + planId + "\". " +
+                           "Tras confirmar, trabaja SOLO los objetos de la fase 1 (validate_plan/apply_plan como siempre — " +
+                           "si se vuelve a mandar el plan completo, GxBrain filtra solo por los objetos de la fase actual); " +
                            "para avanzar de fase no hace falta nada especial, el sistema avanza solo al aplicar. " +
                            "Si el usuario rechaza, no hagas nada — el plan expira solo.");
             return sb.ToString();
@@ -364,10 +369,10 @@ namespace GxBrain.Nexus.Plugin
             sb.AppendLine(Msg.ApprovePhasePlanQuestion(language));
             sb.AppendLine();
             sb.AppendLine("=== INSTRUCCIÓN INTERNA — NO MOSTRAR AL USUARIO NUNCA ===");
-            sb.AppendLine("Copiá TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO todos los bloques ```genexus completos de cada fase tal cual — NO los resumas, NO los reemplaces por una tabla ni una descripción corta, NO apliques tono/personaje dentro de esa sección (el tono va solo en tu saludo o pregunta final, fuera del plan y del código). " +
-                           "Si el usuario aprueba, llamá confirm_phases con planId=\"" + planId + "\". " +
-                           "Tras confirmar, trabajá SOLO los objetos de la fase 1 (validate_plan/apply_plan como siempre — " +
-                           "si volvés a mandar el plan completo, GxBrain filtra solo por los objetos de la fase actual); " +
+            sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO todos los bloques ```genexus completos de cada fase tal cual — NO los resumas, NO los reemplaces por una tabla ni una descripción corta, NO apliques tono/personaje dentro de esa sección (el tono va solo en tu saludo o pregunta final, fuera del plan y del código). " +
+                           "Si el usuario aprueba, llama confirm_phases con planId=\"" + planId + "\". " +
+                           "Tras confirmar, trabaja SOLO los objetos de la fase 1 (validate_plan/apply_plan como siempre — " +
+                           "si se vuelve a mandar el plan completo, GxBrain filtra solo por los objetos de la fase actual); " +
                            "para avanzar de fase no hace falta nada especial, el sistema avanza solo al aplicar. " +
                            "Si el usuario rechaza, no hagas nada — el plan expira solo.");
             return sb.ToString();
@@ -505,274 +510,8 @@ namespace GxBrain.Nexus.Plugin
         }
 
         // ── Flujo de plan desde el CHAT (no bloquea el panel) ────────────────────
-
-        private static bool IsPlanTool(string tool)      => IsApplyPlanTool(tool) || IsValidatePlanTool(tool);
-        private static bool IsApplyPlanTool(string tool)
-            => string.Equals(ToolNameNormalizer.Normalize(tool), "apply_plan", StringComparison.OrdinalIgnoreCase);
-        private static bool IsValidatePlanTool(string tool)
-            => string.Equals(ToolNameNormalizer.Normalize(tool), "validate_plan", StringComparison.OrdinalIgnoreCase);
-
-        // Clave de "plan ya aplicado": por CONTENIDO del plan (sirve igual para chat y terminal).
-        private static string AppliedKey(System.Collections.Generic.List<ToolCallEntry> actions)
-            => "applied:" + CacheRepository.ComputeHash(
-                   JsonConvert.SerializeObject(actions ?? new System.Collections.Generic.List<ToolCallEntry>(), Formatting.None));
-
-        // ¿Este plan ya se aplicó antes? Se registra en la tabla de caché, así persiste entre sesiones.
-        private bool PlanAlreadyApplied(System.Collections.Generic.List<ToolCallEntry> actions, out string savedResult)
-        {
-            savedResult = null;
-            if (_cache == null) return false;
-            try { return _cache.TryGet(AppliedKey(actions), out savedResult) && !string.IsNullOrEmpty(savedResult); }
-            catch (Exception ex) { Log.Warn("[GxBrain] PlanAlreadyApplied: " + ex.Message); return false; }
-        }
-
-        // Marca un plan como aplicado (con su resultado limpio) para no reaplicarlo en el futuro.
-        private void MarkPlanApplied(System.Collections.Generic.List<ToolCallEntry> actions, string resultText)
-        {
-            if (_cache == null) return;
-            try { _cache.Set(AppliedKey(actions), string.IsNullOrEmpty(resultText) ? Msg.PlanApplied(_language) : resultText); }
-            catch (Exception ex) { Log.Warn("[GxBrain] MarkPlanApplied: " + ex.Message); }
-        }
-
-        // Guarda el resultado limpio asociado al prompt (+ estado aplicado), para que repetir el mismo
-        // mensaje salga del caché mostrando el texto y los badges correctos.
-        private void CachePromptResult(string prompt, string cleanText, bool? applied)
-        {
-            if (_cache == null || string.IsNullOrEmpty(prompt)) return;
-            var key = CacheRepository.ComputeHash((_session.KbPath ?? "") + "|" + (_session.EnvironmentPath ?? "") + "|" + (_session.SessionId ?? "") + "|" + (_model ?? "") + "|" + (prompt ?? ""));
-            try { _cache.Set(key, PackCache(cleanText ?? "", applied)); }
-            catch (Exception ex) { Log.Warn("[GxBrain] CachePromptResult: " + ex.Message); }
-        }
-
-        // El valor cacheado guarda el TEXTO limpio + el estado aplicado (interno, NUNCA se muestra crudo).
-        // 'a': "n" = sin estado (informativa); "y" = aplicado; "x" = no aplicado.
-        private static string PackCache(string cleanText, bool? applied)
-        {
-            var a = applied == null ? "n" : (applied.Value ? "y" : "x");
-            return new JObject { ["_gxc"] = 1, ["t"] = cleanText ?? "", ["a"] = a }.ToString(Formatting.None);
-        }
-
-        // Lee un valor cacheado. Soporta el formato nuevo (_gxc), el panelJson viejo (explanation) y texto plano.
-        private static (string Text, bool? Applied) UnpackCache(string stored)
-        {
-            if (string.IsNullOrWhiteSpace(stored)) return (stored, null);
-            var t = stored.TrimStart();
-            if (t.StartsWith("{"))
-            {
-                try
-                {
-                    var jo = JObject.Parse(t);
-                    if (jo["_gxc"] != null)
-                    {
-                        var a = (string)jo["a"];
-                        bool? applied = a == "y" ? true : (a == "x" ? (bool?)false : null);
-                        return ((string)jo["t"] ?? "", applied);
-                    }
-                }
-                catch { /* no era nuestro formato */ }
-            }
-            // Formato viejo (panelJson) o texto plano → limpiar y sin estado.
-            return (SanitizeHistoryText(stored), null);
-        }
-
-        // El modelo devolvió validate_plan / apply_plan como acción del envelope. RESUELVE las acciones YA
-        // VALIDADAS para mostrarlas en el chat con botones (NO aplica acá; aplica HandleApprove al confirmar).
-        // Devuelve (acciones, explicación). validate_plan o sin plan → lista vacía + texto informativo.
-        private (System.Collections.Generic.List<ToolCallEntry>, string) ResolvePlanActionsForChat(ToolCallEntry planAction)
-        {
-            var tool     = ToolNameNormalizer.Normalize(planAction.Tool);
-            var argsJson = JsonConvert.SerializeObject(planAction.Parameters ?? new System.Collections.Generic.Dictionary<string, object>(), Formatting.None);
-            var empty    = new System.Collections.Generic.List<ToolCallEntry>();
-
-            // validate_plan en el envelope: validar y mostrar el plan como texto (informativo, sin botones).
-            // origin="chat" fijo: este camino SOLO se usa desde ResolvePlanActionsForChat (el Chat).
-            if (IsValidatePlanTool(tool))
-                return (empty, SanitizeHistoryText(ValidatePlanForTerminal(argsJson, callerOrigin: "chat")));
-
-            // apply_plan: resolver las acciones (por planId guardado o inline).
-            string planId = null;
-            try { planId = (string)JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson)["planId"]; }
-            catch { /* sin planId */ }
-
-            System.Collections.Generic.List<ToolCallEntry> actions;
-            if (!string.IsNullOrWhiteSpace(planId) && _validatedPlans.TryGetValue(planId, out var stored))
-                actions = stored;
-            else
-                actions = ExtractActionsFromArgs(argsJson);
-
-            if (actions == null || actions.Count == 0)
-                return (empty, Msg.PlanAlreadyExecutedOrExpired(_language));
-
-            // Validar/corregir antes de mostrar el plan al usuario.
-            var vc = ValidateAndCorrect(actions, "");
-            if (vc.Item1.Count == 0)
-                return (empty, Msg.PlanFailedValidation(_language, vc.Item2));
-
-            return (vc.Item1, vc.Item2);
-        }
-
-        // Aplica un plan YA validado. CREATE → ejecuta directo. MODIFY/DELETE → diff (bloqueante) y aplica al aprobar.
-        private ToolResult ApplyPlanCore(System.Collections.Generic.List<ToolCallEntry> actions, bool isCreate)
-        {
-            if (_readonly) return ToolResult.Fail(Msg.ReadOnlyModeActiveDisable(_language));
-            if (_execEngine == null) return ToolResult.Fail(Msg.WritePipelineNotInitialized(_language));
-            if (actions == null || actions.Count == 0) return ToolResult.Ok(new { applied = false, message = Msg.NoActionsToApply(_language) });
-
-            // Ver comentario igual en ApplyPlanForTerminal: el DryRun previo prueba contra un objeto
-            // temporal, no contra el real — un plan que toca un objeto inexistente sin crearlo pasa el
-            // DryRun igual mostrando "ejecutable" y termina en diff/ejecución rota. Cortar acá cubre
-            // TODOS los que llaman a ApplyPlanCore (FlushPendingBatch incluido), no solo el llamador directo.
-            if (PhaseActionsMissingCreate(actions))
-                return ToolResult.Fail(Msg.PlanMissingCreateShort(_language));
-
-            // Nota: la caché / "ya aplicado" es SOLO del chat de GeneXus. En el terminal opencode ya maneja
-            // eso por su cuenta, así que acá no se aplica ningún guard ni marcado de caché.
-            // Regla del proyecto: CREATE nunca lleva diff (no hay "antes" que comparar). MODIFY/DELETE
-            // sí. La aprobación de un CREATE pasa por la tarjeta de plan del chat (ver ApplyPlanForTerminal:
-            // ya no llega acá sin que el usuario haya aprobado esa tarjeta primero).
-            ToolResult result;
-            string appliedMsg;
-            if (isCreate || IsDirectExecuteOnly(actions))
-            {
-                var exec = _execEngine.Execute(_session, actions);
-                if (exec.Success) TryOpenAffectedObjects(actions);
-                appliedMsg = isCreate
-                    ? Msg.CreatedTools(_language, string.Join(", ", exec.ExecutedTools))
-                    : Msg.ChangesApplied(_language);
-                result = exec.Success
-                    ? ToolResult.Ok(new { applied = true, message = appliedMsg })
-                    : ToolResult.Fail((exec.Error ?? "error") + (exec.RolledBack ? Msg.RolledBackSuffix(_language) : ""));
-            }
-            else
-            {
-                // Un diff por objeto, construido SOLO con las acciones de ESE objeto — antes se armaban
-                // todos los diffs juntos y se filtraban después comparando objectType como string. Si una
-                // acción del objeto traía objectType vacío (el modelo lo omite a veces) y otra del MISMO
-                // objeto sí lo traía, el filtro nunca matcheaba y el panel se abría con 0 diffs ("diff
-                // vacío") aunque el cambio propuesto fuera real y sustancial.
-                var groups = GroupActionsByObject(actions);
-                ToolResult finalResult = null;
-                foreach (var kv in groups)
-                {
-                    var objActions = kv.Value;
-                    var objName = kv.Key.objName;
-                    var objType = ResolveObjectTypeIfEmpty(objName, kv.Key.objType, objActions);
-                    var objDiffs = DiffBuilder.MergeByObject(_diffBuilder != null
-                        ? _diffBuilder.Build(_session, objActions)
-                        : Enumerable.Empty<DiffResult>());
-                    finalResult = ShowDiffBlocking(objName, objType, objDiffs, objActions);
-                }
-                result = finalResult ?? ToolResult.Ok(new { applied = true });
-                appliedMsg = Msg.ChangesApplied(_language);
-            }
-
-            // Sin esto, cuando el modelo aplica vía apply_plan (MCP directo, camino Terminal) en vez de
-            // los botones del chat, la fase se aplicaba de verdad a la KB pero el orquestador nunca se
-            // enteraba — seguía esperando un plan que ya se había ejecutado y terminaba abortando/
-            // revirtiendo un trabajo que en realidad había salido bien.
-            if (result != null && result.Success)
-                TryAdvancePhaseAfterApply(actions, appliedMsg);
-            return result;
-        }
-
-        // Muestra el diff en GeneXus y BLOQUEA hasta que el usuario apruebe o rechace (camino Terminal).
-        // Al aprobar → ejecuta y aplica a la KB. Al rechazar → no toca nada.
-        private ToolResult ShowDiffBlocking(string objName, string objType,
-            System.Collections.Generic.List<DiffResult> diffs, System.Collections.Generic.List<ToolCallEntry> actions)
-        {
-            if (_diffInProgress)
-            {
-                Log.Warn("[GxBrain] ShowDiffBlocking — ya hay un diff en curso, rechazando segunda llamada.");
-                return ToolResult.Fail(Msg.DiffAlreadyPending(_language));
-            }
-            _diffInProgress = true;
-            try
-            {
-            var ui = GxBrainPackage.UiSyncContext;
-            ToolResult outcome = null;
-            GxBrainDiffPanel diffPanel = null;
-            var done = new ManualResetEventSlim(false);
-            // Set() seguro: el usuario puede aprobar/rechazar DESPUÉS del timeout (done ya liberado).
-            Action safeSet = () => { try { done.Set(); } catch (ObjectDisposedException) { } };
-            Action show = () =>
-            {
-                try
-                {
-                    Log.Info($"[GxBrain] ShowDiffBlocking.show en thread={Thread.CurrentThread.ManagedThreadId} (UI esperado={GxBrainPackage.UiThreadId}).");
-                    if (_currentDiffPanel != null)
-                    {
-                        try { UIServices.ToolWindows.CloseToolWindow(_currentDiffPanel.Id); }
-                        catch (Exception ex) { Log.Warn("[GxBrain] ShowDiffBlocking ClosePrev: " + ex.Message); }
-                        _currentDiffPanel = null;
-                    }
-                    var panel = new GxBrainDiffPanel(objName ?? Msg.ObjectsLabel(_language), objType ?? "", diffs, _readonly);
-                    diffPanel = panel;
-                    _currentDiffPanel = panel;
-                    panel.OnApproved = () =>
-                    {
-                        _currentDiffPanel = null;
-                        if (_readonly) { outcome = ToolResult.Fail(Msg.ReadOnlyModeActive(_language)); safeSet(); return; }
-                        try
-                        {
-                            var exec = _execEngine.Execute(_session, actions);
-                            outcome = exec.Success
-                                ? ToolResult.Ok(new { applied = true, message = Msg.UserApprovedDiff(_language, string.Join(", ", exec.ExecutedTools)) })
-                                : ToolResult.Fail((exec.Error ?? "error") + (exec.RolledBack ? Msg.RolledBackSuffix(_language) : ""));
-                            // Solo postear al panel de Chat si este diff lo disparó el motor embebido de
-                            // Chat (turno en curso). Si vino de Terminal, no hay turno de Chat activo y no
-                            // corresponde escribir nada en ese panel.
-                            if (_chatTurnActive)
-                            {
-                                PostFirst(exec.Success
-                                    ? Msg.ChangesAppliedCheck(_language, string.Join(", ", exec.ExecutedTools))
-                                    : Msg.ErrorApplyingCross(_language, (exec.Error ?? "") + (exec.RolledBack ? Msg.RolledBackSuffix(_language) : "")));
-                                if (exec.Success) PostActionSummary(actions);
-                            }
-                            if (exec.Success) TryOpenAffectedObjects(actions);
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Error("[GxBrain] ShowDiffBlocking OnApproved.", ex);
-                            outcome = ToolResult.Fail(ex.Message);
-                        }
-                        finally { safeSet(); }
-                    };
-                    panel.OnRejected = () =>
-                    {
-                        _currentDiffPanel = null;
-                        outcome = ToolResult.Ok(new { applied = false, message = Msg.UserRejectedDiff(_language) });
-                        if (_chatTurnActive) PostFirst(Msg.ChangesRejected(_language));
-                        safeSet();
-                    };
-                    UIServices.ToolWindows.AddMdiToolWindow(panel, true);
-                }
-                catch (Exception ex)
-                {
-                    Log.Error("[GxBrain] ShowDiffBlocking.", ex);
-                    outcome = ToolResult.Fail(Msg.CouldNotOpenDiff(_language, ex.Message));
-                    safeSet();
-                }
-            };
-            DispatchToUi(ui, show);
-
-            done.Wait();
-            try { done.Dispose(); } catch { }
-
-            if (diffPanel != null)
-            {
-                DispatchToUi(ui, () =>
-                {
-                    try { diffPanel.CloseWebView(synchronous: true); }
-                    catch (Exception ex) { Log.Warn("[GxBrain] ShowDiffBlocking CloseWebView: " + ex.Message); }
-                    try { UIServices.ToolWindows.CloseToolWindow(diffPanel.Id); }
-                    catch (Exception ex) { Log.Warn("[GxBrain] ShowDiffBlocking CloseToolWindow: " + ex.Message); }
-                });
-            }
-
-            return outcome ?? ToolResult.Fail(Msg.NoDiffResult(_language));
-            }
-            finally { _diffInProgress = false; }
-        }
+        // Nota: la resolución/aplicación real del plan (ResolvePlanActionsForChat, ApplyPlanCore,
+        // ShowDiffBlocking, ExecuteReadsKeepWrites) vive en GxBrainCoordinator.Plan.Apply.cs.
 
         // Agrupa los diffs por OBJETO (una pestaña por objeto). Si un objeto cambia varias parts,
         // se apilan en la misma pestaña con un encabezado por part.
@@ -792,98 +531,6 @@ namespace GxBrain.Nexus.Plugin
             catch { return new System.Collections.Generic.List<ToolCallEntry>(); }
         }
 
-        private string DescribeAction(ToolCallEntry a)
-        {
-            var friendly = DescribeActionFriendly(a);
-            if (friendly != null) return friendly;
-            var on   = string.Empty;
-            var extra = string.Empty;
-            if (a?.Parameters != null)
-            {
-                if (a.Parameters.TryGetValue("objectType", out var t) && t != null) on += t + ":";
-                if (a.Parameters.TryGetValue("objectName", out var n) && n != null) on += n.ToString();
-
-                if (a.Parameters.TryGetValue("partName", out var p) && p != null)
-                    extra = " (" + Msg.PartLabel(_language, p.ToString()) + ")";
-                else if (a.Parameters.TryGetValue("eventName", out var e) && e != null) extra = Msg.EventLabel(_language, e);
-                else if (a.Parameters.TryGetValue("variableName", out var v) && v != null) extra = " (&" + v + ")";
-                else if (a.Parameters.TryGetValue("attributeName", out var at) && at != null) extra = " (" + at + ")";
-            }
-            return (Msg.GenericActionLabel(_language) + " " + on + extra).Trim();
-        }
-
-        private string DescribeActionFriendly(ToolCallEntry a)
-        {
-            if (a?.Parameters == null) return null;
-            if (_toolsWrapper != null)
-            {
-                var tool = _toolsWrapper.GetTool(a.Tool);
-                if (tool != null)
-                    return tool.DescribeAction(a.Parameters);
-            }
-            if (a.Parameters.TryGetValue("objectName", out var on) && on != null)
-                return Msg.ModifyObjectLabel(_language, on.ToString());
-            return Msg.GenericActionLabel(_language);
-        }
-
-        private string SerializePlanActions(System.Collections.Generic.List<ToolCallEntry> actions)
-        {
-            if (actions == null || actions.Count == 0) return null;
-
-            foreach (var a in actions)
-            {
-                if (a?.Parameters != null && !a.Parameters.ContainsKey("objectType"))
-                {
-                    var tool = _toolsWrapper?.GetTool(a.Tool);
-                    var types = tool?.ApplicableTypes;
-                    if (types != null && types.Count == 1)
-                        a.Parameters["objectType"] = types[0];
-                }
-            }
-
-            var enriched = actions.Select(a => new
-            {
-                tool = a.Tool,
-                parameters = a.Parameters,
-                displaySummary = DescribeActionFriendly(a)
-            }).ToList();
-            return JsonConvert.SerializeObject(enriched, Formatting.None);
-        }
-
-        private static string ResultMessage(ToolResult r)
-        {
-            try { return (string)JObject.Parse(JsonConvert.SerializeObject(r.Data))["message"]; }
-            catch { return null; }
-        }
-
-        // Ejecuta directo (sin aprobación/diff) las actions que son de LECTURA y devuelve solo las de ESCRITURA.
-        // Defensa ante el LLM que pone lecturas (ej. open_kb_objects) en el plan: abrir/leer no necesita aprobación.
-        private System.Collections.Generic.List<ToolCallEntry> ExecuteReadsKeepWrites(System.Collections.Generic.List<ToolCallEntry> actions)
-        {
-            var writes = new System.Collections.Generic.List<ToolCallEntry>();
-            if (actions == null) return writes;
-            if (_toolsWrapper == null) return actions;   // pipeline aún no listo: no filtrar
-
-            foreach (var a in actions)
-            {
-                if (a == null) continue;
-                var tool = ToolNameNormalizer.Normalize(a.Tool);
-                // Las tools sintéticas del plan (validate_plan / apply_plan) NO están en el registro:
-                // no son lecturas. Hay que preservarlas para que ProcessPrompt las rutee al flujo de plan.
-                if (IsPlanTool(tool) || _toolsWrapper.IsWriteTool(tool))
-                {
-                    a.Tool = tool;
-                    writes.Add(a);
-                }
-                else
-                {
-                    Log.Info($"[GxBrain] ExecuteReadsKeepWrites: '{tool}' tratada como lectura (IsWriteTool=false) — se ejecuta inline y se descarta del plan.");
-                    try { _toolsWrapper.Invoke(tool, a.Parameters ?? new System.Collections.Generic.Dictionary<string, object>(), _session); }
-                    catch (Exception ex) { Log.Warn("[GxBrain] lectura inline '" + tool + "' falló: " + ex.Message); }
-                }
-            }
-            return writes;
-        }
 
         // Texto del último pedido de usuario persistido (turno inmediatamente anterior). Se usa para que
         // un follow-up corto ("procesalo", "dale", "hazlo") herede el contexto al detectar fases —

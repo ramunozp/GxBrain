@@ -13,6 +13,8 @@ namespace GxBrain.Cortex.Context
         {
             input = input ?? new ContextAssemblyInput();
             var markdown = ContextAssembler.Assemble(input);
+            var stableMarkdown = ContextAssembler.AssembleStable(input);
+            var freshMarkdown = ContextAssembler.AssembleFresh(input);
 
             var sections = new List<ContextSection>
             {
@@ -32,7 +34,7 @@ namespace GxBrain.Cortex.Context
 
             int totalBytes = Bytes(markdown);
             int tokens = TokenEstimator.Estimate(markdown);
-            return new ContextEnvelope(detectedObject, totalBytes, tokens, sections, markdown);
+            return new ContextEnvelope(detectedObject, totalBytes, tokens, sections, markdown, stableMarkdown, freshMarkdown);
         }
 
         private static ContextSection Section(string name, string text)

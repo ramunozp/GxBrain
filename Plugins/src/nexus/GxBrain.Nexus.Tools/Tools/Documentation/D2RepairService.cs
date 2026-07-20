@@ -161,9 +161,9 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
                     "Este bloque D2 (d2lang) tiene un error de sintaxis y no compila. Error real " +
                     "del compilador D2: " + block.Error + "\n\n" +
                     "Código actual:\n```d2" + block.Code + "```\n\n" +
-                    "Devolvé EXCLUSIVAMENTE el bloque corregido entre ```d2 y ```, sin " +
+                    "Devuelve EXCLUSIVAMENTE el bloque corregido entre ```d2 y ```, sin " +
                     "explicaciones antes ni después, conservando el contenido/significado " +
-                    "original — corregí SOLO la sintaxis rota. PROHIBIDO convertir la " +
+                    "original — corrige SOLO la sintaxis rota. PROHIBIDO convertir la " +
                     "explicación del error en nodos/cajas/texto del propio diagrama (bug real: " +
                     "un diagrama terminó mostrando cajas con el texto 'en D2 no se pueden poner " +
                     "múltiples pares clave-valor...' en vez del diagrama original) — el diagrama " +
@@ -173,7 +173,8 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
                 {
                     SessionId = (session?.SessionId ?? "docs") + "::d2-repair-" + block.Index + "-" + pass,
                     AgentType = null,
-                    Model = model
+                    Model = model,
+                    Purpose = "d2-repair",
                 };
 
                 var resp = llm.Run(opts, prompt);

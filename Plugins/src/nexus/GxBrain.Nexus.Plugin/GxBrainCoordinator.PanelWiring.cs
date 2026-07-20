@@ -82,7 +82,41 @@ namespace GxBrain.Nexus.Plugin
                             break;
                         case "setModel":
                             var model = (string)prms?["model"];
-                            if (!string.IsNullOrWhiteSpace(model)) { EnsureSettings(); _model = model; _gxSettings.ChatModel = model; _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings); LoadStatsForModel(model); SendStatsToIe(); }
+                            if (!string.IsNullOrWhiteSpace(model))
+                            {
+                                EnsureSettings();
+                                // Pedido explícito del usuario (2026-07-19): sin este log, un cambio de
+                                // ChatModel a mitad de sesión (ej. de un modelo pro a uno free) quedaba
+                                // invisible — solo se veía el efecto (otro modelo en las llamadas
+                                // siguientes) sin ningún rastro de que alguien lo cambió ni cuándo.
+                                Log.Info($"[GxBrain] ChatModel cambiado desde el panel: '{_model}' → '{model}'.");
+                                _model = model; _gxSettings.ChatModel = model; _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings); LoadStatsForModel(model); SendStatsToIe();
+                            }
+                            break;
+                        // Combo al lado del selector de modelo principal — nivel de razonamiento del
+                        // agente "build". Igual patrón que setModel: se guarda YA (no queda atado al
+                        // guardado en lote de _cfg del modal de Ajustes), y se re-escribe opencode.json
+                        // para que el próximo turno lo tome. Nota: como el resto de la config de
+                        // opencode.json, si el serve ya está corriendo puede necesitar reiniciarse para
+                        // que el cambio quede realmente activo (mismo caso que reasoningEffort de
+                        // phase-decompose, ya documentado).
+                        case "setReasoningEffort":
+                            var reasoningLevel = (string)prms?["level"];
+                            var validLevels = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "none", "low", "medium", "high" };
+                            if (!string.IsNullOrWhiteSpace(reasoningLevel) && validLevels.Contains(reasoningLevel))
+                            {
+                                EnsureSettings();
+                                _reasoningEffort = reasoningLevel;
+                                _gxSettings.ReasoningEffort = reasoningLevel;
+                                _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
+                                try
+                                {
+                                    var gxBrainDirForReasoning = GxBrainDir();
+                                    EnsureOpencodeConfig(gxBrainDirForReasoning, ComputePort(gxBrainDirForReasoning));
+                                }
+                                catch (Exception ex) { Log.Warn("[GxBrain] setReasoningEffort: no se pudo re-escribir opencode.json: " + ex.Message); }
+                                Log.Info($"[GxBrain] reasoningEffort del agente build cambiado a '{reasoningLevel}'.");
+                            }
                             break;
                         case "confirmPlan":
                             var aj = (string)prms?["aj"];
@@ -105,6 +139,10 @@ namespace GxBrain.Nexus.Plugin
                         case "cancelPlan":
                             // El usuario descartó el plan (botón ✗ Cancelar) — deja de estar pendiente,
                             // así un pedido nuevo no queda bloqueado esperando una tarjeta que ya no importa.
+                            // Antes de limpiar: si esta validación había comprometido alguna dependencia
+                            // real contra la KB (ver DryRunEngine), revertirla — un plan rechazado no debe
+                            // dejar nada real a medias (pedido explícito del usuario, 2026-07-19).
+                            RollbackPendingRealDependencyCommits();
                             ClearPendingPlan();
                             panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = true }) });
                             break;
@@ -128,6 +166,13 @@ namespace GxBrain.Nexus.Plugin
                             var stoppedKb   = _llmClient?.CancelRun(_session.SessionId) ?? false;
                             var stoppedOk   = stoppedChat || stoppedKb;
                             Log.Info($"[GxBrain] stopPrompt resultado: chat={stoppedChat} kb={stoppedKb}.");
+                            // Pedido explícito del usuario (2026-07-19): que "Detener" tenga el mismo efecto
+                            // sobre los procesos de GxBrain que cerrar y reabrir GeneXus — no alcanza con
+                            // pedirle cortésmente a opencode que pare (CancelRun arriba), matamos el proceso
+                            // entero. En background: Stop() espera hasta 3s el exit y Start() hasta 45s la
+                            // señal de listo, no se puede bloquear acá el hilo de UI del panel con eso.
+                            var capturedLlmClient = _llmClient;
+                            System.Threading.Tasks.Task.Run(() => capturedLlmClient?.KillAndRestartServe());
                             panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = stoppedOk }) });
                             break;
                         case "confirmPhasePlan":
@@ -195,6 +240,7 @@ namespace GxBrain.Nexus.Plugin
                                 var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper);
                                 Log.Warn($"[GxBrain] Nueva sesión pedida con fase activa — abortada. Revertidas {reverted} fase(s).");
                             }
+                            RollbackPendingRealDependencyCommits();
                             ClearPendingPlan();
                             try { if (_memory != null) _chatSessionId = _memory.NewSessionWithEnv(_session.KbPath, _session.EnvironmentPath); }
                             catch (Exception ex) { Log.Warn("[GxBrain] IeNewSession: " + ex.Message); }

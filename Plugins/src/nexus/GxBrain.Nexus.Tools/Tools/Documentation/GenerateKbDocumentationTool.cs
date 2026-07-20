@@ -350,10 +350,10 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
         // generación de reportes (funcional + técnico, o tras un reintento del orquestador) y
         // cada corrida recorre toda la KB (~50s en KBs grandes). TTL corto para no servir
         // datos viejos tras un cambio en la KB.
-        private static readonly object CacheLock = new object();
-        private static string _cacheKey;
-        private static DateTime _cacheAt;
-        private static object _cachePayload;
+        // Un slot por cacheKey (no un único slot global): con dos KBs abiertas en el mismo
+        // proceso, un lock global las serializaba entre sí aunque tuvieran cacheKey distinto.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, object Payload)> _cacheByKey
+            = new System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime, object)>();
         private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(10);
 
         private ToolResult ExecuteFullKb(SessionContext session, KBModel model,
@@ -367,14 +367,11 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
             bool tecnica   = view == "tecnica";
 
             string cacheKey = $"{session.KbPath}|{maxObjects}|{view}";
-            lock (CacheLock)
+            if (_cacheByKey.TryGetValue(cacheKey, out var cached)
+                && DateTime.UtcNow - cached.At < CacheTtl)
             {
-                if (_cachePayload != null && _cacheKey == cacheKey
-                    && DateTime.UtcNow - _cacheAt < CacheTtl)
-                {
-                    Log.Info($"[Sesión {session.SessionId}] full_kb servido desde caché.");
-                    return ToolResult.Ok(_cachePayload);
-                }
+                Log.Info($"[Sesión {session.SessionId}] full_kb servido desde caché.");
+                return ToolResult.Ok(cached.Payload);
             }
 
             Log.Info($"[Sesión {session.SessionId}] Documentando KB completa (máx {maxObjects} objetos).");
@@ -689,12 +686,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
                 configKeys = funcional ? null : ScanConfigKeys()
             };
 
-            lock (CacheLock)
-            {
-                _cacheKey     = cacheKey;
-                _cacheAt      = DateTime.UtcNow;
-                _cachePayload = payload;
-            }
+            _cacheByKey[cacheKey] = (DateTime.UtcNow, payload);
             return ToolResult.Ok(payload);
         }
 

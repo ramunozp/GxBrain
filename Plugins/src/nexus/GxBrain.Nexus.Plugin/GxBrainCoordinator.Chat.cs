@@ -37,6 +37,12 @@ namespace GxBrain.Nexus.Plugin
             // Al empezar un nuevo prompt del usuario, cualquier planId anterior expira.
             _validatedPlans.Clear();
             _pendingChatPhasePlan = null;
+            // El usuario abandonó el plan pendiente (si había uno) sin aprobarlo ni rechazarlo
+            // explícitamente — mismo criterio que "Rechazar": si esa validación había comprometido una
+            // dependencia real contra la KB (ver DryRunEngine), revertirla antes de seguir. No interfiere
+            // con la cadena de fases de /autoaccept: eso corre por ExecuteNextPhase, no vuelve a pasar
+            // por acá en cada fase.
+            RollbackPendingRealDependencyCommits();
 
             FlushPendingBatch();
             if (!_contextReady)
@@ -54,6 +60,19 @@ namespace GxBrain.Nexus.Plugin
                 prompt = System.Text.RegularExpressions.Regex.Replace(
                     prompt, @"\s*/nocache\s*", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
                 Log.Info("[GxBrain] /nocache → se omite la lectura del caché.");
+            }
+
+            // /autoaccept (en cualquier parte del mensaje): auto-aprueba, sin pedir click, todo lo que
+            // resulte de ESTA tarea (plan(es) del chat + fases sucesivas + ventana de diff sobre objetos
+            // existentes). Ver _autoAcceptActive: se apaga solo cuando la tarea termina (última fase
+            // aplicada, o el único plan si no hay fases).
+            if (!string.IsNullOrEmpty(prompt) &&
+                prompt.IndexOf("/autoaccept", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                _autoAcceptActive = true;
+                prompt = System.Text.RegularExpressions.Regex.Replace(
+                    prompt, @"\s*/autoaccept\s*", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+                Log.Info("[GxBrain] /autoaccept → se auto-aprueban planes y diffs de esta tarea sin pedir confirmación.");
             }
 
             // /refresh (en cualquier parte del mensaje): re-lee la KB y actualiza el contexto YA
@@ -218,6 +237,25 @@ namespace GxBrain.Nexus.Plugin
                         var phasesJson  = JsonConvert.SerializeObject(phases);
                         var phasesExpl  = Msg.PhasesSplit(_language, phases.Count);
                         SaveHistory(prompt, phasesExpl);
+
+                        // /autoaccept: este camino (decompose directo por heurística/tier Free) es OTRO
+                        // punto de entrada del plan de fases, distinto al que arma _pendingChatPhasePlan
+                        // (cuando el MODELO llama propose_phases como tool) — bug real, reproducido
+                        // 2026-07-19: con /autoaccept activo, este camino IGUAL mostraba la tarjeta y
+                        // esperaba el click manual de "Confirmar Plan", porque nunca chequeaba
+                        // _autoAcceptActive. Mismo fix que el otro camino (ver más abajo en este archivo).
+                        if (_autoAcceptActive)
+        {
+                            Log.Info("[GxBrain] /autoaccept: auto-confirmando plan de fases (" + phases.Count + " fase(s)).");
+                            HandleConfirmPhasePlan(phasesJson);
+                            // Bug real, reproducido 2026-07-19: mandar 'phasePlanJson' acá (igual que en el
+                            // camino manual) hace que el panel IGUAL dibuje la tarjeta con botones
+                            // Aprobar/Cancelar activos, aunque la fase 1 ya arrancó sola server-side — un
+                            // click del usuario en esa tarjeta stale dispararía una SEGUNDA confirmación
+                            // sobre fases que ya están avanzando. Con autoaccept no se manda la tarjeta.
+                            return BuildPanelJson(phasesExpl, null, 0, 0, 0m);
+                        }
+
                         SetPendingPlan(new PendingPlanInfo($"{phases.Count} fases"));
                         return BuildPanelJson(phasesExpl, null, 0, 0, 0m, phasePlanJson: phasesJson);
                     }
@@ -247,21 +285,48 @@ namespace GxBrain.Nexus.Plugin
             string kbLimits = null;
             try { kbLimits = KbToolBase.BuildKbLimitsContextBlock(); }
             catch (Exception ex) { Log.Warn("[GxBrain] BuildKbLimitsContextBlock falló: " + ex.Message); }
-            var dynamicContext = string.IsNullOrEmpty(kbLimits)
-                ? env?.Markdown
-                : kbLimits + "\n\n" + (env?.Markdown ?? "");
+            // Separado en dos bloques (pedido explícito del usuario 2026-07-19: la sesión de opencode
+            // reutilizada turno a turno acumulaba el envelope COMPLETO en cada llamada, sin dedup —
+            // hacia el turno N el modelo recibía N copias casi idénticas del system prompt/RAG/skills
+            // apiladas, verificado en log como noReply acumulando ~95K chars). 'staticContext' (system
+            // prompt + RAG/skill universal y del tipo detectado + límites de KB) rara vez cambia entre
+            // turnos que siguen sobre el mismo tipo de objeto — OpenCodeHttpClient lo inyecta una sola
+            // vez por combinación de contenido (hash), no en cada Run(). 'dynamicContext' (objeto en
+            // foco, menciones, fase, historial compactado) sí cambia turno a turno y se manda siempre.
+            var staticContext = string.IsNullOrEmpty(kbLimits)
+                ? env?.StableMarkdown
+                : kbLimits + "\n\n" + (env?.StableMarkdown ?? "");
+            var dynamicContext = env?.FreshMarkdown;
 
             // 2. Enviar al LLM vía opencode serve (Chat → opencode → MCP).
             if (_llmClient != null)
             {
+                // Botón "Detener": abre un turno cancelable de punta a punta (LLM + DryRun + ciclos de
+                // Sentinel), no solo la llamada al LLM que esté en vuelo en el instante del clic — antes
+                // CancelRun() solo tenía efecto si justo caía dentro de un Run() en curso; si caía en
+                // medio de DryRun (100% síncrono contra el SDK de GeneXus), el pedido se perdía y el
+                // turno seguía. El finally de abajo cierra el turno siempre (éxito, error o cancelación).
+                var turnKey   = sessionIdOverride ?? (_chatSessionId ?? _session.SessionId);
+                var turnToken = _llmClient.BeginTurn(turnKey);
                 try
                 {
+                    // Este mismo ProcessPrompt lo llama tanto el chat interactivo directo (sessionIdOverride
+                    // null) como ExecuteNextPhase (sessionIdOverride = "...::phaseN::runId[::retry]") — sin
+                    // distinguirlo en el log, un timeout acá era indistinguible de uno del chat normal salvo
+                    // cruzando a mano el SessionId contra otras líneas (ambiguo con llamadas concurrentes,
+                    // causó una atribución real equivocada — pedido explícito del usuario 2026-07-19: que
+                    // quede clarísimo en el log de dónde vino cada llamada).
+                    var callPurpose = turnKey.IndexOf("::phase", StringComparison.OrdinalIgnoreCase) < 0
+                        ? "chat"
+                        : (turnKey.IndexOf("::retry", StringComparison.OrdinalIgnoreCase) >= 0 ? "phase-retry" : "phase");
                     var opts = new LlmRunOptions
                     {
-                        SessionId      = sessionIdOverride ?? (_chatSessionId ?? _session.SessionId),
+                        SessionId      = turnKey,
                         AgentType      = null,            // agente default de opencode
                         Model          = _model,
-                        DynamicContext = dynamicContext    // el contexto que arma cortex + límites reales de la KB
+                        Purpose        = callPurpose,
+                        StaticContext  = staticContext,    // system prompt + RAG/skill del tipo + límites KB (dedup por contenido)
+                        DynamicContext = dynamicContext    // objeto en foco + menciones + fase + historial compactado (siempre fresco)
                     };
                     // Timeout configurable: si el modelo no responde en N seg, se corta y se avisa (nunca cuelga).
                     _llmClient.TimeoutSeconds = (_gxSettings != null && _gxSettings.ChatTimeoutSeconds > 0)
@@ -284,6 +349,24 @@ namespace GxBrain.Nexus.Plugin
                         var pendingJson   = JsonConvert.SerializeObject(pendingPhases);
                         var pendingExpl   = Msg.PhasesSplit(_language, pendingPhases.Count);
                         SaveHistory(prompt, pendingExpl, null, resp.TokensIn, resp.TokensOut, resp.CostUsd);
+
+                        // /autoaccept: en vez de mostrar la tarjeta y esperar el click de "Aprobar Plan de
+                        // Fases", confirma el plan de fases ya mismo — arranca la fase 1 sola. El propio
+                        // encadenado de fases (TryAdvancePhaseAfterApply) vuelve a pasar por este mismo
+                        // camino en cada fase siguiente, así que mientras _autoAcceptActive siga en true
+                        // (se apaga recién cuando no queda ninguna fase más) cada fase se sigue
+                        // auto-aprobando sola, sin intervención.
+                        if (_autoAcceptActive)
+                        {
+                            Log.Info("[GxBrain] /autoaccept: auto-confirmando plan de fases (" + pendingPhases.Count + " fase(s)).");
+                            HandleConfirmPhasePlan(pendingJson);
+                            // Mismo bug que el otro camino de fases (ver comentario ahí, arriba en este
+                            // archivo): con autoaccept no se manda 'phasePlanJson' — una tarjeta con
+                            // botones activos sobre fases que YA arrancaron dispararía una segunda
+                            // confirmación si el usuario llega a tocarla.
+                            return BuildPanelJson(pendingExpl, null, resp.TokensIn, resp.TokensOut, resp.CostUsd);
+                        }
+
                         SetPendingPlan(new PendingPlanInfo($"{pendingPhases.Count} fases"));
                         return BuildPanelJson(pendingExpl, null, resp.TokensIn, resp.TokensOut, resp.CostUsd,
                             phasePlanJson: pendingJson);
@@ -313,8 +396,8 @@ namespace GxBrain.Nexus.Plugin
                     if (hadActions && actions.Count == 0)
                     {
                         Log.Info("[GxBrain] Turno terminó solo con lectura(s), sin escrituras — reintentando con nudge.");
-                        var nudge = "Ya tenés el resultado de la lectura que pediste (arriba en el historial). " +
-                                    "Ahora completá el pedido: respondé de nuevo en el mismo formato JSON, esta " +
+                        var nudge = "Ya tienes el resultado de la lectura que pediste (arriba en el historial). " +
+                                    "Ahora completa el pedido: responde de nuevo en el mismo formato JSON, esta " +
                                     "vez con las acciones de ESCRITURA reales (create_object, add_variable, " +
                                     "set_part_content, etc.) para cumplirlo. No vuelvas a pedir contexto.";
                         LlmResponse resp2;
@@ -344,16 +427,20 @@ namespace GxBrain.Nexus.Plugin
                     int? sentinelCyclesUsed = null;   // ciclos de corrección de Sentinel, si intervino (BudgetManager)
                     if (planAction != null)
                     {
-                        var pr = ResolvePlanActionsForChat(planAction);
+                        var pr = ResolvePlanActionsForChat(planAction, turnToken);
                         planActions = pr.Item1;
                         if (!string.IsNullOrWhiteSpace(pr.Item2)) planExpl = pr.Item2;
                     }
                     else if (actions.Count > 0)
                     {
-                        var vc = ValidateAndCorrect(actions, expl);
+                        var vc = ValidateAndCorrect(actions, expl, turnToken);
                         planActions = vc.Item1;
                         planExpl    = vc.Item2;
                         sentinelCyclesUsed = vc.Item3;
+                        // Dependencias reales (ver DryRunEngine) que ESTA validación comprometió contra la
+                        // KB real antes de mostrar la tarjeta — guardadas para poder revertirlas si el
+                        // usuario rechaza el plan (ver RollbackPendingRealDependencyCommits).
+                        _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
                     }
                     else if (_validatedPlans.Count > 0)
                     {
@@ -393,14 +480,36 @@ namespace GxBrain.Nexus.Plugin
                             ? SerializePlanActions(planActions)
                             : null;
                         SaveHistory(prompt, planExpl, actionsInner, resp.TokensIn, resp.TokensOut, resp.CostUsd, sentinelCyclesUsed);
-                        if (actionsInner != null)
+                        FireBackgroundTurnSummary(opts.SessionId, prompt, planExpl);
+                        var planUsage = GetSessionUsageStats();
+
+                        // /autoaccept: en vez de armar la tarjeta y esperar el click de "Confirmar Plan",
+                        // aprueba ya mismo (mismo camino que dispara el botón: crea directo, o abre el
+                        // diff — que a su vez, con _autoAcceptActive en true, se auto-aprueba solo en
+                        // ShowDiffBlocking sin mostrar ninguna ventana). TryAdvancePhaseAfterApply (llamado
+                        // desde HandleApprove) apaga _autoAcceptActive solo cuando ya no queda ninguna fase
+                        // más — si esto era una fase intermedia de un plan de fases, sigue prendido para la
+                        // fase siguiente.
+                        bool autoApproved = false;
+                        if (actionsInner != null && _autoAcceptActive)
+                        {
+                            Log.Info("[GxBrain] /autoaccept: auto-confirmando plan (" + planActions.Count + " acción(es)).");
+                            HandleApprove(actionsInner);
+                            autoApproved = true;
+                        }
+                        else if (actionsInner != null)
                         {
                             var objNames = GroupActionsByObject(planActions).Keys
                                 .Select(k => k.objName).Where(n => !string.IsNullOrEmpty(n)).Distinct();
                             SetPendingPlan(new PendingPlanInfo(string.Join(", ", objNames)));
                         }
-                        var planUsage = GetSessionUsageStats();
-                        return BuildPanelJson(planExpl, actionsInner,
+
+                        // Bug real, reproducido 2026-07-19 (mismo patrón que el plan de fases, ver
+                        // comentarios más arriba en este archivo): mandar 'actionsInner' acá dibuja SIEMPRE
+                        // la tarjeta con botones Confirmar/Cancelar, aunque autoaccept ya haya llamado
+                        // HandleApprove — un click del usuario en esa tarjeta stale reaplicaría el plan.
+                        // Con autoaccept, no se manda.
+                        return BuildPanelJson(planExpl, autoApproved ? null : actionsInner,
                             planUsage != null ? (int)planUsage.TokensIn : resp.TokensIn,
                             planUsage != null ? (int)planUsage.TokensOut : resp.TokensOut,
                             planUsage?.CostUsd ?? resp.CostUsd);
@@ -432,6 +541,7 @@ namespace GxBrain.Nexus.Plugin
                         try { _cache.Set(cacheKey, PackCache(expl, null)); }
                         catch (Exception ex) { Log.Warn("[GxBrain] Cache Set: " + ex.Message); }
                     }
+                    FireBackgroundTurnSummary(opts.SessionId, prompt, expl);
                     return panelJson;
                 }
                 catch (OperationCanceledException)
@@ -451,6 +561,10 @@ namespace GxBrain.Nexus.Plugin
                     SaveHistory(prompt, errMsg);
                     return BuildPanelJson(errMsg, 0, 0, 0m);
                 }
+                finally
+                {
+                    _llmClient.EndTurn(turnKey);
+                }
             }
 
             // Motor LLM no disponible. NUNCA mostrar el contexto: solo un mensaje claro.
@@ -459,5 +573,62 @@ namespace GxBrain.Nexus.Plugin
             return BuildPanelJson(notReady, 0, 0, 0m);
         }
 
+        // Dispara EN SEGUNDO PLANO (Task.Run, no bloquea la respuesta ya devuelta al usuario) una
+        // COMPACTACIÓN del historial de la sesión con el mismo agente liviano de fases (sin tools).
+        // En vez de resumir solo el turno nuevo y acumularlo en una lista con tope (versión anterior:
+        // MaxSummaryLines descartaba las líneas más viejas sin que ningún LLM las viera), se le pasa al
+        // LLM el resumen acumulado ACTUAL + el turno nuevo COMPLETO (sin truncar) y se le pide un
+        // resumen actualizado que integre ambos, preservando todo el detalle técnico relevante
+        // (nombres de objetos/atributos, decisiones, causas de error) — SIN pedirle un largo fijo.
+        // Pedido explícito del usuario (2026-07-19): "perder información es catastrófico"; ningún corte
+        // por caracteres/líneas es aceptable como mecanismo de nuestro código — el propio modelo decide
+        // qué sigue siendo relevante turno a turno. Ese resumen reemplaza (no acumula) el anterior, y es
+        // lo que se manda como '## Historial' en cada prompt (ver BuildRecentHistoryBlock) en vez de los
+        // turnos crudos completos de la sesión — eso es lo que hacía crecer el contexto sin límite.
+        // Al correr DESPUÉS de que el usuario ya tiene su respuesta, esta llamada extra nunca se nota
+        // como demora.
+        private void FireBackgroundTurnSummary(string sessionKey, string userPrompt, string responseText)
+        {
+            if (_llmClient == null || string.IsNullOrWhiteSpace(userPrompt)) return;
+            var capturedModel = string.IsNullOrWhiteSpace(_agentModel) ? _model : _agentModel;
+            var previousSummary = _llmClient.GetSessionSummary(sessionKey);
+            Task.Run(() =>
+            {
+                try
+                {
+                    var summaryPrompt =
+                        "Tu tarea es mantener actualizado un resumen de continuidad de esta conversación " +
+                        "(no hay límite de longitud: escribí lo que haga falta para no perder ningún dato " +
+                        "técnico relevante — nombres de objetos/atributos/variables, decisiones tomadas, " +
+                        "causas reales de errores encontrados). Sin nombres técnicos internos de GxBrain " +
+                        "(tools, planId, DryRun, Sentinel).\n\n" +
+                        (string.IsNullOrWhiteSpace(previousSummary)
+                            ? "Todavía no hay resumen previo — generá el primero a partir de este turno.\n\n"
+                            : "Resumen previo (de los turnos anteriores):\n" + previousSummary + "\n\n") +
+                        "Turno nuevo a integrar:\n" +
+                        "Pedido: " + userPrompt + "\n" +
+                        "Resultado: " + (responseText ?? "") + "\n\n" +
+                        "Responde ÚNICAMENTE el resumen actualizado (el previo + este turno, integrado), " +
+                        "sin comillas, sin numerarlo, sin explicar qué cambiaste.";
+
+                    var opts = new LlmRunOptions
+                    {
+                        SessionId = (sessionKey ?? "__default__") + "::turn-summary::" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                        AgentType = PhaseDecomposeAgent,
+                        Model     = capturedModel,
+                        Purpose   = "turn-summary",
+                    };
+                    var resp = _llmClient.Run(opts, summaryPrompt);
+                    var summary = (resp?.Explanation ?? "").Trim().Trim('"');
+                    if (!string.IsNullOrWhiteSpace(summary))
+                        _llmClient.SetSessionSummary(sessionKey, summary);
+                }
+                catch (Exception ex)
+                {
+                    // Best-effort — nunca debe afectar al usuario, ya recibió su respuesta hace rato.
+                    Log.Warn("[GxBrain] FireBackgroundTurnSummary falló (no crítico): " + ex.Message);
+                }
+            });
+        }
     }
 }

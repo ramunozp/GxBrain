@@ -88,8 +88,24 @@ namespace GxBrain.Nexus.Plugin
         private readonly object _pendingPlanLock = new object();
         private PendingPlanInfo _pendingPlan;
         private void SetPendingPlan(PendingPlanInfo p) { lock (_pendingPlanLock) { _pendingPlan = p; } }
-        private void ClearPendingPlan() { lock (_pendingPlanLock) { _pendingPlan = null; } }
+        private void ClearPendingPlan() { lock (_pendingPlanLock) { _pendingPlan = null; _pendingRealDependencyCommits = null; } }
         private PendingPlanInfo GetPendingPlan() { lock (_pendingPlanLock) { return _pendingPlan; } }
+
+        // Pedido explícito del usuario (2026-07-19): dependencias reales (atributos nuevos sobre un
+        // objeto YA EXISTENTE) que la ÚLTIMA validación exitosa comprometió contra la KB real ANTES de
+        // que el usuario apruebe el plan (ver DryRunEngine.TryValidateAndCommitRealDependency /
+        // DryRunResult.RealDependencyCommits) — objectName -> nombres de atributo creados. Si el usuario
+        // RECHAZA la tarjeta (o abandona el plan con un prompt nuevo sin actuar), hay que revertirlos —
+        // ver RollbackPendingRealDependencyCommits (GxBrainCoordinator.Phases.cs). Si el usuario APRUEBA,
+        // simplemente se limpia (ClearPendingPlan) sin revertir: la dependencia ya es parte legítima del
+        // plan aplicado.
+        private System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>> _pendingRealDependencyCommits;
+
+        // Resultado de la ÚLTIMA llamada a ValidateAndCorrect (ver GxBrainCoordinator.UiDispatch.cs) —
+        // única forma de leer 'RealDependencyCommits' sin cambiar la firma del método (usado por 6+
+        // call sites ya existentes, todos desestructurando una tupla de 3). Llamada síncrona, un solo
+        // hilo a la vez por turno — seguro leerlo inmediatamente después de cada llamada.
+        private DryRunResult _lastValidateAndCorrectDryRun;
 
         // Planes ya validados/corregidos por validate_plan (Terminal), referenciados por planId en apply_plan.
         private readonly ConcurrentDictionary<string, System.Collections.Generic.List<ToolCallEntry>> _validatedPlans
@@ -125,8 +141,20 @@ namespace GxBrain.Nexus.Plugin
         private string _toneId = "default";
         private string _language = "es";
         private string _agentModel = "";
+        // Nivel de razonamiento del agente "build" — combo al lado del selector de modelo principal
+        // en el panel (ver IeChatHtmlBuilder). Se manda al armar opencode.json (EnsureOpencodeConfig).
+        private string _reasoningEffort = "medium";
         private bool _readonly = true;
         private volatile bool _diffInProgress;
+        // /autoaccept (parseado en ProcessPrompt, igual patrón que /nocache): mientras esté en true,
+        // los planes propuestos (chat y de fase) se auto-aprueban solos, y ShowDiffBlocking salta la
+        // ventana de diff y aplica directo — sin esperar ningún click. Queda prendido durante TODA la
+        // tarea actual (incluye las fases sucesivas de un plan de fases) y se apaga solo cuando
+        // TryAdvancePhaseAfterApply detecta que no queda ninguna fase más pendiente (o, si nunca hubo
+        // fases, apenas se aplica el único plan). Pedido explícito del usuario (2026-07-19): auto-
+        // aprobar TODO, incluida la ventana de diff sobre objetos existentes, pero solo por la duración
+        // de la tarea puntual — no un modo persistente de la sesión completa.
+        private volatile bool _autoAcceptActive;
         private GxBrain.Nexus.Panel.GxBrainDiffPanel _currentDiffPanel;
         private string _gxBrainDirCache;
         private int _totalTokensIn;

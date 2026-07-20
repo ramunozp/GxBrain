@@ -44,6 +44,25 @@ namespace GxBrain.Nexus.Plugin
             IsRunning = true;
             _engineReady.Set();
             Log.Info("[GxBrain] Coordinator iniciado.");
+            // Fire-and-forget: nunca debe demorar ni romper el arranque (ver GitHubNoticesChecker,
+            // falla silenciosa ante cualquier problema de red/GitHub).
+            Task.Run(() => CheckGitHubNoticesAsync());
+        }
+
+        private async Task CheckGitHubNoticesAsync()
+        {
+            try
+            {
+                var checker = new GxBrain.Nexus.Plugin.Notices.GitHubNoticesChecker();
+                var notices = await checker.CheckAsync(_gxSettings, s =>
+                    _settingsSvc?.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, s));
+                foreach (var n in notices)
+                    _iePanel?.SendToJs(new { type = "notice", text = n.Text, url = n.Url });
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("[GxBrain] CheckGitHubNoticesAsync falló: " + ex.Message);
+            }
         }
 
         private void WirePendingIePanel()

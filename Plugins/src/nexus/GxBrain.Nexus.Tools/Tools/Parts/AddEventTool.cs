@@ -64,6 +64,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             sb.AppendLine("  Ejemplo: &Message = new()  /  &Message.Description = &HolaMundo  /  &Messages.Add(&Message)");
             sb.AppendLine("- Usar get_variables_part para verificar el tipo exacto de cada variable antes de escribir código.");
             sb.AppendLine("- Verificar que todas las variables referenciadas estén declaradas en el objeto.");
+            sb.AppendLine("- Si el error dice 'Invalid attribute' (u otro nombre de atributo/campo desconocido): ese atributo NO EXISTE en esa tabla, punto. NO lo reescribas igual ni con un nombre parecido por memoria o suposición — volvé a llamar a get_transaction_attributes/get_variables_part de esa tabla ANTES de reintentar y usá EXCLUSIVAMENTE los nombres que aparecen tal cual en esa respuesta.");
             return sb.ToString().TrimEnd();
         }
 

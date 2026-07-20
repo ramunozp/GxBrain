@@ -4,8 +4,11 @@ GxBrain es un plugin DLL para **GeneXus 18** (MEF/AbstractPackageUI, .NET Framew
 
 El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa por un conjunto de herramientas (tools) expuestas vía el protocolo MCP (Model Context Protocol), con un paso de validación y aprobación antes de aplicar cualquier cambio.
 
+> 📦 **[Descargar la última versión (Releases)](https://github.com/ramunozp/GxBrain/releases)** · 🔧 **[Cómo instalar el plugin](#instalación)**
+
 ## Tabla de contenidos
 
+- [Descarga e instalación](#instalación)
 - [Interfaces disponibles](#interfaces-disponibles)
 - [Arquitectura](#arquitectura)
 - [Contexto que recibe el LLM](#contexto-que-recibe-el-llm)
@@ -30,6 +33,7 @@ El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa p
 - [Estado del proyecto](#estado-del-proyecto)
 - [Documentación adicional](#documentación-adicional)
 - [Licencia](#licencia)
+- [Videos](#videos)
 
 ## Interfaces disponibles
 
@@ -199,6 +203,10 @@ flowchart TD
 ```
 
 Cada fase se ejecuta, valida y aplica de forma independiente, con un checkpoint de rollback propio — si una fase falla, se pueden deshacer todas las fases ya aplicadas de esa corrida en orden inverso, sin dejar la KB a mitad de camino. La decisión de aprobar o rechazar cada fase puede darse tanto desde el Chat como desde la Terminal.
+
+### Demoras esperables en las respuestas del LLM
+
+El tiempo de respuesta de cada llamada depende del proveedor del modelo (latencia de red, cola del lado del proveedor, longitud de la respuesta) y no es algo que GxBrain controle. En uso normal se observaron respuestas de **unos pocos segundos hasta más de 1-2 minutos** por llamada individual; en picos de latencia del proveedor, una sola llamada puede tardar **varios minutos**. Un pedido dividido en varias fases acumula estos tiempos por cada fase, así que el tiempo total percibido puede ser bastante mayor al de una llamada suelta. Esto es variabilidad normal del proveedor, no un colgado del plugin, y **no es algo que se pueda evitar desde GxBrain**: no hay control posible sobre cuánto tarda el proveedor en generar y devolver la respuesta.
 
 ## Herramientas (GxTools)
 
@@ -402,7 +410,14 @@ Corre dos suites: `GxBrain.Nexus.Tools.Test` (vía `dotnet test`, incluye el pip
 
 ## Instalación
 
-La instalación en GeneXus es siempre **manual**: copiar el contenido de `Plugins/DEPLOY/GxBrain/` a la carpeta de paquetes de GeneXus. El proyecto no ejecuta `genexus.exe /Install` ni copia archivos a las carpetas del IDE de forma automática.
+La instalación en GeneXus es siempre **manual** — el proyecto no ejecuta `genexus.exe /Install` ni copia archivos a las carpetas del IDE de forma automática:
+
+1. Descargar el `.zip` de la [última release](https://github.com/ramunozp/GxBrain/releases).
+2. Descomprimirlo.
+3. Copiar todo su contenido a `<ruta de instalación de GeneXus>\Packages\` (por ejemplo `C:\GeneXus\18\Packages\`).
+4. Ejecutar `genexus.exe /Install` (paso manual del usuario, no lo hace el proyecto).
+
+Quien compile el proyecto en vez de usar una release ya publicada, copia en su lugar el contenido de `Plugins/DEPLOY/GxBrain/` (generado por `Build-GxBrain.ps1`) a esa misma carpeta `Packages`.
 
 > `Plugins/knowledge/d2-validator/d2.exe` (renderizador de diagramas D2, binario de terceros de ~46MB) no está incluido en el repositorio por su tamaño. Para que el renderizado de diagramas D2 funcione, descargarlo desde el [repositorio oficial de D2](https://github.com/terrastruct/d2/releases) y colocarlo en esa misma ruta.
 
@@ -425,3 +440,10 @@ La instalación en GeneXus es siempre **manual**: copiar el contenido de `Plugin
 ## Licencia
 
 Este proyecto se distribuye bajo los términos de la [GNU General Public License v3.0](LICENSE).
+
+## Videos
+
+- [https://youtu.be/dujRiaxUgdg](https://youtu.be/dujRiaxUgdg?si=0RcgmmkuQxprHQt0)
+- [https://youtu.be/pkC_YG1hT94](https://youtu.be/pkC_YG1hT94?si=FPQ0GspItmouoB5t)
+- [https://youtu.be/g1XezvZvjBw](https://youtu.be/g1XezvZvjBw?si=BboziuuJQ3sSEIMU)
+- [https://youtu.be/ySoo49fhWQ4](https://youtu.be/ySoo49fhWQ4?si=G2nAvSWtMOm6y2bG)

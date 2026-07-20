@@ -57,7 +57,8 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             sb.AppendLine("  1. Re-leer VariablesPart con get_variables_part — variables mal definidas son causa común.");
             sb.AppendLine("  2. Si el código usa SDT colección: NUNCA usar ':='. Patrón:&Item = new() → &Item.Prop = valor → &Coleccion.Add(&Item).");
             sb.AppendLine("  3. Verificar que todas las variables referenciadas estén declaradas en el objeto.");
-            sb.AppendLine("  4. Tras corregir, SIEMPRE re-leer las Parts involucradas antes de re-intentar set_part_content.");
+            sb.AppendLine("  4. Si el error dice 'Invalid attribute' (u otro nombre de atributo/campo desconocido): ese atributo NO EXISTE en esa tabla, punto. NO lo reescribas igual ni con un nombre parecido por memoria o suposición — volvé a llamar a get_transaction_attributes/get_variables_part de esa tabla ANTES de reintentar y usá EXCLUSIVAMENTE los nombres que aparecen tal cual en esa respuesta.");
+            sb.AppendLine("  5. Tras corregir, SIEMPRE re-leer las Parts involucradas antes de re-intentar set_part_content.");
             return sb.ToString().TrimEnd();
         }
 

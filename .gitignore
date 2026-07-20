@@ -1,7 +1,7 @@
 # Build outputs (.NET)
 bin/
 obj/
-Plugins/DEPLOY/
+DEPLOY/
 
 # Visual Studio / MSBuild
 .vs/
@@ -42,3 +42,6 @@ Thumbs.db
 Loop
 .ser.home
 docs
+
+# Bitácora local de planes aprobados/implementados (no forma parte del código)
+PLANES_IMPLEMENTADOS.md

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Newtonsoft.Json.Linq;
+using GxBrain.Logging;
 
 namespace GxBrain.Cortex.Context
 {
@@ -20,6 +21,8 @@ namespace GxBrain.Cortex.Context
 
     public sealed class KnowledgeLoader : IKnowledgeLoader
     {
+        private static readonly GxLogger Log = GxLogger.For<KnowledgeLoader>();
+
         private readonly string _knowledgePath;
         private readonly Dictionary<string, (string rag, string skill)> _typeMap = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
 
@@ -200,7 +203,7 @@ namespace GxBrain.Cortex.Context
                     _catalog.Add(entry);
                 }
             }
-            catch { /* catálogo opcional: si falla, solo se pierde el RAG por mención */ }
+            catch (Exception ex) { Log.Warn($"[LoadCatalog] catálogo opcional no cargó, se pierde el RAG por mención: {ex.Message}."); }
         }
 
         public string GetUniversalRag() => _universalRag;
@@ -353,7 +356,7 @@ namespace GxBrain.Cortex.Context
             sb.AppendLine("`<tipo>_<contexto>.md` — ejemplo: `procedure_seguridad.md`, `procedure_reglas.md`, `transaction_auditoria.md`.");
             sb.AppendLine();
             sb.AppendLine("- **`<tipo>`**: uno de los tipos de objeto GeneXus listados abajo (no distingue mayúsculas/minúsculas).");
-            sb.AppendLine("- **`<contexto>`**: libre, solo para organizar — podés tener varios archivos por tipo.");
+            sb.AppendLine("- **`<contexto>`**: libre, solo para organizar — puedes tener varios archivos por tipo.");
             sb.AppendLine();
             sb.AppendLine("El contenido de cada archivo se **suma** al conocimiento base del plugin para ese tipo — nunca lo reemplaza.");
             sb.AppendLine();

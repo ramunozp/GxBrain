@@ -21,7 +21,7 @@
 | R9 | El Source debe usar estructura con secciones `#Rules`, `#Variables`, `#Source` | WARNING | El formato real usa secciones. No mezclar todo en un bloque sin separación |
 | R10 | Variables declaradas sin tipo se infieren por naming solo en patrones conocidos | INFO | `&Msg` → `Message`, `&Coll` → `Collection`. Fuera de estos patrones, declarar tipo explícito |
 | R11 | `If` NUNCA lleva la palabra `then` | ERROR | GeneXus no es Basic/Pascal: `If <condición>` directo, cierra con `EndIf`. `If ... then` es error real de compilación (reproducido) |
-| R12 | `ElseIf` es UNA sola palabra | ERROR | Nunca `Else If` separado (crea un If anidado que pide su propio EndIf). Error real de compilación (reproducido) |
+| R12 | `ElseIf` NO EXISTE en GeneXus | ERROR | GeneXus lo rechaza como `Invalid attribute 'ElseIf'` (error real de compilación, reproducido dos veces). Para "else if" usar `Else` + `If` anidado, cada uno con su propio `EndIf` |
 
 ## Verde — Green Phase (Auto-Corrección Semántica)
 

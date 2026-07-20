@@ -12,6 +12,7 @@ using GxBrain.Nexus.Panel;
 using GxBrain.Nexus.Tools.Context;
 using GxBrain.Nexus.Tools.Infrastructure;
 using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Cortex.Context;
 using GxBrain.Nexus.Plugin.Mcp;
 using GxBrain.Core.Tones;
@@ -131,9 +132,51 @@ namespace GxBrain.Nexus.Plugin
             var currentPhase = _phaseOrch.CurrentPhase;
             if (currentPhase?.ObjectNames == null || currentPhase.ObjectNames.Count == 0) return actions;
 
+            var expectedNames = currentPhase.ObjectNames;
+
+            // Bug real, reproducido (2026-07-19, ValidarCapacidadCamionYActualizar): la fase declara UN
+            // solo objeto NUEVO con un nombre puntual (33 caracteres), pero ese nombre excede el límite
+            // de la KB — el modelo, al escribir el plan real, lo acorta preventivamente (ej.
+            // "ValidarCapViaje") para no chocar con esa regla. El nombre ya no coincide con el declarado
+            // en la fase, y el filtro por igualdad exacta descartaba TODO el plan como "fuera de
+            // alcance" — una y otra vez, hasta agotar el reintento y abortar la fase entera (con las
+            // fases anteriores ya aplicadas, perdidas para ese pedido). Si la fase espera UN solo objeto
+            // que todavía NO existe en la KB (o sea, se va a CREAR en esta fase) y el plan trae
+            // exactamente UN create_object cuyo tipo coincide con el declarado mismo si el nombre es
+            // otro, se acepta ese nombre como el "real" de la fase — mismo criterio de nombre corto que
+            // ya se le exige al modelo, solo tolerado acá en vez de descartado.
+            string toleratedRename = null;
+            if (expectedNames.Count == 1)
+            {
+                var expected = expectedNames[0];
+                var alreadyExists = CheckObjectsExistInKb(new System.Collections.Generic.List<string> { expected })
+                    .TryGetValue(expected, out var exists) && exists;
+                if (!alreadyExists)
+                {
+                    var createActions = actions.Where(a =>
+                        string.Equals(ToolNameNormalizer.Normalize(a?.Tool), "create_object", StringComparison.OrdinalIgnoreCase)
+                        && a.Parameters != null && a.Parameters.TryGetValue("objectName", out var cn) && cn != null
+                        && !string.Equals(cn.ToString(), expected, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    if (createActions.Count == 1)
+                    {
+                        var createdName = createActions[0].Parameters["objectName"].ToString();
+                        var createdType = createActions[0].Parameters.TryGetValue("objectType", out var ct) ? ct?.ToString() : null;
+                        var expectedType = currentPhase.ObjectTypes != null && currentPhase.ObjectTypes.TryGetValue(expected, out var et) ? et : null;
+                        if (string.IsNullOrWhiteSpace(expectedType) || string.IsNullOrWhiteSpace(createdType)
+                            || string.Equals(expectedType, createdType, StringComparison.OrdinalIgnoreCase))
+                        {
+                            toleratedRename = createdName;
+                            Log.Info($"[GxBrain/Phase] Fase {currentPhase.Number}: objeto esperado '{expected}' renombrado por el modelo a '{createdName}' (probable límite de longitud) — tolerado, no descartado.");
+                        }
+                    }
+                }
+            }
+
             var inScope = actions.Where(a =>
                 a?.Parameters != null && a.Parameters.TryGetValue("objectName", out var n) && n != null &&
-                currentPhase.ObjectNames.Exists(on => string.Equals(on, n.ToString(), StringComparison.OrdinalIgnoreCase))
+                (currentPhase.ObjectNames.Exists(on => string.Equals(on, n.ToString(), StringComparison.OrdinalIgnoreCase))
+                 || (toleratedRename != null && string.Equals(toleratedRename, n.ToString(), StringComparison.OrdinalIgnoreCase)))
             ).ToList();
             if (inScope.Count < actions.Count)
             {
@@ -149,7 +192,19 @@ namespace GxBrain.Nexus.Plugin
         // aplicación exitosa, sea cual sea el camino (botón del chat, diff, o apply_plan en vivo).
         private void TryAdvancePhaseAfterApply(System.Collections.Generic.List<ToolCallEntry> actions, string appliedMsg)
         {
-            if (_phaseOrch == null || !_phaseOrch.IsActive || !ActionsMatchCurrentPhase(actions)) return;
+            if (_phaseOrch == null || !_phaseOrch.IsActive || !ActionsMatchCurrentPhase(actions))
+            {
+                // Único punto de aplicación de un plan SIN fases (o acciones que ya no pertenecen a
+                // ninguna fase activa) — la tarea terminó acá. Apagar /autoaccept: pedido explícito del
+                // usuario (2026-07-19), dura solo la tarea puntual, nunca queda prendido para el próximo
+                // pedido sin relación.
+                _autoAcceptActive = false;
+                // Pedido explícito del usuario (2026-07-19): al terminar la tarea, barrer la KB por
+                // residuos temporales que hayan quedado de un DryRun (ver SweepResidualTempObjects) —
+                // no depender de que el próximo DryRun los encuentre por casualidad.
+                SweepResidualTempObjects();
+                return;
+            }
             // origin ANTES de MarkPhaseApplied/Abort — RollbackAllPhases/Abort limpian el origen.
             var isChatOrigin = _phaseOrch.Origin != "terminal";
             // Bug real, reproducido (ViajeDespacho/CalcularPesoTotal, 2026-07-17): el resumen que viaja a
@@ -177,8 +232,130 @@ namespace GxBrain.Nexus.Plugin
             else
             {
                 _phaseOrch.Abort();
+                // No queda ninguna fase más — la tarea de /autoaccept (si estaba activa) ya terminó.
+                _autoAcceptActive = false;
+                // Barrido final de residuos (ver comentario arriba, mismo criterio para plan sin fases).
+                SweepResidualTempObjects();
                 if (isChatOrigin) PostFirst("✓ Todas las fases completadas exitosamente.");
             }
+        }
+
+        // Prefijo temporal del DryRun — duplicado a propósito (mismo patrón que KbToolBase.
+        // DryRunTempPrefix y DryRunEngine.TempPrefix): evita una dependencia cruzada entre proyectos
+        // por una sola constante de 7 caracteres.
+        private const string DryRunTempPrefix = "GxBTmp_";
+
+        // Pedido explícito del usuario (2026-07-19, tras encontrar 'GxBTmp_TotalPesoViaje' huérfano en
+        // la KB real): al completar una tarea (plan sin fases, o el cierre de un plan de fases completo)
+        // barre la KB buscando CUALQUIER objeto que haya quedado con el prefijo temporal del DryRun —
+        // residuo de una limpieza que falló (ej. por orden de dependencia entre dos temporales del mismo
+        // plan) — y lo borra. Red de seguridad ADICIONAL a la limpieza normal de DryRunEngine (que ya
+        // reintenta en varias vueltas, ver ValidateStrong) y a CleanupResidualTemp (que limpia
+        // proactivamente antes de crear un temporal con el mismo nombre) — esta corre SIEMPRE al cerrar
+        // la tarea, sin esperar a que una corrida futura tropiece con el residuo por casualidad.
+        // Pedido explícito del usuario (2026-07-19): debe barrer TODA la KB por prefijo, no solo lo
+        // creado en el plan actual — 'search_kb_objects' ya usa model.Objects.GetAll() (toda la KB,
+        // sin scope de sesión/plan); maxResults se deja muy alto para no truncar el resultado.
+        private void SweepResidualTempObjects()
+        {
+            if (_toolsWrapper == null) return;
+            try
+            {
+                var found = _toolsWrapper.Invoke("search_kb_objects",
+                    new System.Collections.Generic.Dictionary<string, object>
+                    {
+                        { "nameFilter", DryRunTempPrefix },
+                        { "maxResults", 100000 }
+                    }, _session);
+                if (found?.Success != true || found.Data == null) return;
+
+                var jo = JObject.FromObject(found.Data);
+                var objects = jo["objects"] as JArray;
+                if (objects == null || objects.Count == 0) return;
+
+                foreach (var o in objects)
+                {
+                    var name = o["name"]?.ToString();
+                    var type = o["objectType"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(name)
+                        || name.IndexOf(DryRunTempPrefix, StringComparison.OrdinalIgnoreCase) < 0)
+                        continue; // 'search_kb_objects' filtra por substring — descarta falsos positivos
+                    try
+                    {
+                        var del = _toolsWrapper.Invoke("delete_object",
+                            new System.Collections.Generic.Dictionary<string, object>
+                            {
+                                { "objectName", name },
+                                { "objectType", type },
+                                { "confirm", true },
+                                { "skipRecycleBin", true }
+                            }, _session);
+                        if (del?.Success == true)
+                            Log.Warn($"[GxBrain] SweepResidualTempObjects: residuo '{name}' ({type}) encontrado y limpiado al cerrar la tarea.");
+                        else
+                            Log.Warn($"[GxBrain] SweepResidualTempObjects: no se pudo limpiar residuo '{name}' ({type}): {del?.Error}");
+                    }
+                    catch (Exception ex) { Log.Warn($"[GxBrain] SweepResidualTempObjects: excepción borrando '{name}': {ex.Message}"); }
+                }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] SweepResidualTempObjects falló: " + ex.Message); }
+        }
+
+        // Pedido explícito del usuario (2026-07-19): cierra el gap del mecanismo de "dependencias reales"
+        // (ver DryRunEngine.TryValidateAndCommitRealDependency) — cuando el DryRun de un plan comprometió
+        // un atributo nuevo sobre un objeto YA EXISTENTE contra la KB real (ANTES de que el usuario
+        // apruebe la tarjeta), y el usuario después RECHAZA el plan (o lo abandona con un prompt nuevo /
+        // "Nueva sesión" sin actuar), ese atributo quedaba real en la KB para siempre — nadie lo sabía
+        // limpiar. Se llama desde: cancelPlan (PanelWiring.cs), newSession (PanelWiring.cs) y el inicio
+        // de ProcessPrompt (Chat.cs) cuando queda un plan pendiente sin resolver. NO se llama al aprobar
+        // (HandleApprove/ClearPendingPlan) — ahí el commit es legítimo, se mantiene.
+        private void RollbackPendingRealDependencyCommits()
+        {
+            var pending = _pendingRealDependencyCommits;
+            if (pending == null || pending.Count == 0 || _toolsWrapper == null) return;
+            foreach (var kv in pending)
+            {
+                // IsRealDependencyEligible (DryRunEngine) solo comprometió esto para grupos cuyas acciones
+                // son add_transaction_attribute — el objeto es siempre Transaction o BC. Resolver el tipo
+                // real igual (no asumir "Transaction" a ciegas) por si algún día se extiende el mecanismo.
+                string objType = "Transaction";
+                try
+                {
+                    var chk = _toolsWrapper.Invoke("check_object_exists",
+                        new System.Collections.Generic.Dictionary<string, object> { { "objectName", kv.Key } }, _session);
+                    if (chk?.Success == true && chk.Data != null)
+                    {
+                        var resolved = JObject.FromObject(chk.Data)["objectType"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(resolved)) objType = resolved;
+                    }
+                }
+                catch (Exception ex) { Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: no se pudo resolver el tipo de '{kv.Key}', se asume Transaction: {ex.Message}"); }
+
+                foreach (var attrName in kv.Value)
+                {
+                    try
+                    {
+                        // Bug real, reproducido 2026-07-19: borrar el Attribute global directo (sin sacarlo
+                        // antes de la estructura de la Transaction) falla con "Object(s) could not be
+                        // deleted" — sigue "en uso". remove_transaction_attribute lo saca de la estructura
+                        // Y borra el global en un solo paso.
+                        var del = _toolsWrapper.Invoke("remove_transaction_attribute",
+                            new System.Collections.Generic.Dictionary<string, object>
+                            {
+                                { "objectName", kv.Key },
+                                { "objectType", objType },
+                                { "attributeName", attrName },
+                                { "deleteGlobal", true }
+                            }, _session);
+                        if (del?.Success == true)
+                            Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: atributo '{attrName}' de '{kv.Key}' revertido (plan rechazado/abandonado).");
+                        else
+                            Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: no se pudo revertir atributo '{attrName}' de '{kv.Key}': {del?.Error}");
+                    }
+                    catch (Exception ex) { Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: excepción revirtiendo '{attrName}': {ex.Message}"); }
+                }
+            }
+            _pendingRealDependencyCommits = null;
         }
 
         // Arma, por objeto tocado, la lista de nombres REALES creados/modificados (atributos, niveles,
@@ -186,7 +363,18 @@ namespace GxBrain.Nexus.Plugin
         // recibe como único contexto de lo que ya existe en la KB (corre en sesión aislada, sin el
         // historial de conversación de la fase anterior). Best-effort: una acción con parámetros
         // inesperados no debe tumbar el avance de fase, solo se omite de este resumen puntual.
-        private static string BuildPhaseContextSummary(System.Collections.Generic.List<ToolCallEntry> actions)
+        //
+        // Pedido explícito del usuario (2026-07-19): "se debe enviar siempre toda la info... evitar al
+        // máximo que el LLM tenga que inventar, asumir, incluso preguntar. todo eso es tiempo perdido".
+        // Antes, para 'add_transaction_level', esto solo AVISABA que el nombre real del nivel podía
+        // diferir del pedido y le pedía a la fase siguiente que llamara get_transaction_levels ella
+        // misma — un viaje de ida y vuelta al LLM que además, reproducido en vivo, el modelo se
+        // equivocó DOS VECES seguidas incluso habiendo llamado a esa tool (probó 'AsignacionViajeEntregas'
+        // y después 'Entregas', ninguno de los dos sirve como blanco de un For Each — ver RAG actualizado
+        // sobre niveles subordinados). Ahora esto RESUELVE el nombre real acá mismo, del lado de GxBrain
+        // (server-side, sin costo de otro turno de LLM), y se lo entrega ya confirmado en el resumen —
+        // la fase siguiente nunca tiene que preguntarlo ni adivinarlo.
+        private string BuildPhaseContextSummary(System.Collections.Generic.List<ToolCallEntry> actions)
         {
             if (actions == null || actions.Count == 0) return null;
             try
@@ -215,13 +403,38 @@ namespace GxBrain.Nexus.Plugin
                             lines.Add($"atributo real='{P(a, "attributeName")}' (nivel {P(a, "levelIndex") ?? "0"})");
                             break;
                         case "add_transaction_level":
-                            // El nombre real usable en código puede diferir del 'levelName' pedido (GeneXus
-                            // lo deriva) — se avisa explícito para que la fase siguiente NO asuma y en vez
-                            // de eso confirme con get_transaction_levels antes de escribir un For Each.
-                            lines.Add($"nivel pedido='{P(a, "levelName")}', atributo clave='{P(a, "keyAttributeName")}' " +
-                                      "(el nombre REAL del nivel para 'For Each' puede diferir del pedido — " +
-                                      "confirmar con get_transaction_levels antes de referenciarlo)");
+                        {
+                            // Resuelto ACÁ, server-side, contra la KB real — no como aviso para que la
+                            // fase siguiente lo pregunte. Ver comentario grande arriba del método.
+                            var requestedLevelName = P(a, "levelName");
+                            string realLevelName = null;
+                            try
+                            {
+                                var levelsResult = _toolsWrapper?.Invoke("get_transaction_levels",
+                                    new System.Collections.Generic.Dictionary<string, object>
+                                    {
+                                        { "objectName", objName },
+                                        { "objectType", "Transaction" }
+                                    }, _session);
+                                if (levelsResult?.Success == true && levelsResult.Data != null)
+                                {
+                                    var levelsArr = JObject.FromObject(levelsResult.Data)["levels"] as JArray;
+                                    // El nivel recién agregado por ESTA acción es el de mayor levelIndex —
+                                    // asume un solo add_transaction_level por objeto por fase (caso normal).
+                                    var last = levelsArr?.OrderByDescending(l => (int?)l["levelIndex"] ?? 0).FirstOrDefault();
+                                    realLevelName = last?["levelName"]?.ToString();
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Warn($"[GxBrain/Phase] BuildPhaseContextSummary: no se pudo resolver el nivel real de '{objName}': {ex.Message}");
+                            }
+                            lines.Add(!string.IsNullOrWhiteSpace(realLevelName)
+                                ? $"nivel real='{realLevelName}' — para 'For Each' usar ANIDADO: For Each {objName} ... For Each {objName}.{realLevelName} ... EndFor ... EndFor (nunca 'For Each {realLevelName}' suelto)"
+                                : $"nivel pedido='{requestedLevelName}', atributo clave='{P(a, "keyAttributeName")}' " +
+                                  "(no se pudo confirmar el nombre real automáticamente — llamar a get_transaction_levels antes de referenciarlo)");
                             break;
+                        }
                         case "add_variable":
                             lines.Add($"variable real='&{P(a, "variableName")}'");
                             break;
@@ -272,19 +485,30 @@ namespace GxBrain.Nexus.Plugin
             // (ej. "agregar FechaFactura a Factura" no dice "WwbConsFactura" aunque esté en ObjectNames).
             // Sin esta línea, ContextService.BuildPromptContext nunca ve esos nombres en el prompt y no
             // puede ni siquiera intentar detectarlos — quedan completamente fuera del contexto del LLM.
+            // Snapshot ANTES de correr la fase — se usa tanto para armar objectsLine (dato verificado
+            // que se le pasa al modelo) como más abajo para existedBeforePhase (evidencia de si la
+            // fase ya estaba satisfecha de una corrida anterior).
+            var existsBeforePhase = CheckObjectsExistInKb(phase.ObjectNames);
             var objectsLine = (phase.ObjectNames != null && phase.ObjectNames.Count > 0)
                 ? "\n\nObjetos de esta fase: " + string.Join(", ", phase.ObjectNames.Select(n =>
-                    phase.ObjectTypes != null && phase.ObjectTypes.TryGetValue(n, out var t) && !string.IsNullOrWhiteSpace(t)
-                        ? $"{n} ({t})" : n))
+                    {
+                        var typeSuffix = phase.ObjectTypes != null && phase.ObjectTypes.TryGetValue(n, out var t) && !string.IsNullOrWhiteSpace(t)
+                            ? $" ({t})" : "";
+                        var existsSuffix = existsBeforePhase.TryGetValue(n, out var ex)
+                            ? (ex ? " [YA EXISTE en la KB — esta fase debe MODIFICARLO, no recrearlo]"
+                                  : " [NO existe todavía en la KB — esta fase debe CREARLO]")
+                            : "";
+                        return $"{n}{typeSuffix}{existsSuffix}";
+                    }))
                 : "";
             var phasePrompt = $"[FASE {phase.Number}/{_phaseOrch.TotalPhases}] {phase.Description}" + objectsLine +
                 (string.IsNullOrEmpty(prevCtx) ? "" : "\n\nFases anteriores completadas:\n" + prevCtx) +
                 "\n\nIMPORTANTE: el usuario YA aprobó el plan de fases completo al confirmar la tarjeta — " +
-                "eso te autoriza a arrancar esta fase SIN preguntar \"¿confirmás?\" ni nada similar. " +
+                "eso te autoriza a arrancar esta fase SIN preguntar \"¿confirmas?\" ni nada similar. " +
                 "Pero el plan CONCRETO de esta fase (los cambios reales, objeto por objeto) todavía necesita " +
-                "la aprobación del usuario por separado: llamá validate_plan con el plan de esta fase y " +
-                "devolvé esas acciones TAL CUAL en tu respuesta final — el chat las muestra con botones " +
-                "Aprobar/Rechazar automáticamente. NO llames apply_plan vos mismo: el conducto regular es " +
+                "la aprobación del usuario por separado: llama validate_plan con el plan de esta fase y " +
+                "devuelve esas acciones TAL CUAL en tu respuesta final — el chat las muestra con botones " +
+                "Aprobar/Rechazar automáticamente. NO llames apply_plan tú mismo: el conducto regular es " +
                 "siempre aprobar el plan (botón del chat) y DESPUÉS aprobar el diff (ventana que se abre al " +
                 "aprobar) — nunca aplicar directo sin esos dos pasos." +
                 // Bug real, reproducido (ViajeDespacho → CalcularPesoTotal, 2026-07-17): esta fase corre en
@@ -295,7 +519,7 @@ namespace GxBrain.Nexus.Plugin
                 // contra el mismo error, sin ninguna chance real de corregirse solo.
                 (string.IsNullOrEmpty(prevCtx) ? "" :
                     "\n\nIMPORTANTE: si el código de esta fase va a REFERENCIAR un atributo, nivel, variable " +
-                    "o evento de un objeto creado/modificado en una fase anterior (ver arriba), llamá primero " +
+                    "o evento de un objeto creado/modificado en una fase anterior (ver arriba), llama primero " +
                     "get_transaction_attributes / get_transaction_levels / get_variables_part / get_events_part " +
                     "sobre ESE objeto para confirmar el nombre EXACTO — NO asumas el nombre a partir de la " +
                     "descripción de la fase anterior ni de lo que 'debería' llamarse.");
@@ -306,14 +530,14 @@ namespace GxBrain.Nexus.Plugin
             ClearPendingPlan();
             Log.Info($"[GxBrain/Phase] Ejecutando fase {phase.Number}/{_phaseOrch.TotalPhases}: {phase.Description}");
             PostPhaseThinking(phase.Number, _phaseOrch.TotalPhases, phase.Description);
-            // Snapshot ANTES de correr la fase — bug real reproducido: para una fase de MODIFICAR un
-            // objeto que ya existía de antes, "el objeto existe en la KB" no prueba nada (existía antes
-            // Y después, haya hecho algo el modelo o no). Solo tiene sentido como señal de "ya satisfecha"
-            // cuando el objeto NO existía al arrancar la fase y SÍ existe al terminar — ahí sí es evidencia
-            // de que la creación ya había ocurrido (por ejemplo en una corrida anterior). Sin este snapshot,
-            // una respuesta basura del modelo (0 acciones) en una fase de MODIFY se daba por buena con solo
-            // que el objeto existiera, salteando el cambio pedido sin aplicarlo ni avisar.
-            bool existedBeforePhase = PhaseObjectsExistInKb(phase.ObjectNames);
+            // Deriva del snapshot de arriba (existsBeforePhase) — bug real reproducido: para una fase de
+            // MODIFICAR un objeto que ya existía de antes, "el objeto existe en la KB" no prueba nada
+            // (existía antes Y después, haya hecho algo el modelo o no). Solo tiene sentido como señal de
+            // "ya satisfecha" cuando el objeto NO existía al arrancar la fase y SÍ existe al terminar —
+            // ahí sí es evidencia de que la creación ya había ocurrido (por ejemplo en una corrida
+            // anterior). Sin este snapshot, una respuesta basura del modelo (0 acciones) en una fase de
+            // MODIFY se daba por buena con solo que el objeto existiera, salteando el cambio sin avisar.
+            bool existedBeforePhase = existsBeforePhase.Values.Any(v => v);
             try
             {
                 // Sesión propia por fase: si comparte la sesión del chat, el modelo sigue viendo el
@@ -345,7 +569,19 @@ namespace GxBrain.Nexus.Plugin
                 // que algo se reabría o se aplicaba dos veces cuando en realidad no pasaba nada).
                 if (!_phaseOrch.IsActive || _phaseOrch.CurrentPhase?.Number != expectedPhaseNumber)
                 {
-                    Log.Info($"[GxBrain/Phase] Fase {expectedPhaseNumber}: respuesta final llegó tarde, el orquestador ya avanzó (o terminó) por otro camino. Se ignora (sin mostrar tarjeta).");
+                    // Bug real, reproducido 2026-07-19: este mismo chequeo también dispara cuando la fase
+                    // se ABORTÓ (no "avanzó por otro camino") y, en esa misma respuesta atrasada, el modelo
+                    // alcanzó a llamar propose_phases con un plan NUEVO — ProcessPrompt ya le adjuntó la
+                    // tarjeta real (phasePlanJson) a 'result' porque nadie más la mostró. Descartar acá
+                    // perdía esa tarjeta para siempre: el usuario veía el texto en el chat pero ningún
+                    // botón. Si 'result' trae un phasePlanJson real, se publica igual en vez de tirarse.
+                    if (string.IsNullOrEmpty(result) || result.IndexOf("\"phasePlanJson\":\"", StringComparison.Ordinal) < 0)
+                    {
+                        Log.Info($"[GxBrain/Phase] Fase {expectedPhaseNumber}: respuesta final llegó tarde, el orquestador ya avanzó (o terminó) por otro camino. Se ignora (sin mostrar tarjeta).");
+                        return;
+                    }
+                    Log.Info($"[GxBrain/Phase] Fase {expectedPhaseNumber}: respuesta final llegó tarde y el orquestador ya no está activo, pero trae un plan de fases NUEVO pendiente de aprobar — se publica igual.");
+                    PostPhaseResult(result, phaseHeader);
                     return;
                 }
 
@@ -382,7 +618,7 @@ namespace GxBrain.Nexus.Plugin
                     {
                         System.Collections.Generic.List<ToolCallEntry> parsedActions = null;
                         try { parsedActions = JsonConvert.DeserializeObject<System.Collections.Generic.List<ToolCallEntry>>(actStr); }
-                        catch { /* si no parsea, se deja como venía — no es este chequeo el que debe fallar */ }
+                        catch (Exception ex) { Log.Warn($"[GxBrain/Phase] Fase {expectedPhaseNumber}: actionsJson no parseable, se deja como venía: {ex.Message}."); }
 
                         if (parsedActions != null && PhaseActionsMissingCreate(parsedActions))
                         {
@@ -501,6 +737,44 @@ namespace GxBrain.Nexus.Plugin
             }
         }
 
+        // Backstop determinístico para DecomposeIntoPhases (ver comentario grande en el prompt, más
+        // abajo): el modelo puede seguir omitiendo de 'objectNames' un objeto EXISTENTE que el propio
+        // 'scope'/'description' de la fase menciona como dependencia — acá se detecta por código,
+        // sin depender de otra llamada al LLM. Solo agrega objetos que YA EXISTEN en la KB (inventario
+        // real, ver ContextService.GetKnownObjectNames) — un objeto NUEVO que la fase va a crear no
+        // aparece ahí, así que nunca se agrega a ciegas algo que el modelo no pidió declarar.
+        private System.Collections.Generic.List<PhaseDefinition> EnsureMentionedKnownObjectsInScope(
+            System.Collections.Generic.List<PhaseDefinition> phases)
+        {
+            if (phases == null) return phases;
+            var known = _ctxSvc?.GetKnownObjectNames();
+            if (known == null || known.Count == 0) return phases;
+
+            foreach (var p in phases)
+            {
+                if (p == null) continue;
+                if (p.ObjectNames == null) p.ObjectNames = new System.Collections.Generic.List<string>();
+                var text = (p.Description ?? "") + " " + (p.Scope ?? "");
+                if (string.IsNullOrWhiteSpace(text)) continue;
+
+                foreach (var name in known)
+                {
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (p.ObjectNames.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) continue;
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(text,
+                            $@"\b{System.Text.RegularExpressions.Regex.Escape(name)}\b",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        continue;
+
+                    p.ObjectNames.Add(name);
+                    Log.Warn($"[GxBrain/Phase] Fase {p.Number}: '{name}' mencionado en description/scope pero " +
+                             "ausente de objectNames — agregado automáticamente (backstop, evita que se " +
+                             "descarte por 'fuera de alcance' una acción que la fase sí necesita).");
+                }
+            }
+            return phases;
+        }
+
         /// <summary>
         /// Llama al LLM con un prompt liviano para descomponer el pedido en fases.
         /// Devuelve lista de fases o null si falla o si el LLM devuelve menos de 2 fases.
@@ -513,14 +787,14 @@ namespace GxBrain.Nexus.Plugin
             var instruccion = tier == ModelTier.Free
                 ? $"Máximo {limits.maxObj} objeto por fase. Además, cada fase debe representar UN SOLO " +
                   "cambio de comportamiento (una regla, un evento, una validación, un cálculo) — si el " +
-                  "pedido tiene varios cambios distintos sobre el MISMO objeto (ej. 'calculá el subtotal' " +
-                  "y 'bloqueá el campo total' son dos cambios distintos aunque sea la misma Transaction), " +
+                  "pedido tiene varios cambios distintos sobre el MISMO objeto (ej. 'calcula el subtotal' " +
+                  "y 'bloquea el campo total' son dos cambios distintos aunque sea la misma Transaction), " +
                   "van en fases separadas. NO agrupes cambios de comportamiento distintos en una sola fase " +
                   "aunque compartan objeto."
-                : $"Podés agrupar hasta {limits.maxObj} objetos relacionados por fase.";
+                : $"Puedes agrupar hasta {limits.maxObj} objetos relacionados por fase.";
 
             var decompPrompt =
-                "Sos un coordinador de tareas GeneXus. Analizá el siguiente pedido y dividilo en fases de trabajo secuenciales. " +
+                "Eres un coordinador de tareas GeneXus. Analiza el siguiente pedido y divídelo en fases de trabajo secuenciales. " +
                 "Cada fase debe ser atómica, completa en sí misma, y la fase N puede depender del resultado de la fase N-1. " +
                 instruccion + " " +
                 // Este es un llamado interno de UN SOLO turno (no una conversación con el usuario final).
@@ -529,19 +803,54 @@ namespace GxBrain.Nexus.Plugin
                 // agentes sin excepción — sin esta aclaración, el modelo a veces prioriza esa regla y
                 // responde preguntando "¿procedo?" en vez del JSON, esperando una respuesta que jamás
                 // llega (la aprobación real ya la pide GxBrain en el chat, DESPUÉS de esta llamada).
-                "IMPORTANTE: ignorá cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
+                "IMPORTANTE: ignora cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
                 "NO es aplicable acá, no hay usuario esperando tu pregunta en este turno. NO preguntes " +
-                "nada, NO pidas permiso, NO expliques qué vas a hacer. Devolvé DIRECTAMENTE y ÚNICAMENTE " +
+                "nada, NO pidas permiso, NO expliques qué vas a hacer. Devuelve DIRECTAMENTE y ÚNICAMENTE " +
                 "el array JSON pedido, sin texto antes ni después.\n\n" +
                 "En 'description' y 'scope' NUNCA uses jerga técnica interna del SDK (SourcePart, " +
-                "RulesPart, VariablesPart, EventsPart, WebFormPart, etc.) — describí en lenguaje natural " +
+                "RulesPart, VariablesPart, EventsPart, WebFormPart, etc.) — describe en lenguaje natural " +
                 "para el usuario final: \"el código\" en vez de \"SourcePart\", \"las reglas y parámetros\" " +
                 "en vez de \"RulesPart\", \"las variables\" en vez de \"VariablesPart\".\n\n" +
-                "Para CADA nombre en 'objectNames', declará también su tipo GeneXus en 'objectTypes' " +
+                "Para CADA nombre en 'objectNames', declara también su tipo GeneXus en 'objectTypes' " +
                 "(mapa nombre→tipo), incluso si el objeto todavía NO existe y esta fase lo va a crear — " +
                 "es la única forma de saber su tipo antes de crearlo. Tipos válidos: Transaction, WebPanel, " +
                 "Panel, Procedure, SDT, Table.\n\n" +
-                "Respondé SOLO con un array JSON válido, sin texto adicional ni markdown: " +
+                // Bug real, reproducido 2026-07-19 (ApruebaViaje/Camion): una fase declaraba
+                // objectNames=[\"ApruebaViaje\"] pero su propio 'scope' decía textualmente "modificar
+                // registro del vehículo en transacción Camion" — Camion nunca quedó en objectNames. El
+                // filtro de alcance de la fase (FilterActionsToCurrentPhase) usa objectNames como única
+                // lista autorizada, así que la acción real sobre Camion (agregar el atributo que el
+                // pedido necesitaba) terminó descartándose como "fuera de alcance", y el modelo, al verlo,
+                // directamente abandonó esa parte de la funcionalidad en el código final.
+                "'objectNames' DEBE incluir TODOS los objetos que esta fase va a crear O modificar — no " +
+                "solo el objeto \"principal\" de la fase. Si el 'scope'/'description' de una fase menciona " +
+                "que hay que agregar/cambiar algo en OTRO objeto ya existente (ej. un atributo nuevo en " +
+                "una Transaction distinta, usado como dependencia del objeto principal), ESE otro objeto " +
+                "también va en 'objectNames' de esa misma fase, con su tipo real en 'objectTypes'.\n\n" +
+                // Bug real, reproducido (2026-07-19, ValidarCapacidadCamionYActualizar): esta llamada
+                // (descomposición en fases) NO recibía el límite de longitud de nombres de la KB —
+                // inventaba nombres de objeto "descriptivos" sin límite (33 caracteres), y cuando la
+                // fase se ejecutaba de verdad, ESE otro paso (que sí conoce el límite) lo acortaba por su
+                // cuenta a un nombre DISTINTO — el nombre real ya no coincidía con el declarado acá, y
+                // el filtro de alcance de la fase descartaba todo el plan como "fuera de alcance" hasta
+                // abortarla. Se le pasa el mismo bloque de límites que ya recibe la ejecución real de la
+                // fase, para que el nombre que declare ACÁ ya venga corto desde el origen — no hay que
+                // corregirlo después en otro paso que no se entera de este.
+                (KbToolBase.BuildKbLimitsContextBlock() is string kbLimitsForPhases && !string.IsNullOrEmpty(kbLimitsForPhases)
+                    ? kbLimitsForPhases + "\n\nLos nombres en 'objectNames' DEBEN respetar estos límites desde YA — no los declares largos asumiendo que se acortan después.\n\n"
+                    : "") +
+                // Bug real (log 2026-07-19): sin esta aclaración, el modelo se pone a especular en el
+                // campo de razonamiento si los objetos mencionados ya existen o no en la KB (a veces
+                // inventando que "revisó logs" de intentos previos, cosa que este agente no puede hacer
+                // — no tiene tools), y esa duda sin datos reales lo hace divagar varios minutos antes de
+                // devolver el JSON. No es su decisión: el output pedido no tiene ningún campo de
+                // crear/modificar, y la verificación real contra la KB la hace GxBrain después, al
+                // ejecutar cada fase.
+                "NO necesitas determinar si los objetos ya existen en la KB o si hubo intentos previos — " +
+                "eso NO es parte de tu respuesta y se verifica automáticamente después, fase por fase. " +
+                "Ignorá esa duda por completo: describí las fases en base al pedido tal cual está " +
+                "redactado, sin dedicar razonamiento a decidir crear-vs-modificar.\n\n" +
+                "Responde SOLO con un array JSON válido, sin texto adicional ni markdown: " +
                 "[{\"number\":1,\"description\":\"descripcion breve\",\"objectNames\":[\"NombreObjeto\"]," +
                 "\"objectTypes\":{\"NombreObjeto\":\"Transaction\"},\"scope\":\"qué cambia\"},...]\n\n" +
                 "Pedido:\n" + originalPrompt;
@@ -570,6 +879,7 @@ namespace GxBrain.Nexus.Plugin
                     SessionId = (_chatSessionId ?? _session.SessionId) + "::phase-decompose::" + Guid.NewGuid().ToString("N").Substring(0, 8),
                     AgentType = PhaseDecomposeAgent,
                     Model     = model,
+                    Purpose   = "phase-decompose",
                 };
                 // El modelo (sobre todo el free) a veces devuelve 0 tokens de salida en este llamado
                 // puntual — un reintento simple lo resuelve la mayoría de las veces y evita que un
@@ -608,6 +918,7 @@ namespace GxBrain.Nexus.Plugin
                 // que el tier tolera, se parte acá mismo por código (determinístico, no depende de
                 // otra llamada al LLM que también podría fallar en un modelo gratuito).
                 arr = SplitOversizedPhases(arr, limits.maxObj);
+                arr = EnsureMentionedKnownObjectsInScope(arr);
 
                 if (arr.Count < 2)
                 {

@@ -51,7 +51,7 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
                 "con el maximo exacto en el error."),
             Optional("temporary", "boolean",
                 "Si true, crea el objeto en memoria SIN persistirlo. " +
-                "El nombre se prefija con GxBTemp_ para facilitar la limpieza. " +
+                "El nombre se prefija con GxBTmp_ para facilitar la limpieza. " +
                 "Uso interno: validacion de codigo antes de aprobacion del plan.", false)
         );
 
@@ -104,7 +104,7 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
                     $"Tipo '{type}' no soportado en Build 18.15.13 para creacion directa. " +
                     $"No disponibles: MasterPage, Query, Dashboard, Document, WorkWith, Table, BC (habilitar en Transaction), Image (requiere archivo).");
 
-            var prefix = temporary ? "GxBTemp_" : "";
+            var prefix = temporary ? "GxBTmp_" : "";
             Log.Info($"[Sesion {session.SessionId}] Objeto '{type}:{prefix}{name}' creado (temporary={temporary}, saved={!temporary}).");
 
             return ToolResult.Ok(new
