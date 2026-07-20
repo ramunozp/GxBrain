@@ -94,7 +94,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             get
             {
                 try { return _process != null && !_process.HasExited; }
-                catch { return false; }
+                catch (Exception ex) { Log.Warn($"[IsRunning] no se pudo consultar el proceso: {ex.Message}."); return false; }
             }
         }
 
@@ -106,10 +106,12 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         private bool IsPortCorrect()
         {
             try { if (_process == null || _process.HasExited) return false; }
-            catch { return false; }
+            catch (Exception ex) { Log.Warn($"[IsPortCorrect] no se pudo consultar el proceso: {ex.Message}."); return false; }
             try
             {
-                var psi = new ProcessStartInfo("cmd.exe", $"/c netstat -ano | findstr :{_servePort}")
+                // Se llama a netstat directo (sin cmd.exe ni pipe a findstr): el filtro por puerto/estado
+                // se hace acá en C#, sin construir un comando de shell por interpolación de string.
+                var psi = new ProcessStartInfo("netstat", "-ano")
                 {
                     UseShellExecute        = false,
                     RedirectStandardOutput = true,
@@ -119,12 +121,14 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 {
                     var output = p.StandardOutput.ReadToEnd();
                     p.WaitForExit(3000);
+                    var portSuffix = ":" + _servePort;
                     foreach (var line in output.Split('\n'))
                     {
                         var l = line.Trim();
                         if (!l.Contains("LISTENING")) continue;
                         var parts = l.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length > 0 && int.TryParse(parts[parts.Length - 1], out int pid) && pid == _process.Id)
+                        if (parts.Length < 2 || !parts[1].EndsWith(portSuffix, StringComparison.Ordinal)) continue;
+                        if (int.TryParse(parts[parts.Length - 1], out int pid) && pid == _process.Id)
                         {
                             _runningOnPort = _servePort;
                             return true;

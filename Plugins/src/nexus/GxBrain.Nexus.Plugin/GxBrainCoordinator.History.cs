@@ -40,27 +40,32 @@ namespace GxBrain.Nexus.Plugin
             catch (Exception ex) { Log.Warn("[GxBrain] GetLastUserPromptText: " + ex.Message); return null; }
         }
 
-        // Arma un bloque COMPACTO con los últimos turnos persistidos, para dar continuidad al LLM aunque
-        // la sesión de opencode esté fresca (ej. al reabrir el chat). Texto limpio (sin JSON), turnos cortos.
+        // Bloque de continuidad para el '## Historial' que se manda en CADA prompt.
+        //
+        // Antes armaba esto concatenando los turnos crudos de _memory.GetRecentHistory (hasta 20,
+        // texto completo de cada uno) — sin ningún tope, eso es lo que hacía crecer el prompt sin
+        // límite a medida que la conversación avanzaba (bug real, verificado en log 2026-07-19: prompts
+        // de 18-24K caracteres con turnos viejos —incluyendo errores de GeneXus completos— repetidos
+        // tal cual en cada llamada nueva, correlacionado con respuestas de decenas de segundos a varios
+        // minutos, y dos fallos totales por timeout).
+        //
+        // Pedido explícito del usuario: no reemplazar eso por un corte de caracteres/turnos nuestro
+        // (perder información así es inaceptable). En su lugar, usar el resumen que
+        // FireBackgroundTurnSummary va compactando con el LLM turno a turno (sin límite de longitud
+        // impuesto por código, el propio modelo decide qué conservar) — mismo mecanismo que ya existía
+        // para sobrevivir al reset de la sesión de opencode, ahora también fuente del Historial.
+        // Si todavía no hay resumen (sesión nueva, primer turno), cae al último prompt persistido solo
+        // como continuidad mínima.
         private string BuildRecentHistoryBlock()
         {
-            if (_memory == null || string.IsNullOrEmpty(_chatSessionId)) return null;
-            try
+            if (_llmClient != null)
             {
-                var entries = _memory.GetRecentHistory(_chatSessionId, 20)?.ToList();
-                if (entries == null || entries.Count == 0) return null;
-
-                var sb = new System.Text.StringBuilder();
-                foreach (var e in entries.OrderBy(x => x.CreatedAt))
-                {
-                    var u = (e.PromptText ?? string.Empty).Trim();
-                    var a = SanitizeHistoryText(e.ResponseText ?? string.Empty).Trim();
-                    if (u.Length > 0) sb.AppendLine("Usuario: " + u);
-                    if (a.Length > 0) sb.AppendLine("Asistente: " + a);
-                }
-                return sb.Length == 0 ? null : sb.ToString().TrimEnd();
+                var summary = _llmClient.GetSessionSummary(_chatSessionId);
+                if (!string.IsNullOrWhiteSpace(summary)) return summary.Trim();
             }
-            catch (Exception ex) { Log.Warn("[GxBrain] BuildRecentHistoryBlock: " + ex.Message); return null; }
+
+            var lastPrompt = GetLastUserPromptText();
+            return string.IsNullOrWhiteSpace(lastPrompt) ? null : "Usuario: " + lastPrompt;
         }
 
         // Guarda un turno (pregunta + respuesta) en el historial de la sesión persistente.

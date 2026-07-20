@@ -16,7 +16,8 @@ namespace GxBrain.Nexus.Panel
             // Toolbar
             s.Append("#toolbar{padding:6px 8px;border-bottom:1px solid #313244;background:#181825;overflow:hidden}");
             s.Append("#dot{width:8px;height:8px;border-radius:50%;background:#a6e3a1;float:left;margin:6px 6px 0 0}");
-            s.Append("#mdl{float:left;background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:4px 6px;border-radius:4px;font-size:12px;width:auto;min-width:80px;max-width:220px;margin-right:6px}");
+            s.Append("#mdl,#reasoningLvl{float:left;background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:4px 6px;border-radius:4px;font-size:12px;width:auto;min-width:80px;max-width:220px;margin-right:6px}");
+            s.Append("#reasoningLblWrap{float:left;font-size:11px;color:#6c7086;margin:7px 4px 0 0}");
             s.Append(".tbBtn{float:right;background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:4px 9px;border-radius:4px;cursor:pointer;font-size:12px;margin-left:4px}");
             s.Append(".tbBtn:hover{background:#45475a}");
 
@@ -24,12 +25,22 @@ namespace GxBrain.Nexus.Panel
             s.Append("#stats{padding:2px 10px;background:#11111b;border-bottom:1px solid #181825;font-size:11px;font-family:Consolas,monospace;color:#6c7086;height:20px;overflow:hidden}");
             s.Append(".stat{float:right;margin-left:14px}");
 
+            // Scrollbars — pedido explícito del usuario (2026-07-19): TODAS las barras de scroll (vertical
+            // Y horizontal) del panel deben verse con el mismo estilo oscuro del chat, no la barra gris
+            // default del control WebView2/IE. Antes solo #hist tenía estilo propio (y solo vertical) —
+            // las burbujas de código (.a .bbl pre) y tablas con scroll horizontal quedaban con la barra
+            // nativa, que desentonaba. Regla genérica para CUALQUIER elemento con scroll (Firefox: scrollbar-
+            // width/color; Chromium/WebView2: ::-webkit-scrollbar) — cubre horizontal y vertical por igual,
+            // sin tener que repetir la regla por cada contenedor scrolleable presente o futuro.
+            s.Append("*{scrollbar-width:thin;scrollbar-color:#45475a #1e1e2e}");
+            s.Append("*::-webkit-scrollbar{width:10px;height:10px}");
+            s.Append("*::-webkit-scrollbar-track{background:#1e1e2e}");
+            s.Append("*::-webkit-scrollbar-thumb{background:#45475a;border-radius:5px;border:2px solid #1e1e2e}");
+            s.Append("*::-webkit-scrollbar-thumb:hover{background:#585b70}");
+            s.Append("*::-webkit-scrollbar-corner{background:#1e1e2e}");
+
             // History area
-            s.Append("#hist{position:absolute;top:62px;bottom:52px;left:0;right:0;overflow-y:auto;padding:12px;scrollbar-width:thin;scrollbar-color:#45475a #1e1e2e;z-index:1}");
-            s.Append("#hist::-webkit-scrollbar{width:10px}");
-            s.Append("#hist::-webkit-scrollbar-track{background:#1e1e2e}");
-            s.Append("#hist::-webkit-scrollbar-thumb{background:#45475a;border-radius:5px;border:2px solid #1e1e2e}");
-            s.Append("#hist::-webkit-scrollbar-thumb:hover{background:#585b70}");
+            s.Append("#hist{position:absolute;top:62px;bottom:52px;left:0;right:0;overflow-y:auto;padding:12px;z-index:1}");
 
             // Messages
             s.Append(".msg{margin-bottom:10px;overflow:hidden}");
@@ -128,6 +139,12 @@ namespace GxBrain.Nexus.Panel
             s.Append("#startChatBtn{padding:10px 22px;border:none;border-radius:8px;background:#45475a;color:#6c7086;font-size:13px;font-weight:700;cursor:not-allowed}");
             s.Append("#startChatBtn.ready{background:#89b4fa;color:#1e1e2e;cursor:pointer}");
 
+            // Avisos dinámicos (video nuevo / actualización disponible) — ocultos hasta que llegue
+            // al menos un aviso vía SendToJs (type='notice').
+            s.Append("#noticesArea{display:none;text-align:center;padding:4px 12px 8px}");
+            s.Append("#noticesArea a{display:block;font-size:11px;color:#89b4fa;text-decoration:none;margin:2px 0}");
+            s.Append("#noticesArea a:hover{text-decoration:underline}");
+
             // Disclaimer overlay
             s.Append("#discOverlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:200}");
             s.Append("#discOverlay.open{display:block}");
@@ -147,6 +164,13 @@ namespace GxBrain.Nexus.Panel
             s.Append("<div id='toolbar'>");
             s.Append("<span id='dot'></span>");
             s.Append("<select id='mdl' onchange='onMdlChange(this.value)'><option id='mdlLoadingOpt' value=''>Cargando modelos...</option></select>");
+            s.Append("<span id='reasoningLblWrap' title='Nivel de razonamiento del modelo al responder'>Pensamiento:</span>");
+            s.Append("<select id='reasoningLvl' title='Nivel de razonamiento del modelo al responder' onchange='onReasoningChange(this.value)'>" +
+                "<option value='none'>Sin razonamiento</option>" +
+                "<option value='low'>Bajo</option>" +
+                "<option value='medium' selected>Medio</option>" +
+                "<option value='high'>Alto</option>" +
+                "</select>");
             s.Append("<button id='sessionBtn' class='tbBtn' onclick='newSess()'>&#8635; Sesi&#243;n</button>");
             s.Append("<button class='tbBtn' onclick='openCfg()'>&#9881;</button>");
             s.Append("</div>");
@@ -166,6 +190,8 @@ namespace GxBrain.Nexus.Panel
             s.Append("</pre>");
             s.Append("<div style='font-size:9px;color:#ffffff;font-family:sans-serif;letter-spacing:1px;line-height:1.4;text-align:right;margin-top:-12px;'>by RAMP</div>");
             s.Append("</div></div>");
+
+            s.Append("<div id='noticesArea'></div>");
 
             s.Append("<div id='hist'>");
             s.Append("<div class='thinking' id='thinkBubble'><span id='thinkText'>GxBrain est&#225; pensando...</span><span class='dot-ie' id='dot1'></span><span class='dot-ie' id='dot2'></span><span class='dot-ie' id='dot3'></span><div class='prog-track' id='progTrack'><div class='prog-fill' id='progFill'></div></div></div>");
@@ -244,7 +270,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("this['catch']=function(b){if(done&&err!==undefined){try{b(err)}catch(e){}}eb.push(b||function(){});return this};try{fn(resolve,reject)}catch(e){reject(e)}}}");
 
             // State
-            s.Append("var busy=false;var _pmap={};var _pseq=0;var _cfg={agentModel:'',tone:'default',language:'es',readonly:true,chatTimeoutSeconds:300,ui:{},tones:[]};");
+            s.Append("var busy=false;var _pmap={};var _pseq=0;var _cfg={agentModel:'',reasoningEffort:'medium',tone:'default',language:'es',readonly:true,chatTimeoutSeconds:300,ui:{},tones:[]};");
             s.Append("var _ctxReady=false;var _firstMsg=null;var _pendingHistory=null;var _chatStarted=false;");
             s.Append("var INLINE_MODELS=").Append(string.IsNullOrEmpty(modelsJson) ? "[]" : modelsJson).Append(";");
 
@@ -260,7 +286,12 @@ namespace GxBrain.Nexus.Panel
             s.Append("case'initSettings':gxInitSettings(json.settings);break;");
             s.Append("case'initHistory':gxRestoreHistory(json.history);break;");
             s.Append("case'contextProgress':gxContextProgress(json.detail,!!json.done);break;");
-            s.Append("case'firstMessage':busy=false;setBusy(false);if(_chatStarted){addMsg('a',json.text,null)}else{_firstMsg=json.text}break;");
+            // Bug real, reproducido 2026-07-19: al cerrar la cadena de fases por el camino "no quedan más
+            // fases" (PostFirst → firstMessage), la burbuja de "pensando" nunca se ocultaba (a diferencia
+            // de 'phaseMessage', que sí hace tb.className='thinking') — quedaba visible para siempre con
+            // el último texto de sentinelProgress ("Corrigiendo (ciclo N/5)...") aunque la tarea ya había
+            // terminado del todo.
+            s.Append("case'firstMessage':busy=false;setBusy(false);var tbf=document.getElementById('thinkBubble');if(tbf)tbf.className='thinking';if(_chatStarted){addMsg('a',json.text,null)}else{_firstMsg=json.text}break;");
             s.Append("case'setModel':if(json.model){var mdl=document.getElementById('mdl');mdl.value=json.model;if(mdl.value!==json.model){var p=json.model.split('/');var o=document.createElement('option');o.value=json.model;o.textContent=p[p.length-1];mdl.appendChild(o);mdl.value=json.model}}break;");
             s.Append("case'confirmResult':handleConfirmResult(json.ok,json.text);break;");
             s.Append("case'thinking':var tt=document.getElementById('thinkText');if(tt)tt.textContent=json.text;var pt0=document.getElementById('progTrack');if(pt0)pt0.className='prog-track';break;");
@@ -274,6 +305,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("case'phaseMessage':{busy=false;setBusy(false);var tb2=document.getElementById('thinkBubble');if(tb2)tb2.className='thinking';var pd=JSON.parse(json.json);addMsg('a',pd.explanation,pd.actionsJson,pd.fromCache,pd.applied);if(pd.phasePlanJson){log('phasePlan[phaseMessage]:recibido len='+pd.phasePlanJson.length);try{var phParsed=JSON.parse(pd.phasePlanJson);log('phasePlan[phaseMessage]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[phaseMessage]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed);log('phasePlan[phaseMessage]:addPhasePlan OK')}}catch(phE){log('phasePlan[phaseMessage]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[phaseMessage]:sin phasePlanJson')}setDot(pd.fromCache?'cached':'ok');updateStats(pd.tokensIn||0,pd.tokensOut||0,pd.costUsd||0);break}");
             s.Append("case'serveAuth':alert('gxbrain / '+((json.auth||{}).password||'?'));break;");
             s.Append("case'resetChat':gxResetChat();break;");
+            s.Append("case'notice':var na=document.getElementById('noticesArea');if(na){var an=document.createElement('a');an.textContent=json.text;an.href=json.url;an.target='_blank';na.appendChild(an);na.style.display='block'}break;");
             s.Append("}}");
 
             // JS → C# bridge
@@ -436,15 +468,24 @@ namespace GxBrain.Nexus.Panel
             s.Append("applyToneUI();updateStats(d.tokensIn||0,d.tokensOut||0,d.costUsd||0);busy=false;setBusy(false)})['catch'](function(e){if(tb)tb.className='thinking';addMsg('a',((_cfg.labels&&_cfg.labels.errorPrefix)||'Error: ')+e.message,null);setDot('err');busy=false;setBusy(false)});");
             s.Append("}");
             // Botón "Detener": mientras hay un prompt en curso, el botón de enviar se convierte en esto.
-            // Solo pide la cancelación al backend — la propia promise de sendPrompt (arriba) resuelve
-            // sola cuando ProcessPrompt vuelve con "⏹ Operación cancelada.", y ahí setBusy(false) restaura
-            // el botón normal. No hace falta más que esto acá.
-            s.Append("function stopCurrent(){jsCall('stopPrompt',{})}");
+            // Pide la cancelación al backend — la propia promise de sendPrompt (arriba) resuelve sola
+            // cuando ProcessPrompt vuelve con "⏹ Operación cancelada.", y ahí setBusy(false) restaura el
+            // botón normal. Antes de esperar esa respuesta (que puede tardar hasta el próximo punto de
+            // chequeo dentro del ciclo de DryRun/Sentinel — nunca más de una acción o un ciclo suelto,
+            // pero no es instantáneo a nivel de reloj) el botón se BLOQUEA de una (un solo clic, no admite
+            // más) y cambia a 'Deteniendo…', y el bubble de 'pensando' avisa que está esperando el punto
+            // seguro para cortar — sin esto, un clic en Detener no mostraba NINGÚN cambio visible hasta
+            // que el turno terminaba de desenrollarse, y parecía que el botón no hacía nada (bug real
+            // reportado por el usuario).
+            s.Append("function stopCurrent(){var btn=document.getElementById('send');if(btn.disabled)return;btn.disabled=true;btn.onclick=null;btn.textContent=(_cfg.labels&&_cfg.labels.stopping)||'⏹ Deteniendo…';");
+            s.Append("var tt=document.getElementById('thinkText');if(tt)tt.textContent=(_cfg.labels&&_cfg.labels.stoppingWait)||'Deteniendo… esperando el punto seguro para cortar todo.';");
+            s.Append("var tb=document.getElementById('thinkBubble');if(tb)tb.className='thinking vis';");
+            s.Append("jsCall('stopPrompt',{})}");
             s.Append("function addStatusMsg(txt){var ws=document.getElementById('welcomeScreen');if(ws)ws.style.display='none';var wrap=document.createElement('div');wrap.style.cssText='padding:3px 12px;font-size:11px;color:#6c7086;font-style:italic';wrap.textContent=txt;document.getElementById('hist').appendChild(wrap)}");
 
             // Helpers
             s.Append("function setDot(s){document.getElementById('dot').style.background=s==='ok'?'#a6e3a1':s==='cached'?'#c084fc':'#f38ba8'}");
-            s.Append("function setBusy(b){var btn=document.getElementById('send');if(b){btn.disabled=false;btn.textContent=(_cfg.labels&&_cfg.labels.stop)||'⏹ Detener';btn.onclick=stopCurrent}else{btn.onclick=snd;applyToneUI()}}");
+            s.Append("function setBusy(b){var btn=document.getElementById('send');if(b){btn.disabled=false;btn.textContent=(_cfg.labels&&_cfg.labels.stop)||'⏹ Detener';btn.onclick=stopCurrent}else{btn.disabled=false;btn.onclick=snd;applyToneUI()}}");
             s.Append("function updateStats(tin,tout,cost){document.getElementById('stIn').textContent=tin.toLocaleString();document.getElementById('stOut').textContent=tout.toLocaleString();document.getElementById('stCost').textContent=Number(cost).toFixed(4)}");
 
             // Idioma efectivo: solo 'en'/'pt' cambian algo, cualquier otro valor (incluido legado
@@ -466,6 +507,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("document.getElementById('chkReadonly').checked=!!_cfg.readonly;");
             s.Append("document.getElementById('cfgTimeout').value=_cfg.chatTimeoutSeconds||300;");
             s.Append("document.getElementById('cfgDocsExcluded').value=_cfg.docsExcludedObjects||'';");
+            s.Append("document.getElementById('reasoningLvl').value=_cfg.reasoningEffort||'medium';");
             s.Append("resolveLangConfig();");
             s.Append("applyToneUI();applyPanelLabels()}catch(e){}}");
 
@@ -537,6 +579,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("models.forEach(function(m){var free=m.id.indexOf('free')>=0||m.id.split('/')[0]==='opencode';var o=document.createElement('option');o.value=m.id;");
             s.Append("o.textContent=(free?'[F] ':'')+m.id;mdl.appendChild(o)});mdl.disabled=false}");
             s.Append("function onMdlChange(m){if(m){jsPost('setModel',{model:m});updateKeyLabels()}}");
+            s.Append("function onReasoningChange(v){if(v){_cfg.reasoningEffort=v;jsPost('setReasoningEffort',{level:v})}}");
             s.Append("function restoreModel(){log('restoreModel-start');jsCall('getModel',{}).then(function(m){log('restoreModel-got:'+m);if(m){var mdl=document.getElementById('mdl');mdl.value=m;if(mdl.value!==m){var p=m.split('/');var o=document.createElement('option');o.value=m;o.textContent=p[p.length-1];mdl.appendChild(o);mdl.value=m}}})['catch'](function(e){log('restoreModel-err:'+e.message)})}");
 
             // Session

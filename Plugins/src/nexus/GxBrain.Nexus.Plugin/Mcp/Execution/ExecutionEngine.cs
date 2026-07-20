@@ -40,19 +40,36 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
 
         public ExecuteResult Execute(SessionContext session, IEnumerable<ToolCallEntry> actions)
         {
-            var executed        = new List<string>();
-            var localCheckpoint = _rollback.SaveCheckpoint();
+            var actionList       = actions as IList<ToolCallEntry> ?? new List<ToolCallEntry>(actions ?? new List<ToolCallEntry>());
+            var executed         = new List<string>();
+            var localCheckpoint  = _rollback.SaveCheckpoint();
+
+            // Objetos que este MISMO plan crea (tienen su propio create_object en la lista). Para una
+            // acción posterior sobre uno de estos objetos (set_part_content/add_rule/add_event), el
+            // "antes" para el rollback es, por definición, vacío — no hace falta una lectura real contra
+            // el SDK para saberlo. Optimización de performance real: un plan típico de "crear objeto +
+            // llenar sus parts" pagaba una llamada de LECTURA extra por cada part antes de cada
+            // ESCRITURA, duplicando las llamadas al SDK real para el caso más común de todos.
+            var createdInThisPlan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in actionList)
+            {
+                if (string.Equals(ToolNameNormalizer.Normalize(a.Tool), "create_object", StringComparison.OrdinalIgnoreCase))
+                {
+                    var n = GetParam(a, "objectName");
+                    if (!string.IsNullOrWhiteSpace(n)) createdInThisPlan.Add(n);
+                }
+            }
 
             Log.Info($"[ExecutionEngine] Iniciando ejecución. Sesión={session?.SessionId}.");
 
-            foreach (var action in actions)
+            foreach (var action in actionList)
             {
                 try
                 {
                     action.Tool = ToolNameNormalizer.Normalize(action.Tool);
 
                     // Capturar estado previo para rollback (solo tools que modifican)
-                    var undoEntry = BuildUndoEntry(action, session);
+                    var undoEntry = BuildUndoEntry(action, session, createdInThisPlan);
                     if (undoEntry != null) _rollback.Push(undoEntry);
 
                     Log.Info($"[ExecutionEngine] Ejecutando '{action.Tool}'.");
@@ -106,10 +123,15 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
 
         // ── Construcción de entradas de rollback ──────────────────────────────
 
-        private RollbackEntry BuildUndoEntry(ToolCallEntry action, SessionContext session)
+        private RollbackEntry BuildUndoEntry(ToolCallEntry action, SessionContext session,
+            HashSet<string> createdInThisPlan)
         {
             var objName = GetParam(action, "objectName");
             var objType = GetParam(action, "objectType");
+            // El objeto se crea en ESTE MISMO plan — su "antes" es, por definición, vacío. Ahorra la
+            // lectura real contra el SDK que de otro modo pagaría cada set_part_content/add_rule/add_event
+            // sobre un objeto que el plan recién creó unas líneas antes (el caso más común de todos).
+            var isFreshObject = objName != null && createdInThisPlan.Contains(objName);
 
             switch (action.Tool)
             {
@@ -129,7 +151,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
                 case "set_part_content":
                 {
                     var partName = GetParam(action, "partName");
-                    var before   = ReadPartContent(partName, objName, objType, session);
+                    var before   = isFreshObject ? string.Empty : ReadPartContent(partName, objName, objType, session);
                     return new RollbackEntry
                     {
                         Tool        = "set_part_content",
@@ -148,7 +170,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
 
                 case "add_rule":
                 {
-                    var before = ReadPartContent("RulesPart", objName, objType, session);
+                    var before = isFreshObject ? string.Empty : ReadPartContent("RulesPart", objName, objType, session);
                     return new RollbackEntry
                     {
                         Tool        = "set_part_content",
@@ -167,7 +189,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
 
                 case "add_event":
                 {
-                    var before = ReadPartContent("EventsPart", objName, objType, session);
+                    var before = isFreshObject ? string.Empty : ReadPartContent("EventsPart", objName, objType, session);
                     return new RollbackEntry
                     {
                         Tool        = "set_part_content",

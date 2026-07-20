@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
 using GxBrain.Cortex.Context;
@@ -39,7 +40,7 @@ namespace GxBrain.Sentinel
         private static readonly Dictionary<string, string> RuleSets =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "Transaction", "Transaction: PK estándar {Nombre}Id. Atributos con prefijo del objeto. Rules: Parm(), Error(), Msg(), triggers. Verificá atributos existentes antes de usar." },
+            { "Transaction", "Transaction: PK estándar {Nombre}Id. Atributos con prefijo del objeto. Rules: Parm(), Error(), Msg(), triggers. Verifica atributos existentes antes de usar." },
             { "Procedure",   "Procedure: Parm() con in:/out:. For each ... EndFor. Variables declaradas antes de usar. SDT colección new()→Add()." },
             { "WebPanel",    "WebPanel: events (Start, Refresh, Load), no tiene SourcePart. Variables y grids declarados. Usar &var." },
             { "Panel",       "Panel: events y form. No SourcePart." },
@@ -55,18 +56,32 @@ namespace GxBrain.Sentinel
         }
 
         public RefinerResult Refine(SessionContext session, string llmResponse, string objectType, string model = null,
-            Action<string> onProgress = null, DryRunResult knownFailedDryRun = null, string kbLimitsHint = null)
+            Action<string> onProgress = null, DryRunResult knownFailedDryRun = null, string kbLimitsHint = null,
+            CancellationToken cancellationToken = default(CancellationToken))
         {
             var result = new RefinerResult { CorrectedResponse = llmResponse, IsValid = false };
             var ruleSet = RuleSetFor(objectType);
             string current = llmResponse;
             string lastError = null;
+            string previousErrorText = null;
+            // Se pasa al SIGUIENTE ValidateStrong como 'previousResult' — permite saltear grupos
+            // (objetos) cuyas acciones no cambiaron entre este ciclo y el anterior, en vez de recrear
+            // y destruir su sandbox de nuevo. Ver comentario en DryRunEngine.ValidateStrong.
+            DryRunResult previousDry = null;
+            // true una vez que ya se forzó el intento de "última chance" (comentar en vez de reescribir)
+            // por error repetido — ver más abajo.
+            bool forcedEarlyFinal = false;
             // Best-effort: onProgress es un push a la UI, nunca debe tumbar el corrector si el panel
             // ya no existe o falla al renderizar.
             void Report(string text) { try { onProgress?.Invoke(text); } catch { /* best-effort */ } }
 
             for (int cycle = 1; cycle <= MaxCycles; cycle++)
             {
+                // Botón "Detener" del usuario: cortar ACÁ, al inicio de cada ciclo, es lo que evita que
+                // un plan de varios objetos siga corriendo ciclo tras ciclo (DryRun + LLM) aunque ya se
+                // haya pedido cancelar — antes solo se detectaba una cancelación si justo caía DENTRO de
+                // una llamada al LLM en curso.
+                cancellationToken.ThrowIfCancellationRequested();
                 result.CyclesUsed = cycle;
 
                 var actions = ExtractActions(current);
@@ -87,11 +102,13 @@ namespace GxBrain.Sentinel
                 // veces seguidas, ~20s perdidos, garantizado el mismo resultado ambas veces).
                 var dry = (cycle == 1 && knownFailedDryRun != null && ReferenceEquals(current, llmResponse))
                     ? knownFailedDryRun
-                    : _dryRun.ValidateStrong(session, actions);
+                    : _dryRun.ValidateStrong(session, actions, previousDry, cancellationToken);
+                previousDry = dry;
                 if (dry.Executable)
                 {
                     result.IsValid = true;
                     result.CorrectedResponse = current;
+                    result.FinalDryRun = dry;
                     LogObservability(objectType, cycle, true, null, ruleSet);
                     // cycle > 1 → esto validó recién DESPUÉS de al menos una corrección real. 'lastError'
                     // todavía tiene el error del ciclo anterior que la disparó — condensar en una regla
@@ -102,6 +119,27 @@ namespace GxBrain.Sentinel
                 }
 
                 lastError = string.Join(" | ", dry.Errores);
+
+                // Detección de estancamiento por ERROR REPETIDO (distinta de 'stagnant' más abajo, que
+                // compara acciones idénticas): si GeneXus devuelve EXACTAMENTE el mismo error que el
+                // ciclo anterior, aunque el LLM haya cambiado el código, la corrección previa no atacó
+                // la causa real — insistir con más ciclos completos (cada uno una llamada LLM de
+                // decenas de segundos) no tiene chance real de converger distinto. Ya se forzó el
+                // intento de "última chance" un ciclo atrás (forcedEarlyFinal) y GeneXus lo sigue
+                // rechazando → rendirse ACÁ, sin gastar otra corrección completa. Bug de performance
+                // real, reproducido (DespachoCamion/GuardarDespachoCamion, 2026-07-18): el mismo error
+                // "Invalid attribute" se repitió 2+ ciclos seguidos sin ninguna chance real de cambiar.
+                if (forcedEarlyFinal)
+                {
+                    Log.Warn($"[Sentinel] Ciclo {cycle}: el intento final forzado (ciclo anterior) tampoco " +
+                             $"corrigió el error — sigue igual: {Truncate(lastError, 160)}. Sin más ciclos.");
+                    break;
+                }
+
+                bool sameErrorAsPreviousCycle = previousErrorText != null
+                    && string.Equals(lastError, previousErrorText, StringComparison.Ordinal);
+                previousErrorText = lastError;
+
                 // Pedido explícito: que quede trazado en el log EXACTAMENTE qué se mandó a validar, qué
                 // rechazó GeneXus y por qué — 'actions' es lo que se acaba de mandar (ExtractActions de
                 // 'current'), 'lastError' es la razón real devuelta por GeneXus (dry.Errores, ya trae
@@ -112,11 +150,18 @@ namespace GxBrain.Sentinel
                 Report($"Corrigiendo (ciclo {cycle}/{MaxCycles}) — GeneXus rechazó: {Truncate(lastError, 160)}");
 
                 string beforeCorrection = current;
-                bool isLastCycle = cycle == MaxCycles;
+                // Si el error se repitió, forzar YA la instrucción de "última chance" (comentar en vez
+                // de reescribir) en vez de esperar a MaxCycles — es la misma instrucción que se usaría
+                // en el último ciclo natural, solo que más temprano, porque ya sabemos que reescribir
+                // "a ciegas" una vez más no funcionó.
+                bool isLastCycle = cycle == MaxCycles || sameErrorAsPreviousCycle;
                 try
                 {
                     current = AskLlmToCorrect(session, current, objectType, ruleSet, lastError, model, isLastCycle, kbLimitsHint);
-                    result.Corrections.Add($"Ciclo {cycle}: corregido contra '{Truncate(lastError, 120)}'.");
+                    result.Corrections.Add(sameErrorAsPreviousCycle && cycle != MaxCycles
+                        ? $"Ciclo {cycle}: mismo error de GeneXus que el ciclo anterior — forzado intento final (comentar) sin agotar los ciclos restantes."
+                        : $"Ciclo {cycle}: corregido contra '{Truncate(lastError, 120)}'.");
+                    if (sameErrorAsPreviousCycle) forcedEarlyFinal = true;
                 }
                 catch (OperationCanceledException)
                 {
@@ -180,11 +225,13 @@ namespace GxBrain.Sentinel
             var finalActions = ExtractActions(current);
             if (finalActions.Count > 0)
             {
-                var finalDry = _dryRun.ValidateStrong(session, finalActions);
+                cancellationToken.ThrowIfCancellationRequested();
+                var finalDry = _dryRun.ValidateStrong(session, finalActions, previousDry, cancellationToken);
                 if (finalDry.Executable)
                 {
                     result.IsValid = true;
                     result.CorrectedResponse = current;
+                    result.FinalDryRun = finalDry;
                     result.Corrections.Add("Línea(s) problemática(s) comentada(s) con explicación — el resto del plan se aplica igual.");
                     LogObservability(objectType, result.CyclesUsed, true, null, ruleSet);
                     return result;
@@ -208,9 +255,9 @@ namespace GxBrain.Sentinel
             var knowledgeBlock = BuildKnowledgeBlock(objectType);
 
             var lastCycleHint = isLastCycle
-                ? "\nÚLTIMO INTENTO: si NO podés corregir esta línea o función específica, NO la borres " +
-                  "ni omitas la funcionalidad en silencio. Comentala (dejala como comentario, no como código " +
-                  "activo) y agregá un comentario explicando el problema real de GeneXus que impidió arreglarla. " +
+                ? "\nÚLTIMO INTENTO: si NO puedes corregir esta línea o función específica, NO la borres " +
+                  "ni omitas la funcionalidad en silencio. Coméntala (déjala como comentario, no como código " +
+                  "activo) y agrega un comentario explicando el problema real de GeneXus que impidió arreglarla. " +
                   "El resto del código que sí funciona debe quedar activo e intacto.\n\n"
                 : "";
 
@@ -220,18 +267,18 @@ namespace GxBrain.Sentinel
             // contexto (correcciones largas, turnos de por medio). Reforzarlo acá, en cada ciclo, evita
             // que se pierdan al reescribir.
             var preserveHint =
-                "\nAL CORREGIR: preservá TODO lo que ya estaba bien en la respuesta original — comentarios " +
+                "\nAL CORREGIR: preserva TODO lo que ya estaba bien en la respuesta original — comentarios " +
                 "/* */ y // existentes, descripciones, formato de parm() (un parámetro por línea, coma al " +
                 "final excepto el último, comentario /* descripción */ obligatorio en cada línea de parm()). " +
-                "Corregí SOLO lo que causó el error real de GeneXus. No reescribas de cero un bloque completo " +
-                "si el error es puntual — arreglá esa línea/parte específica y dejá el resto EXACTAMENTE igual.\n\n";
+                "Corrige SOLO lo que causó el error real de GeneXus. No reescribas de cero un bloque completo " +
+                "si el error es puntual — arregla esa línea/parte específica y deja el resto EXACTAMENTE igual.\n\n";
 
             var kbLimitsBlock = string.IsNullOrEmpty(kbLimitsHint) ? "" : kbLimitsHint + "\n\n";
             var kbMemoryBlock = BuildKbMemoryBlock(current);
 
             var prompt =
-                "Sos el corrector de GeneXus. La siguiente respuesta JSON tiene código que NO valida " +
-                "contra GeneXus. Corregila y devolvé ÚNICAMENTE el JSON corregido {explanation, actions:[]}.\n\n" +
+                "Eres el corrector de GeneXus. La siguiente respuesta JSON tiene código que NO valida " +
+                "contra GeneXus. Corrígela y devuelve ÚNICAMENTE el JSON corregido {explanation, actions:[]}.\n\n" +
                 "Tipo de objeto: " + (objectType ?? "(genérico)") + "\n" +
                 "Reglas: " + ruleSet + "\n\n" +
                 kbLimitsBlock +
@@ -246,7 +293,8 @@ namespace GxBrain.Sentinel
             {
                 SessionId = session?.SessionId,
                 AgentType = null,
-                Model     = model
+                Model     = model,
+                Purpose   = "sentinel-correct",
             };
             var resp = _llm.Run(opts, prompt);
             // El runner ya parsea/normaliza; reconstruimos un JSON con explanation+actions.
@@ -271,7 +319,7 @@ namespace GxBrain.Sentinel
                 var parsed = JsonConvert.DeserializeObject<LlmResponse>(llmResponse);
                 if (parsed?.Actions != null) return parsed.Actions;
             }
-            catch { /* no era LlmResponse JSON limpio */ }
+            catch (Exception ex) { Log.Warn($"[ExtractActions] No era LlmResponse JSON limpio: {ex.Message}."); }
             return new List<ToolCallEntry>();
         }
 
@@ -354,10 +402,10 @@ namespace GxBrain.Sentinel
             try
             {
                 var prompt =
-                    "En UNA sola oración corta, escribí una regla GENERAL de GeneXus (sin nombres de " +
+                    "En UNA sola oración corta, escribe una regla GENERAL de GeneXus (sin nombres de " +
                     "variables ni valores específicos de este caso puntual) que resuma el error real de " +
                     "GeneXus de abajo y cómo se corrige, para que sirva de guía en casos futuros similares. " +
-                    "Respondé ÚNICAMENTE la oración de la regla, sin explicación adicional, sin comillas, " +
+                    "Responde ÚNICAMENTE la oración de la regla, sin explicación adicional, sin comillas, " +
                     "sin numerarla.\n\n" +
                     "Tipo de objeto: " + (objectType ?? "(genérico)") + "\n" +
                     "Error real de GeneXus:\n" + gxError + "\n\n" +
@@ -373,7 +421,8 @@ namespace GxBrain.Sentinel
                     SessionId     = (session?.SessionId ?? "sentinel") + "::learn::" + Guid.NewGuid().ToString("N").Substring(0, 8),
                     CancelGroupId = session?.SessionId,
                     AgentType     = null,
-                    Model         = model
+                    Model         = model,
+                    Purpose       = "sentinel-learn",
                 };
                 var resp = _llm.Run(opts, prompt);
                 var rule = (resp?.Explanation ?? "").Trim().Trim('"');

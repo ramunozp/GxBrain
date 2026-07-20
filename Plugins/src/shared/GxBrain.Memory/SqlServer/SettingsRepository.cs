@@ -41,6 +41,8 @@ namespace GxBrain.Memory.SqlServer
                     settings.Tone               = ReadKey(conn, scope, "tone")                 ?? "default";
                     settings.ChatModel          = ReadKey(conn, scope, "chat_model")           ?? string.Empty;
                     settings.AgentModel         = ReadKey(conn, scope, "agent_model")          ?? string.Empty;
+                    var reStr = ReadKey(conn, scope, "reasoning_effort");
+                    settings.ReasoningEffort    = string.IsNullOrWhiteSpace(reStr) ? "medium" : reStr;
                     settings.ReadOnly           = ReadKey(conn, scope, "readonly")             != "false";
                     var logStr = ReadKey(conn, scope, "enable_logging");
                     if (logStr != null) settings.EnableLogging = logStr == "true";
@@ -60,6 +62,8 @@ namespace GxBrain.Memory.SqlServer
                     settings.PanelHeight = int.TryParse(phStr, out var ph) ? ph : 0;
                     settings.DockLocation = ReadKey(conn, scope, "dock_location");
                     settings.DocsExcludedObjects = ReadKey(conn, scope, "docs_excluded_objects") ?? "";
+                    var vcStr = ReadKey(conn, scope, "video_count");
+                    settings.VideoCount = int.TryParse(vcStr, out var vc) ? (int?)vc : null;
                 }
                 Log.Info($"[SettingsRepository] Settings cargados para KB='{kbPath}'.");
             }
@@ -92,6 +96,7 @@ namespace GxBrain.Memory.SqlServer
                     UpsertKey(conn, scope, "tone",                settings.Tone       ?? "default");
                     UpsertKey(conn, scope, "chat_model",          settings.ChatModel  ?? string.Empty);
                     UpsertKey(conn, scope, "agent_model",         settings.AgentModel ?? string.Empty);
+                    UpsertKey(conn, scope, "reasoning_effort",    settings.ReasoningEffort ?? "medium");
                     UpsertKey(conn, scope, "readonly",            settings.ReadOnly ? "true" : "false");
                     UpsertKey(conn, scope, "enable_logging",     settings.EnableLogging ? "true" : "false");
                     UpsertKey(conn, scope, "language",            settings.Language   ?? "es");
@@ -103,6 +108,8 @@ namespace GxBrain.Memory.SqlServer
                     UpsertKey(conn, scope, "panel_height",        settings.PanelHeight.ToString());
                     UpsertKey(conn, scope, "dock_location",       settings.DockLocation ?? string.Empty);
                     UpsertKey(conn, scope, "docs_excluded_objects", settings.DocsExcludedObjects ?? string.Empty);
+                    if (settings.VideoCount.HasValue)
+                        UpsertKey(conn, scope, "video_count", settings.VideoCount.Value.ToString());
                 }
                 Log.Info($"[SettingsRepository] Settings guardados para KB='{kbPath}'.");
             }
@@ -112,6 +119,8 @@ namespace GxBrain.Memory.SqlServer
             }
         }
 
+        // RIESGO CONOCIDO: la key se guarda en texto plano en GxBrain_Settings.
+        // Cualquiera con acceso a la BD puede leerla. Pendiente: cifrar (ver discusión pendiente).
         public void SaveApiKey(string provider, string key)
         {
             if (string.IsNullOrWhiteSpace(provider)) return;

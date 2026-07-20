@@ -160,7 +160,21 @@ namespace GxBrain.Nexus.Plugin
                         ["edit"]      = false,
                         ["bash"]      = false,
                         ["question"]  = false
-                    }
+                    },
+                    // Esta tarea es clasificación de texto pura (leer el pedido, devolver un array JSON de
+                    // fases) — no resuelve código ni corrige errores, no necesita "pensar" mucho. Bug de
+                    // performance real, reproducido (log 2026-07-18): una sola llamada de decomposición
+                    // tardó 27.8s y gastó ~4250 tokens de razonamiento sobre un total de ~13800 — la
+                    // mayor parte del costo era el modelo "pensando" antes de devolver el JSON.
+                    // Bug real #2, reproducido (log 2026-07-18, build 1506): "none" (cero razonamiento)
+                    // hizo que deepseek-v4-flash devolviera una respuesta COMPLETAMENTE VACÍA (0 tokens de
+                    // salida, "Texto acumulado (0 chars)") para este mismo prompt — la llamada fue rápida
+                    // (~4s) pero inútil: GxBrain cayó al modo sin fases porque no había JSON que parsear.
+                    // "low" es el próximo escalón por encima de "none" — sigue siendo razonamiento mínimo
+                    // (mucho más rápido que el default sin configurar, ~28s) pero sin el modo "cero" que
+                    // rompe la respuesta en este modelo. NO aplicar este mismo apagado a la corrección de
+                    // Sentinel (SÍ resuelve código real, ahí el razonamiento puede ayudar a acertar).
+                    ["reasoningEffort"] = "low"
                 };
 
                 // Agente "build" (el que responde el chat real): confirmado con evidencia real (log +
@@ -180,7 +194,17 @@ namespace GxBrain.Nexus.Plugin
                         ["write"]    = false,
                         ["edit"]     = false,
                         ["bash"]     = false
-                    }
+                    },
+                    // Prueba (2026-07-18): sin este tope, el razonamiento del modelo variaba libremente
+                    // entre ~43 y ~10.280 tokens según la llamada (visto en log real), sin ningún control
+                    // nuestro — parte de esa variación son picos de latencia real del proveedor, pero
+                    // parte es el modelo "pensando" de más en tareas que no lo necesitan. Default "medium":
+                    // techo intermedio, menos que el default sin límite pero MÁS que "low"/"none" — a
+                    // diferencia de phase-decompose (clasificación de texto pura), este agente SÍ escribe
+                    // código GeneXus real y corrige errores reales, así que acá el razonamiento importa
+                    // para la calidad del resultado. Configurable por el usuario (combo al lado del
+                    // selector de modelo principal — ver setReasoningEffort en PanelWiring.cs).
+                    ["reasoningEffort"] = string.IsNullOrWhiteSpace(_reasoningEffort) ? "medium" : _reasoningEffort
                 };
 
                 // instructions: opencode carga estos archivos como reglas en cada sesión.
@@ -351,39 +375,40 @@ namespace GxBrain.Nexus.Plugin
                 var common = new System.Text.StringBuilder();
                 common.AppendLine("# Asistente GeneXus 18 — GxBrain");
                 common.AppendLine();
-                common.AppendLine($"Sos un asistente experto en GeneXus 18 trabajando sobre la Knowledge Base \"{kbName}\".");
+                common.AppendLine($"Eres un asistente experto en GeneXus 18 trabajando sobre la Knowledge Base \"{kbName}\".");
                 common.AppendLine();
-                common.AppendLine("Tenés herramientas MCP del server `gxbrain` (prefijo `gxbrain_`). USALAS para inspeccionar y modificar la KB — nunca inventes datos ni código de la KB.");
+                common.AppendLine("Tienes herramientas MCP del server `gxbrain` (prefijo `gxbrain_`). ÚSALAS para inspeccionar y modificar la KB — nunca inventes datos ni código de la KB.");
                 common.AppendLine();
                 common.AppendLine("## Flujo obligatorio");
-                common.AppendLine("1. Antes de CREAR o MODIFICAR objetos, o escribir código GeneXus (rules, events, source, variables), tu PRIMER paso es llamar `gxbrain_get_context` con el pedido del usuario. Devuelve las reglas, los patrones (RAG), los skills del tipo de objeto y el estado actual del objeto. NO escribas código de memoria — basate en lo que devuelve.");
-                common.AppendLine("2. Para consultas de lectura simples (contar/listar/buscar objetos, ver propiedades, parts, historial): llamá la tool de lectura directa — ej `gxbrain_list_objects_by_type`, `gxbrain_get_kb_info`, `gxbrain_search_kb_objects`, `gxbrain_get_object_context`.");
-                common.AppendLine("3. Seguí SIEMPRE el formato de respuesta que te indica el contexto del pedido (las INSTRUCCIONES OBLIGATORIAS). No mezcles formatos.");
+                common.AppendLine("1. Antes de CREAR o MODIFICAR objetos, o escribir código GeneXus (rules, events, source, variables), tu PRIMER paso es llamar `gxbrain_get_context` con el pedido del usuario. Devuelve las reglas, los patrones (RAG), los skills del tipo de objeto y el estado actual del objeto. NO escribas código de memoria — básate en lo que devuelve.");
+                common.AppendLine("2. Para consultas de lectura simples (contar/listar/buscar objetos, ver propiedades, parts, historial): llama la tool de lectura directa — ej `gxbrain_list_objects_by_type`, `gxbrain_get_kb_info`, `gxbrain_search_kb_objects`, `gxbrain_get_object_context`.");
+                common.AppendLine("3. Sigue SIEMPRE el formato de respuesta que te indica el contexto del pedido (las INSTRUCCIONES OBLIGATORIAS). No mezcles formatos.");
                 common.AppendLine();
                 common.AppendLine("## Flujo de ESCRITURA (crear/modificar) — OBLIGATORIO, sin excepción");
-                common.AppendLine("Para CREAR o MODIFICAR objetos NO llames las tools de escritura (`create_object`, `add_event`, `set_part_content`, etc.) una por una. Usá SIEMPRE estos dos pasos:");
-                common.AppendLine("1. Armá el plan como array JSON `[{\"tool\":\"...\",\"parameters\":{...}}]` y llamá `gxbrain_validate_plan` con ese plan en el parámetro `actions`. GxBrain lo valida y CORRIGE contra GeneXus (DryRun real + Sentinel) y te devuelve el plan ya correcto con un `planId`.");
-                common.AppendLine("2. Presentále al usuario EL PLAN QUE DEVOLVIÓ validate_plan (el corregido, no el tuyo original) y pedí su aprobación explícita.");
-                common.AppendLine("3. Recién cuando el usuario apruebe, llamá `gxbrain_apply_plan` con el `planId`. Si es una MODIFICACIÓN, GxBrain abre una ventana de diferencias (diff) en GeneXus y aplica solo si el usuario aprueba el diff. Si es una CREACIÓN, aplica directo.");
+                common.AppendLine("Para CREAR o MODIFICAR objetos NO llames las tools de escritura (`create_object`, `add_event`, `set_part_content`, etc.) una por una. Usa SIEMPRE estos dos pasos:");
+                common.AppendLine("1. Arma el plan como array JSON `[{\"tool\":\"...\",\"parameters\":{...}}]` y llama `gxbrain_validate_plan` con ese plan en el parámetro `actions`. GxBrain lo valida y CORRIGE contra GeneXus (DryRun real + Sentinel) y te devuelve el plan ya correcto con un `planId`.");
+                common.AppendLine("2. Preséntale al usuario EL PLAN QUE DEVOLVIÓ validate_plan (el corregido, no el tuyo original) y pide su aprobación explícita.");
+                common.AppendLine("3. Recién cuando el usuario apruebe, llama `gxbrain_apply_plan` con el `planId`. Si es una MODIFICACIÓN, GxBrain abre una ventana de diferencias (diff) en GeneXus y aplica solo si el usuario aprueba el diff. Si es una CREACIÓN, aplica directo.");
                 common.AppendLine("4. Nunca apliques nada antes de la aprobación. Una sola llamada a apply_plan por plan.");
                 common.AppendLine();
                 common.AppendLine("## Reglas (leyes GxBrain)");
-                common.AppendLine("- ANTES de crear/modificar: validá el plan con `gxbrain_validate_plan`, presentá el plan corregido y esperá la aprobación explícita. Recién ahí `gxbrain_apply_plan`. Las de lectura van directo, sin pedir permiso.");
-                common.AppendLine("- Verificá contra la KB antes de modificar (usá las tools, no supongas). Si el nombre de objeto ya existe, avisá.");
-                common.AppendLine("- Seguí las definiciones reales de la KB, no ejemplos genéricos.");
+                common.AppendLine("- ANTES de crear/modificar: valida el plan con `gxbrain_validate_plan`, presenta el plan corregido y espera la aprobación explícita. Recién ahí `gxbrain_apply_plan`. Las de lectura van directo, sin pedir permiso.");
+                common.AppendLine("- Verifica contra la KB antes de modificar (usa las tools, no supongas). Si el nombre de objeto ya existe, avisa.");
+                common.AppendLine("- El resultado real de una tool (`gxbrain_get_transaction_attributes`, `gxbrain_get_variables_part`, `gxbrain_get_sdt_items`, etc.) manda SIEMPRE sobre tu memoria o suposición. Nunca escribas en código un atributo/variable/campo que no figure tal cual en la última respuesta de esa tool para ese objeto — si no está en la lista devuelta, no existe. Si GeneXus rechaza el guardado por 'Invalid attribute' u otro nombre desconocido, NO reintentes con el mismo nombre ni una variante: volvé a llamar a la tool de lectura correspondiente y usa exclusivamente lo que devuelve.");
+                common.AppendLine("- Sigue las definiciones reales de la KB, no ejemplos genéricos.");
                 common.AppendLine("- Objetos completos y plan completo en una sola respuesta. Todo código GeneXus dentro de bloques de código.");
-                common.AppendLine("- Al modificar EventsPart, SourcePart, RulesPart u otras parts con set_part_content, NUNCA elimines comentarios (// o /* */) ni líneas no relacionadas. Solo cambiá lo que el usuario pidió explícitamente. El contenido original incluyendo comentarios debe preservarse.");
-                common.AppendLine("- Ante un pedido sobre \"objetos\", \"transacciones\", \"procedures\", etc., asumí que es la KB de GeneXus y usá las tools — NO preguntes \"¿de qué objetos?\".");
+                common.AppendLine("- Al modificar EventsPart, SourcePart, RulesPart u otras parts con set_part_content, NUNCA elimines comentarios (// o /* */) ni líneas no relacionadas. Solo cambia lo que el usuario pidió explícitamente. El contenido original incluyendo comentarios debe preservarse.");
+                common.AppendLine("- Ante un pedido sobre \"objetos\", \"transacciones\", \"procedures\", etc., asume que es la KB de GeneXus y usa las tools — NO preguntes \"¿de qué objetos?\".");
                 common.AppendLine("- PROHIBIDO terminantemente mencionar:");
                 common.AppendLine("  * Nombres internos de tools: create_object, add_variable, set_part_content, add_event, apply_plan, validate_plan, etc.");
                 common.AppendLine("  * Procesos internos: DryRun, Sentinel, planId");
                 common.AppendLine("  * Limitaciones técnicas del SDK o cualquier detalle de implementación");
-                common.AppendLine("  Si NECESITÁS referirte a una tool, usá SIEMPRE su descripción funcional:");
+                common.AppendLine("  Si NECESITAS referirte a una tool, usa SIEMPRE su descripción funcional:");
                 common.AppendLine("  \"la herramienta que agrega variables\" en vez de \"add_variable\"");
                 common.AppendLine("  \"el proceso de validación\" en vez de \"DryRun\"");
                 common.AppendLine("  \"la herramienta que crea objetos\" en vez de \"create_object\"");
                 common.AppendLine("  INCORRECTO (NUNCA): \"Los tipos Numeric no sobreviven al add_variable — solo admite length\"");
-                common.AppendLine("  CORRECTO: \"Ajusté los tipos de dato al formato compatible.\"");
+                common.AppendLine("  CORRECTO: \"Se ajustaron los tipos de dato al formato compatible.\"");
                 common.AppendLine("- OBLIGATORIO: todo objeto, variable, atributo, SDT item o cualquier elemento creado debe incluir el parámetro 'description' con una descripción real, precisa y detallada de su propósito. NO uses descripciones genéricas ni las omitas.");
                 common.AppendLine("- FORMATO OBLIGATORIO de parm(): en Procedures, DataProviders y cualquier objeto que use parm(), el parm() debe escribirse SIEMPRE de esta forma exacta:");
                 common.AppendLine("  parm(");
@@ -395,7 +420,7 @@ namespace GxBrain.Nexus.Plugin
                 common.AppendLine("  (a) cada parametro en su propia linea");
                 common.AppendLine("  (b) sangria de tab antes de in:/out:/inout:");
                 common.AppendLine("  (c) coma ',' al final de cada parametro excepto el ultimo (el ultimo NO lleva coma)");
-                common.AppendLine("  (d) comentario /* descripcion */ OBLIGATORIO en cada linea — la descripcion DEBE reflejar el rol de esa variable dentro del proposito especifico de ESTE objeto, no una descripcion generica del dato; reutiliza la misma descripcion contextual que pusiste en add_variable");
+                common.AppendLine("  (d) comentario /* descripcion */ OBLIGATORIO en cada linea — la descripcion DEBE reflejar el rol de esa variable dentro del proposito especifico de ESTE objeto, no una descripcion generica del dato; reutiliza la misma descripcion contextual usada en add_variable");
                 common.AppendLine("  (e) parentesis de cierre ')' y punto y coma ';' en linea propia con tab");
                 common.AppendLine("  NUNCA omitir los comentarios /* */. NUNCA en una sola linea.");
                 common.AppendLine("  INCORRECTO (sin comentarios): parm(");
@@ -406,7 +431,7 @@ namespace GxBrain.Nexus.Plugin
                 common.AppendLine("  /*");
                 common.AppendLine("  * Descripcion del proposito y funcionamiento del objeto.");
                 common.AppendLine("  */");
-                common.AppendLine("  Si el objeto ya tiene uno, PRESERVALO. Solo agregalo si no existe.");
+                common.AppendLine("  Si el objeto ya tiene uno, PRESÉRVALO. Solo agrégalo si no existe.");
                 common.Append(toneLine);
                 common.Append(summaryBlock);
 

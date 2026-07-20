@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Artech.Architecture.Common.Objects;
 using GxBrain.Core.Models;
+using GxBrain.Logging;
 using GxBrain.Nexus.Tools.Tools.Base;
 
 namespace GxBrain.Nexus.Tools.Tools.Parts
@@ -29,6 +30,8 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         );
 
 
+        private static readonly GxLogger StaticLog = GxLogger.For(typeof(UpdateObjectPropertyTool));
+
         private static object CoerceValue(object current, string value)
         {
             if (current != null)
@@ -40,7 +43,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     if (t == typeof(int))    return int.Parse(value);
                     if (t.IsEnum)            return Enum.Parse(t, value, ignoreCase: true);
                 }
-                catch { }
+                catch (Exception ex) { StaticLog.Warn($"[CoerceValue] no se pudo coercionar '{value}' al tipo del valor actual, se infiere por valor: {ex.Message}."); }
             }
 
             // Fallback: inferir por valor cuando la propiedad actual es null o el cast falla

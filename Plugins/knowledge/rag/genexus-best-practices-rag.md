@@ -9,8 +9,21 @@ reales reproducidos por escribir sintaxis de otro lenguaje:
 
 - **`If`**: NUNCA lleva la palabra `then` (no es Basic/Pascal). `If <condición>` directo, cierra con `EndIf`.
   Mal: `If &x > 0 then`. Bien: `If &x > 0`.
-- **`ElseIf`**: es UNA sola palabra. Mal: `Else If &x > 0`. Bien: `ElseIf &x > 0`. Escribirlo separado
-  crea un `If` anidado que necesita su propio `EndIf` extra.
+- **`ElseIf` NO EXISTE en GeneXus** (error real reproducido dos veces: GeneXus 18 U14 lo rechaza con
+  `Invalid attribute 'ElseIf'`, lo trata como un identificador desconocido). Para "else if" hay que
+  anidar: `Else` seguido de un `If` propio, con su propio `EndIf` de cierre.
+  Mal: `ElseIf &x > 1000`. Bien:
+  ```
+  If &x <= 0
+      ...
+  Else
+      If &x <= 1000
+          ...
+      Else
+          ...
+      EndIf
+  EndIf
+  ```
 - **`For Each ... EndFor`**: no es `For ... Next` (Basic) ni `for(...)` (C-like).
 - **`Do While <cond> ... EndDo`**: no es `while(...) {}`.
 - Asignación es `=` (no `:=` salvo casos SDT específicos documentados aparte, no `==` para comparar).

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using GxBrain.Logging;
 
 namespace GxBrain.Cortex.Context
 {
@@ -10,13 +11,14 @@ namespace GxBrain.Cortex.Context
     /// ni por versión de GeneXus) — para que la lección esté disponible sin importar qué KB o qué
     /// versión de GeneXus (U14, U15, ...) esté usando el plugin en esa máquina. Mismo patrón de
     /// carpeta que ya usa opencode para su propia config (ver GxBrainCoordinator.ResolveOpencodeAuthPath).
-    /// Sin logging (Cortex no referencia GxBrain.Logging) — mismo criterio best-effort que KnowledgeLoader.
+    /// Best-effort: un fallo acá no debe romper el flujo de Sentinel, pero se loguea como Warn.
     /// </summary>
     public static class LearnedErrorsStore
     {
         private const int MaxFileChars = 60_000;   // tope duro del archivo en disco
         private const int MaxEntryChars = 400;      // tope por línea guardada
 
+        private static readonly GxLogger Log = GxLogger.For(typeof(LearnedErrorsStore));
         private static readonly object _lock = new object();
 
         public static string ResolvePath()
@@ -79,7 +81,7 @@ namespace GxBrain.Cortex.Context
 
                     File.WriteAllLines(path, lines, Encoding.UTF8);
                 }
-                catch { /* best-effort: aprendizaje es un plus, nunca debe romper el flujo de Sentinel */ }
+                catch (Exception ex) { Log.Warn($"[AppendLine] no se pudo guardar la lección aprendida: {ex.Message}."); }
             }
         }
 
@@ -95,7 +97,7 @@ namespace GxBrain.Cortex.Context
                 if (string.IsNullOrWhiteSpace(content)) return null;
                 return content.Length > maxChars ? content.Substring(content.Length - maxChars) : content;
             }
-            catch { return null; }
+            catch (Exception ex) { Log.Warn($"[LoadForContext] no se pudieron leer las lecciones aprendidas: {ex.Message}."); return null; }
         }
 
         private static string Truncate(string s, int max) =>

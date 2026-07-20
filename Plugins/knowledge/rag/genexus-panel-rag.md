@@ -176,9 +176,11 @@ Procedure ClientesAPI
   If &accion = 'LISTAR'
     &RestCode = 200
     &resultado = &clientes.ToJson()
-  ElseIf &accion = 'CREAR'
-    [SecurityPermission("WRITE_CLIENTES")]
-    &RestCode = 201
+  Else
+    If &accion = 'CREAR'
+      [SecurityPermission("WRITE_CLIENTES")]
+      &RestCode = 201
+    EndIf
   EndIf
 ```
 

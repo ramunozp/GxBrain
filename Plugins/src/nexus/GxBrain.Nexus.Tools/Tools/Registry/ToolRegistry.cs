@@ -88,6 +88,7 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             // Transaction
             Register(new GetTransactionAttributesTool());
             Register(new AddTransactionAttributeTool());
+            Register(new RemoveTransactionAttributeTool());
             Register(new GetTransactionLevelsTool());
             Register(new AddTransactionLevelTool());
             Register(new TableManageIndexTool());

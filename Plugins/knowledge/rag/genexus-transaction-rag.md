@@ -28,6 +28,44 @@ Transaction <name>
 - **STRONG**: FK entre Transactions separadas
 - **WEAK**: Sublevel dentro de la misma Transaction
 
+## For Each sobre un nivel subordinado (sublevel)
+Verificado contra documentación oficial (`docs.genexus.com`, "Base Transaction in For each command", 2026-07-19)
+— bug real reproducido: el modelo intentó `For Each <NombreDelNivel>` y `For Each <TablaAsociada>` como
+`For Each` independientes (ambos con su propio `Where`) y GeneXus rechazó los dos con
+`src0310: '<nombre>' is not a transaction or transaction level`.
+
+**Un nivel subordinado NUNCA se itera con un `For Each` propio e independiente.** Siempre va ANIDADO
+dentro del `For Each` del nivel padre, referenciado como `<Transaction>.<NivelName>` (con punto):
+
+```genexus
+For each Invoice
+    // procesar cabecera
+    For each Invoice.Line
+        // procesar cada línea del nivel subordinado
+    Endfor
+Endfor
+```
+
+Para filtrar por la clave del padre (caso típico: sumar/recorrer las líneas de UN registro puntual del
+padre, recibido por parámetro), el filtro va en el `Where` del `For Each` PADRE, no en el subordinado —
+el subordinado ya queda acotado a las líneas de ese padre por la propia jerarquía:
+
+```genexus
+For each AsignacionViaje
+    Where AsignacionViajeId = &pAsignacionViajeId
+    For each AsignacionViaje.Entregas
+        &oPesoTotalKg += EntrPesoKg
+    Endfor
+Endfor
+```
+
+- El nombre a usar en el `For Each` anidado es `<Transaction>.<NivelName>` — el `NivelName` es el que
+  devuelve `get_transaction_levels` en el campo `levelName` (NO el `associatedTable`, que es el nombre
+  físico de la tabla en base de datos y no sirve como blanco de `For Each`).
+- Antes de escribir este patrón, confirmar SIEMPRE con `get_transaction_levels` sobre la Transaction
+  padre cuál es el `levelName` real del nivel — no asumirlo por el nombre de la fase o la descripción
+  del pedido.
+
 ## Convenciones
 - PK: `<TransactionName>Id*`
 - FK: `<ReferencedTransaction>Id`
@@ -265,6 +303,13 @@ DataProvider VentasPorCategoria
 - Sum sobre campo VARCHAR → error de tipo
 - Count sobre campo no numérico sin filtro → warning
 - Avg sobre enteros sin decimales → pérdida de precisión
+- **`Sum(iif(...), condición)` dentro de un For Each de Procedure** — error real observado (2026-07-19):
+  `Wrong number of parameters: 'Sum' supports 1 parameters`. La documentación oficial no prohíbe
+  expresiones como primer argumento de `Sum()`, así que esto puede ser una restricción puntual del
+  parser en este contexto (For Each de Procedure) más que una regla general — no confirmado como ley,
+  solo como comportamiento observado. Solución que SÍ funcionó (verificado, DryRun exitoso): reemplazar
+  por dos llamadas separadas a `Sum(atributo, condición)`, una por cada rama de la condición, en vez de
+  meter la condición dentro de un `iif()` como primer argumento.
 
 
 

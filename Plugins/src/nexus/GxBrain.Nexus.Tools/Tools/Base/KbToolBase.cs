@@ -152,6 +152,7 @@ namespace GxBrain.Nexus.Tools.Tools.Base
             sb.AppendLine("- Re-leer VariablesPart con get_variables_part — variables mal definidas son causa común.");
             sb.AppendLine("- Si el código usa SDT colección: NUNCA usar ':='. Patrón: &Item = new() → &Item.Prop = valor → &Coleccion.Add(&Item).");
             sb.AppendLine("- Verificar que todas las variables referenciadas estén declaradas en el objeto.");
+            sb.AppendLine("- Si el error dice 'Invalid attribute' (u otro nombre de atributo/campo desconocido): ese atributo NO EXISTE en esa tabla, punto. NO lo reescribas igual ni con un nombre parecido por memoria o suposición — volvé a llamar a get_transaction_attributes/get_variables_part de esa tabla ANTES de reintentar y usá EXCLUSIVAMENTE los nombres que aparecen tal cual en esa respuesta.");
             sb.AppendLine("- Tras corregir, SIEMPRE re-leer las Parts involucradas antes de reintentar.");
             return sb.ToString().TrimEnd();
         }
@@ -209,6 +210,14 @@ namespace GxBrain.Nexus.Tools.Tools.Base
             return DefaultSignificantNameLength;
         }
 
+        // Prefijo que DryRunEngine antepone a objetos/atributos creados de cero durante su sandbox de
+        // validación (ver DryRunEngine.TempPrefix) — NUNCA es el nombre final: se borra apenas termina
+        // el DryRun. Duplicado acá a propósito (mismo patrón que SanitizeTempName en DryRunEngine) para
+        // no crear una dependencia cruzada entre proyectos por una sola constante. 7 caracteres (no 8,
+        // como el viejo "GxBTemp_") — ver BuildKbLimitsContextBlock más abajo, que le resta este largo
+        // exacto al límite que le informa al modelo.
+        private const string DryRunTempPrefix = "GxBTmp_";
+
         // Valida un nombre contra el límite leído del modelo; null si es válido, mensaje de error si no.
         // No trunca — mismo criterio que ValidateDescriptionLength: rechaza con el número exacto para
         // que el LLM lo corrija él mismo, en vez de acortar en silencio (riesgo de colisiones/identificadores
@@ -216,11 +225,33 @@ namespace GxBrain.Nexus.Tools.Tools.Base
         protected static string ValidateNameLength(string name, string kindLabel, KBModel model, string propertyName)
         {
             if (string.IsNullOrEmpty(name)) return null;
+            // Bug real, reproducido (DespachoViaje/DespachoViajeConductorNombre, 2026-07-18): durante el
+            // DryRun, esta tool recibe el nombre YA prefijado con 'GxBTmp_' — medir la longitud contra
+            // ESE nombre castiga con caracteres de más a algo que nunca se va a llamar así en la KB
+            // real, así que primero se le quita el prefijo para juzgar el nombre real.
+            bool wasPrefixed = name.StartsWith(DryRunTempPrefix, StringComparison.Ordinal);
+            var realName = wasPrefixed ? name.Substring(DryRunTempPrefix.Length) : name;
             int max = GetMaxNameLength(model, propertyName);
-            if (name.Length <= max) return null;
-            return $"El nombre '{name}' de {kindLabel} tiene {name.Length} caracteres; " +
-                   $"el límite configurado en esta KB ({propertyName}) es {max} caracteres. " +
-                   $"Usá un nombre de máximo {max} caracteres.";
+            // Ley, no sugerencia (pedido explícito del usuario, 2026-07-19): BuildKbLimitsContextBlock
+            // le avisa al modelo el límite reducido (max - largo del prefijo), pero un aviso en el
+            // prompt es ignorable. Acá abajo se HACE CUMPLIR ese mismo número cuando el nombre llega
+            // prefijado (o sea, estamos dentro de un DryRun): si no se reserva el margen del prefijo
+            // acá, dos nombres reales distintos pero ambos "al límite" (ej. 28 y 29, límite real 30)
+            // pueden truncarse al mismo string de `max` caracteres significativos una vez prefijados,
+            // y GeneXus los trata como el mismo objeto — bug real reproducido (log 2026-07-19):
+            // AsignacionViajeEntregaCiudad / AsignacionViajeEntregaKgCarga, 28 y 29 caracteres, ambos
+            // ≤30, chocaron así y le costaron 3 ciclos de Sentinel al LLM sin poder entender la causa
+            // (el prefijo temporal es un detalle interno de GxBrain, invisible para el modelo). Cuando
+            // el nombre NO llega prefijado (guardado real, sin DryRun de por medio) no hay prefijo que
+            // vaya a antepornerse después, así que ahí sí corresponde el límite completo de la KB.
+            int effectiveMax = wasPrefixed ? SubtractTempPrefixMargin(max) : max;
+            if (realName.Length <= effectiveMax) return null;
+            var kbLimitNote = wasPrefixed
+                ? $" ({max} de la KB menos {DryRunTempPrefix.Length} caracteres reservados para el prefijo temporal de validación)"
+                : "";
+            return $"El nombre '{realName}' de {kindLabel} tiene {realName.Length} caracteres; " +
+                   $"el límite configurado en esta KB ({propertyName}) es {effectiveMax} caracteres{kbLimitNote}. " +
+                   $"Usa un nombre de máximo {effectiveMax} caracteres.";
         }
 
         // Pedido explícito del usuario (2026-07-17): en vez de solo RECHAZAR después de que el LLM ya
@@ -229,19 +260,32 @@ namespace GxBrain.Nexus.Tools.Tools.Base
         // solicitud, para que el modelo los respete desde el primer intento. Se lee en vivo del modelo
         // (nunca cacheado — SignificantXNameLength es configurable y puede cambiar), así que el número
         // que ve el LLM siempre es el real de la KB activa, no un valor fijo.
+        // Bug real (log 2026-07-19): dos atributos de nombre real válido (29 y 28 caracteres, ambos
+        // ≤30) chocaron durante el DryRun porque, con el prefijo temporal antepuesto, sus primeros 30
+        // caracteres (el "significant name length" que usa GeneXus para distinguir nombres) resultaban
+        // IDÉNTICOS — GeneXus los trató como el mismo atributo y rechazó el segundo. El modelo nunca
+        // violó el límite que se le informó; el choque fue un artefacto del propio prefijo temporal de
+        // GxBrain. Pedido explícito del usuario: en vez de informar el límite real tal cual, restarle
+        // el largo del prefijo temporal (DryRunTempPrefix) — así el nombre, aunque llegue al máximo que
+        // ve el modelo, sigue teniendo margen dentro del límite real una vez prefijado, y dos nombres
+        // distintos no pueden truncarse al mismo string de 30 caracteres por culpa del prefijo.
+        private static int SubtractTempPrefixMargin(int max) => Math.Max(1, max - DryRunTempPrefix.Length);
+
         public static string BuildKbLimitsContextBlock()
         {
             var model = GetCurrentModel();
             if (model == null) return null;
-            int attrMax  = GetMaxNameLength(model, SignificantAttributeNameLengthProperty);
-            int tableMax = GetMaxNameLength(model, SignificantTableNameLengthProperty);
-            int objMax   = GetMaxNameLength(model, SignificantObjectNameLengthProperty);
+            int attrMax  = SubtractTempPrefixMargin(GetMaxNameLength(model, SignificantAttributeNameLengthProperty));
+            int tableMax = SubtractTempPrefixMargin(GetMaxNameLength(model, SignificantTableNameLengthProperty));
+            int objMax   = SubtractTempPrefixMargin(GetMaxNameLength(model, SignificantObjectNameLengthProperty));
             return "LÍMITES REALES DE ESTA KB (verificados contra el modelo activo, respetalos SIEMPRE " +
                    "al elegir nombres y escribir descripciones — evitan que GeneXus rechace el guardado):\n" +
                    $"- Descripción de cualquier objeto/atributo/variable/método: máximo {MaxDescriptionLength} caracteres.\n" +
                    $"- Nombre de atributo, variable, item de SDT o método externo: máximo {attrMax} caracteres.\n" +
                    $"- Nombre de Transaction o Table: máximo {tableMax} caracteres.\n" +
-                   $"- Nombre de otros objetos (Procedure, WebPanel, Panel, etc.): máximo {objMax} caracteres.";
+                   $"- Nombre de otros objetos (Procedure, WebPanel, Panel, etc.): máximo {objMax} caracteres.\n" +
+                   "- Estos máximos son un TOPE, no un objetivo: usá siempre el nombre MÁS CORTO que " +
+                   "describa correctamente el objeto/atributo, sin acercarte a propósito al límite superior.";
         }
 
         // ── Helpers para construir listas de parámetros ───────────────────────

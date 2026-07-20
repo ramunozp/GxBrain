@@ -94,6 +94,8 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                     existingAtLevel.IsNullable = isNull
                         ? Artech.Genexus.Common.Parts.TableAttribute.IsNullableValue.True
                         : Artech.Genexus.Common.Parts.TableAttribute.IsNullableValue.False;
+                    if (existingAtLevel.Attribute != null)
+                        TrySetColumnTitle(existingAtLevel.Attribute, columnTitle);
                     trn.Save();
                     Log.Info($"Atributo '{attrName}' ya existía en nivel {levelIdx} de '{name}' (auto-generado) — propiedades actualizadas. IsKey={isPk}, IsNullable={isNull}.");
                     return ToolResult.Ok(new

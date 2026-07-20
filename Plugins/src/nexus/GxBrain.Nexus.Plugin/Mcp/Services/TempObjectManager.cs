@@ -19,7 +19,9 @@ namespace GxBrain.Nexus.Plugin.Mcp.Services
         private readonly Dictionary<string, HashSet<TempObjectEntry>> _tempObjects
             = new Dictionary<string, HashSet<TempObjectEntry>>(StringComparer.OrdinalIgnoreCase);
 
-        private static readonly string TempPrefix = "GxBTemp_";
+        // Mismo prefijo que DryRunEngine.TempPrefix — ver comentario ahí sobre por qué 7
+        // caracteres (no 8) y su relación con BuildKbLimitsContextBlock en KbToolBase.cs.
+        private static readonly string TempPrefix = "GxBTmp_";
 
         public static string MakeTempName(string objectName) => TempPrefix + objectName;
 

@@ -31,7 +31,10 @@ namespace GxBrain.Logging
                     rule.SetLoggingLevels(level, LogLevel.Fatal);
                 LogManager.ReconfigExistingLoggers();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                LogManager.GetLogger("NLogConfigurator").Warn(ex, "SetEnabled falló al reconfigurar los niveles de log.");
+            }
         }
 
         public static void Initialize(string logDirectory)

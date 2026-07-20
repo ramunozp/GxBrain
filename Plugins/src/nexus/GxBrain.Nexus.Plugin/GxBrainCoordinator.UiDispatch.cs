@@ -79,11 +79,13 @@ namespace GxBrain.Nexus.Plugin
         // Valida (DryRun) y, si falla, corrige con Sentinel — ANTES de mostrar el plan al usuario.
         // El 3er elemento (cyclesUsed) es null cuando Sentinel no intervino (DryRun pasó directo).
         private (System.Collections.Generic.List<ToolCallEntry>, string, int?) ValidateAndCorrect(
-            System.Collections.Generic.List<ToolCallEntry> actions, string explanation)
+            System.Collections.Generic.List<ToolCallEntry> actions, string explanation,
+            System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
+            _lastValidateAndCorrectDryRun = null;
             if (_dryRun == null) return (actions, explanation, null);
-            var dry = _dryRun.ValidateStrong(_session, actions);   // crea objeto temporal y valida el plan completo
-            if (dry.Executable) return (actions, explanation, null);
+            var dry = _dryRun.ValidateStrong(_session, actions, cancellationToken: cancellationToken);   // crea objeto temporal y valida el plan completo
+            if (dry.Executable) { _lastValidateAndCorrectDryRun = dry; return (actions, explanation, null); }
 
             if (_sentinel != null)
             {
@@ -96,9 +98,11 @@ namespace GxBrain.Nexus.Plugin
                 try { kbLimitsHint = KbToolBase.BuildKbLimitsContextBlock(); }
                 catch (Exception ex) { Log.Warn("[GxBrain] BuildKbLimitsContextBlock falló en ValidateAndCorrect: " + ex.Message); }
                 var refined = _sentinel.Refine(_session, BuildActionsResponse(explanation, actions), objectType, agentModel,
-                    onProgress: text => PostSentinelProgress(text), knownFailedDryRun: dry, kbLimitsHint: kbLimitsHint);
+                    onProgress: text => PostSentinelProgress(text), knownFailedDryRun: dry, kbLimitsHint: kbLimitsHint,
+                    cancellationToken: cancellationToken);
                 if (refined.IsValid)
                 {
+                    _lastValidateAndCorrectDryRun = refined.FinalDryRun;
                     var corrected = ExtractActionsFromResponse(refined.CorrectedResponse);
                     var corrExpl  = ExtractExplanation(refined.CorrectedResponse);
                     return (corrected.Count > 0 ? corrected : actions,
@@ -128,7 +132,7 @@ namespace GxBrain.Nexus.Plugin
                 var parsed = JsonConvert.DeserializeObject<LlmResponse>(json);
                 if (parsed?.Actions != null) return parsed.Actions;
             }
-            catch { /* no era LlmResponse */ }
+            catch (Exception ex) { Log.Warn($"[ExtractActionsFromResponse] No era LlmResponse: {ex.Message}."); }
             return new System.Collections.Generic.List<ToolCallEntry>();
         }
 
@@ -140,7 +144,7 @@ namespace GxBrain.Nexus.Plugin
         private static string ExtractExplanation(string json)
         {
             try { var jo = JObject.Parse(json); return (string)jo["explanation"]; }
-            catch { return null; }
+            catch (Exception ex) { Log.Warn($"[ExtractExplanation] JSON inválido: {ex.Message}."); return null; }
         }
 
         private static string FirstObjectType(System.Collections.Generic.List<ToolCallEntry> actions)

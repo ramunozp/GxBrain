@@ -33,6 +33,20 @@ namespace GxBrain.Nexus.Plugin
         {
             if (objectNames == null || objectNames.Count == 0 || _toolsWrapper == null)
                 return true;
+            return CheckObjectsExistInKb(objectNames).Values.Any(v => v);
+        }
+
+        // Chequeo real contra la KB, un objeto a la vez, devuelto por nombre — a diferencia de
+        // PhaseObjectsExistInKb (que solo dice "alguno existe") esto permite decirle al LLM,
+        // objeto por objeto, cuál ya existe y cuál no ANTES de que arranque a trabajar la fase.
+        // Bug real (log 2026-07-19): sin este dato verificado, el modelo especulaba por su cuenta
+        // si los objetos existían o no (a veces inventando que había "revisado logs" de intentos
+        // previos, cosa que no puede hacer), perdiendo varios minutos en eso antes de responder.
+        private System.Collections.Generic.Dictionary<string, bool> CheckObjectsExistInKb(
+            System.Collections.Generic.List<string> objectNames)
+        {
+            var resultMap = new System.Collections.Generic.Dictionary<string, bool>();
+            if (objectNames == null || _toolsWrapper == null) return resultMap;
             foreach (var name in objectNames)
             {
                 if (string.IsNullOrWhiteSpace(name)) continue;
@@ -40,15 +54,17 @@ namespace GxBrain.Nexus.Plugin
                 {
                     var result = _toolsWrapper.Invoke("check_object_exists",
                         new System.Collections.Generic.Dictionary<string, object> { { "objectName", name } }, _session);
+                    bool exists = false;
                     if (result?.Success == true && result.Data != null)
                     {
                         var jObj = JObject.FromObject(result.Data);
-                        if (jObj.Value<bool?>("exists") == true) return true;
+                        exists = jObj.Value<bool?>("exists") == true;
                     }
+                    resultMap[name] = exists;
                 }
-                catch (Exception ex) { Log.Warn($"[GxBrain/Phase] PhaseObjectsExistInKb('{name}'): {ex.Message}"); }
+                catch (Exception ex) { Log.Warn($"[GxBrain/Phase] CheckObjectsExistInKb('{name}'): {ex.Message}"); }
             }
-            return false;
+            return resultMap;
         }
 
         // Devuelve true si 'actions' toca (set_part_content, add_variable, etc.) un objeto que NO

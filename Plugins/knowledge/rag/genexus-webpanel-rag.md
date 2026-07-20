@@ -117,6 +117,16 @@ Los Procedures NO tienen eventos. Usan un bloque secuencial de codigo de arriba 
 - Qualifiers deben usar forma de bloque para eventos agrupados
 - El codigo de evento NO debe usar punto y coma al final de statements
 - Para eventos de `API`, NUNCA usar comandos de acceso directo a BD (`For each`, `New`, `Delete`, `Commit`, `Rollback`)
+- **WebPanel y Panel NUNCA usan `New`, `Delete` ni `For each` directo contra una tabla en sus eventos**
+  (GeneXus lo rechaza: `src0206: 'New' command is out of scope`). Un WebPanel no tiene `SourcePart` ni
+  acceso directo a la base — solo puede LEER via variables basadas en atributo / `For each` en un
+  DataProvider, o ESCRIBIR llamando a un Procedure o Business Component con `Call()`. Patron correcto:
+  ~~~
+  Event 'Guardar'
+    Call('GuardarCliente', &nombre, &email, &oClienteId)
+  EndEvent
+  ~~~
+  El `New`/`Delete`/`Commit` real va SIEMPRE en el Procedure/BC invocado, nunca en el WebPanel.
 
 ## Partes validas para UPDATE_SOURCE
 
@@ -180,9 +190,11 @@ Procedure ClientesAPI
   If &accion = 'LISTAR'
     &RestCode = 200
     &resultado = &clientes.ToJson()
-  ElseIf &accion = 'CREAR'
-    [SecurityPermission("WRITE_CLIENTES")]
-    &RestCode = 201
+  Else
+    If &accion = 'CREAR'
+      [SecurityPermission("WRITE_CLIENTES")]
+      &RestCode = 201
+    EndIf
   EndIf
 ```
 
@@ -314,6 +326,9 @@ WebPanel ListadoFacturas
 - Grid sin columnas → no muestra datos
 - Controles sin etiqueta → confunden al usuario
 - Variables sin declarar en Private Section → error de compilación
+- `New(Transaccion)` / `Delete(Transaccion)` directo en un evento de WebPanel → GeneXus rechaza con
+  `src0206: 'New' command is out of scope`. Solución: mover el `New`/`Delete`/`Commit` a un Procedure
+  o BC nuevo y llamarlo desde el evento con `Call('NombreProcedure', ...)`.
 
 
 

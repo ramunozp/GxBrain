@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Artech.Architecture.UI.Framework.Services;
+using GxBrain.Logging;
 
 namespace GxBrain.Nexus.Tools.Tools.Design
 {
     /// <summary>Persistencia del importador: manifiesto JSON + doc md en {environment activo}/web/GxBrain.</summary>
     public static class DesignStore
     {
+        private static readonly GxLogger Log = GxLogger.For(typeof(DesignStore));
+
         /// <summary>Directorio del environment activo (en vivo). Replica la lógica de ResolveReportDir.</summary>
         public static string ResolveEnvDir()
         {
@@ -49,7 +52,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             foreach (var f in Directory.GetFiles(dir, "*.json"))
             {
                 try { result.Add(DesignManifest.FromJson(File.ReadAllText(f))); }
-                catch { /* archivo corrupto: ignorar */ }
+                catch (Exception ex) { Log.Warn($"[LoadAll] archivo de diseño corrupto '{f}': {ex.Message}."); }
             }
             return result;
         }

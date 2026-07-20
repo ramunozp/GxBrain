@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
 using GxBrain.Logging;
@@ -15,7 +16,7 @@ namespace GxBrain.Sentinel.Execution
     /// Nivel barato (en memoria, sin persistir): create → temporary=true; código → validate_part_syntax.
     /// Orquesta tools existentes; no toca el SDK directo.
     /// </summary>
-    public class DryRunEngine
+    public partial class DryRunEngine
     {
         private static readonly GxLogger Log = GxLogger.For<DryRunEngine>();
 
@@ -37,7 +38,12 @@ namespace GxBrain.Sentinel.Execution
                 StringComparer.OrdinalIgnoreCase);
         }
 
-        private const string TempPrefix = "GxBTemp_";
+        // 7 caracteres (no 8, como el viejo "GxBTemp_") a propósito: BuildKbLimitsContextBlock
+        // (KbToolBase.cs) le resta este largo al límite real de la KB que le informa al modelo,
+        // para que el nombre YA le deje margen a este prefijo temporal sin necesidad de acortar
+        // nada después. Si cambia esta constante, hay que ajustar la resta allá también — están
+        // duplicadas a propósito (ver comentario en KbToolBase.DryRunTempPrefix).
+        private const string TempPrefix = "GxBTmp_";
 
         // Tipos primitivos que add_variable acepta directamente.
         private static readonly HashSet<string> PrimitiveTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -56,9 +62,284 @@ namespace GxBrain.Sentinel.Execution
         /// Para planes de MODIFICACIÓN (sin create_object), siembra el temporal con las variables
         /// existentes del objeto real antes de aplicar los cambios del plan.
         /// Si no se puede determinar el objectType de un grupo, cae a validación barata para ese grupo.
+        /// 'previousResult': resultado de una corrida ANTERIOR de ValidateStrong sobre un plan
+        /// relacionado (ej. el ciclo anterior de Sentinel corrigiendo el mismo plan). Los grupos cuyas
+        /// acciones sean IDÉNTICAS a esa corrida anterior se saltean por completo — no se recrea ni se
+        /// destruye su objeto temporal, se reusa el resultado ya conocido. Bug de performance real,
+        /// reproducido (DespachoCamionWeb, 2026-07-18): Sentinel corrige UN objeto de un plan de tres,
+        /// pero cada ciclo revalidaba los otros DOS desde cero (crear temporal + clonar variables/
+        /// atributos/eventos + Save real + borrar todo), aunque no hubieran cambiado ni una coma.
         /// </summary>
-        public DryRunResult ValidateStrong(SessionContext session, IEnumerable<ToolCallEntry> actions)
+        // Acciones "de metadata" (variables/atributos/niveles) — se aplican en la PASADA 1, contra
+        // todos los objetos del plan, antes de que ninguno escriba código. Deliberadamente NO incluye
+        // set_part_content/add_rule/add_event: eso es "código" y se aplica recién en la PASADA 2 (ver
+        // comentario grande en ValidateStrong).
+        private static readonly HashSet<string> MetadataTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { "add_variable", "add_transaction_attribute", "add_transaction_level", "add_sdt_item", "add_sdt_variable" };
+
+        // Estado de un grupo (objeto) que sobrevive entre la Pasada 1 y la Pasada 2 — antes vivía todo
+        // en variables locales de un único bloque por-grupo; ahora el temporal queda vivo entre pasadas,
+        // así que su estado tiene que sobrevivir también. Ver comentario grande en ValidateStrong.
+        private sealed class GroupDryRunState
         {
+            public string ObjType;
+            public string TempName;
+            public bool Created;
+            public bool IsModification;
+            public List<string> CreatedAttrNames = new List<string>();
+            public bool SkipPassB;      // ya resuelto en Pasada 1 (cache/barato/creación fallida) — no tocar en Pasada 2 ni limpiar temporal
+            public string ActionsHash;
+            public int ErrorsBeforeGroup;
+        }
+
+        // Pedido explícito del usuario (2026-07-19): "si A -> B -> C, se debe crear C y GRABAR, luego B
+        // y grabar, y finalmente A" — no alcanza con simular todo el plan junto en temporales con mapas
+        // de renombre cruzados (frágil: si el LLM pierde la corrección entre reintentos de Sentinel, el
+        // sistema termina "resolviendo" comentando código en vez de tener la dependencia real disponible
+        // — bug real, reproducido con Camion.CamionReqInspeccion / ApruebaViaje el mismo día).
+        //
+        // Alcance de este mecanismo (deliberadamente acotado, ver justificación abajo): SOLO para
+        // grupos que son un objeto YA EXISTENTE en la KB (sin create_object) cuyas acciones son
+        // EXCLUSIVAMENTE add_transaction_attribute y/o update_object_property. Casos concretos:
+        //   1. add_transaction_attribute: atributo nuevo en una Transaction existente, usado por el
+        //      código de un Procedure nuevo del mismo plan — el bug real original.
+        //   2. update_object_property (ej. BusinessComponent=true en una Transaction): mismo problema,
+        //      reproducido 2026-07-19 con ApruebaViaje usando &var.Load()/.Success()/.Save() sobre
+        //      'Camion' — GeneXus rechazó esos métodos porque la activación de BusinessComponent sobre
+        //      la copia TEMPORAL de Camion no le "avisa" al código de OTRO objeto temporal que la
+        //      referencia. Ambas tools son idempotentes (ver AddTransactionAttributeTool y
+        //      UpdateObjectPropertyTool: simplemente fijan el valor y graban, sin rechazar si ya
+        //      coincide) — así que si 'apply_plan' vuelve a ejecutar esta MISMA acción más tarde (su
+        //      propia re-validación de seguridad), no falla ni duplica nada.
+        // NO se extiende a objetos NUEVOS (create_object) ni a add_variable (NO es idempotente —
+        // "la variable ya existe" es un error real, ver AddVariableTool) ni a add_transaction_level/
+        // add_sdt_item/add_sdt_variable sobre un objeto existente (no hay tool de reversión disponible
+        // hoy) — esos casos siguen el mecanismo de simulación con temporales de siempre (Pasada 1/2 más
+        // abajo), sin commit real anticipado, para no arriesgar el flujo de aprobación (nada nuevo debe
+        // tocar la KB real antes de que el usuario apruebe el plan).
+        private static readonly HashSet<string> RealDependencyTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { "add_transaction_attribute", "update_object_property" };
+
+        private static bool IsRealDependencyEligible(List<ToolCallEntry> groupList)
+        {
+            bool hasCreate = groupList.Any(a =>
+                string.Equals(ToolNameNormalizer.Normalize(a.Tool), "create_object", StringComparison.OrdinalIgnoreCase));
+            if (hasCreate) return false; // objeto nuevo: sigue el flujo normal de aprobación
+
+            return groupList.All(a => RealDependencyTools.Contains(ToolNameNormalizer.Normalize(a.Tool)));
+        }
+
+        // Todo lo que hay que deshacer si, DESPUÉS de comprometer esta dependencia real, otro grupo del
+        // MISMO plan falla su validación — el plan completo no es válido, así que nada de lo que este
+        // método comprometió de más puede quedar en la KB real.
+        private sealed class RealDependencyCommit
+        {
+            public string ObjName;
+            public string ObjType;
+            public List<string> CreatedAttrNames = new List<string>(); // atributos GLOBALES nuevos (attributeCreated=true) — no los preexistentes
+            // Propiedades que este commit cambió sobre un objeto YA EXISTENTE (update_object_property) —
+            // valor ANTERIOR guardado para poder restaurarlo si hay que revertir (a diferencia de un
+            // atributo nuevo, acá no hay "borrar" — el objeto ya existía, hay que devolverlo a como estaba).
+            public List<(string PropertyName, string PreviousValue)> ChangedProperties = new List<(string, string)>();
+        }
+
+        private void RollbackRealDependencyCommits(List<RealDependencyCommit> commits, SessionContext session)
+        {
+            // Orden inverso: si D dependía de C (ambos comprometidos reales en este mismo run), deshacer
+            // D antes que C reduce (no elimina del todo, GeneXus no lo exige) el riesgo de "no se puede
+            // borrar, todavía está en uso".
+            for (int i = commits.Count - 1; i >= 0; i--)
+            {
+                var c = commits[i];
+                foreach (var attrName in c.CreatedAttrNames)
+                {
+                    try
+                    {
+                        // Bug real, reproducido 2026-07-19: borrar el Attribute global directo (sin sacarlo
+                        // antes de la estructura de la Transaction, ver AddTransactionAttributeTool →
+                        // level.AddAttribute) falla siempre con "Object(s) could not be deleted" — sigue
+                        // "en uso" mientras 'c.ObjName' lo referencia en su estructura. remove_transaction_
+                        // attribute lo saca de la estructura Y borra el global en un solo paso.
+                        var del = _tools.Invoke("remove_transaction_attribute", new Dictionary<string, object>
+                        {
+                            { "objectName", c.ObjName },
+                            { "objectType", c.ObjType },
+                            { "attributeName", attrName },
+                            { "deleteGlobal", true }
+                        }, session);
+                        if (del != null && del.Success)
+                            Log.Warn($"[DryRun] Rollback dependencia real: atributo '{attrName}' de '{c.ObjName}' revertido (el plan completo no validó).");
+                        else
+                            Log.Warn($"[DryRun] Rollback dependencia real: no se pudo revertir atributo '{attrName}' de '{c.ObjName}': {del?.Error}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn($"[DryRun] Rollback dependencia real: excepción revirtiendo atributo '{attrName}' de '{c.ObjName}': {ex.Message}");
+                    }
+                }
+
+                foreach (var (propName, prevValue) in c.ChangedProperties)
+                {
+                    try
+                    {
+                        var upd = _tools.Invoke("update_object_property", new Dictionary<string, object>
+                        {
+                            { "objectName", c.ObjName },
+                            { "objectType", c.ObjType },
+                            { "propertyName", propName },
+                            { "propertyValue", prevValue ?? string.Empty }
+                        }, session);
+                        if (upd != null && upd.Success)
+                            Log.Warn($"[DryRun] Rollback dependencia real: propiedad '{propName}' de '{c.ObjName}' restaurada a '{prevValue}' (el plan completo no validó).");
+                        else
+                            Log.Warn($"[DryRun] Rollback dependencia real: no se pudo restaurar propiedad '{propName}' de '{c.ObjName}': {upd?.Error}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn($"[DryRun] Rollback dependencia real: excepción restaurando propiedad '{propName}' de '{c.ObjName}': {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        // Valida en un temporal AISLADO (solo estas acciones, sin mapas de renombre cruzados — no hacen
+        // falta: por IsRealDependencyEligible sabemos que esto es SOLO add_transaction_attribute y/o
+        // update_object_property sobre un objeto que YA EXISTE) y, si pasa, aplica las MISMAS acciones
+        // contra el objeto REAL (nombre real, sin prefijo). Devuelve null si comprometió bien (con
+        // 'commit' poblado para poder revertir después si otro grupo del plan falla) o el mensaje de
+        // error si no pasó la validación (nada se toca en la KB real en ese caso).
+        private string TryValidateAndCommitRealDependency(string objName, string objType,
+            List<ToolCallEntry> groupList, SessionContext session, CancellationToken cancellationToken,
+            out RealDependencyCommit commit)
+        {
+            commit = null;
+            var tempName = TempPrefix + objName;
+
+            System.Threading.Monitor.Enter(GetTempLock(tempName));
+            try
+            {
+                CleanupResidualTemp(tempName, objType, session);
+
+                var createPars = new Dictionary<string, object>
+                {
+                    { "objectName", tempName },
+                    { "objectType", objType },
+                    { "description", $"{objType} para {objName}" }
+                };
+                var cr = _tools.Invoke("create_object", createPars, session);
+                if (!cr.Success && cr.Error != null
+                    && cr.Error.IndexOf("already exists", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    CleanupResidualTemp(tempName, objType, session);
+                    cr = _tools.Invoke("create_object", createPars, session);
+                }
+                if (!cr.Success)
+                    return SanitizeTempName(cr.Error, tempName, objName);
+
+                // Siempre es una modificación (IsRealDependencyEligible exige que NO haya create_object
+                // en este grupo) — sembrar el temporal con el estado real actual antes de aplicar el
+                // atributo nuevo, para validar contra el objeto completo, no contra uno vacío.
+                SeedTemporaryWithExistingState(tempName, objType, objName, session);
+
+                foreach (var a in groupList)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var tool = ToolNameNormalizer.Normalize(a.Tool);
+                    var pars = RemapName(a.Parameters, objName, tempName);
+                    if (string.Equals(tool, "add_transaction_attribute", StringComparison.OrdinalIgnoreCase)
+                        && pars.TryGetValue("dataType", out var dt) && dt != null && !string.IsNullOrWhiteSpace(dt.ToString())
+                        && pars.TryGetValue("attributeName", out var an) && an != null && !string.IsNullOrWhiteSpace(an.ToString()))
+                    {
+                        pars["attributeName"] = TempPrefix + an.ToString();
+                    }
+                    var r = _tools.Invoke(tool, pars, session);
+                    if (!r.Success)
+                        return SanitizeTempName(r.Error, tempName, objName);
+                }
+
+                // Validó OK en el temporal — limpiarlo YA (no hace falta que sobreviva: la dependencia va
+                // a existir REAL en un instante) y comprometer las mismas acciones contra el objeto real.
+                CleanupResidualTemp(tempName, objType, session);
+
+                var result = new RealDependencyCommit { ObjName = objName, ObjType = objType };
+                foreach (var a in groupList)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var tool = ToolNameNormalizer.Normalize(a.Tool);
+
+                    // update_object_property: guardar el valor ANTERIOR (objeto YA EXISTENTE, real)
+                    // ANTES de cambiarlo — es lo único que permite restaurarlo si otro grupo del plan
+                    // falla después (ver RollbackRealDependencyCommits).
+                    if (string.Equals(tool, "update_object_property", StringComparison.OrdinalIgnoreCase)
+                        && a.Parameters.TryGetValue("propertyName", out var propNameObj) && propNameObj != null)
+                    {
+                        var propName = propNameObj.ToString();
+                        string previousValue = null;
+                        try
+                        {
+                            var propsResult = _tools.Invoke("get_object_properties",
+                                new Dictionary<string, object> { { "objectName", objName }, { "objectType", objType } }, session);
+                            if (propsResult?.Success == true && propsResult.Data != null)
+                            {
+                                var allProps = JObject.FromObject(propsResult.Data)["allProperties"] as JArray;
+                                var match = allProps?.FirstOrDefault(p =>
+                                    string.Equals(p["name"]?.ToString(), propName, StringComparison.OrdinalIgnoreCase));
+                                previousValue = match?["value"]?.ToString();
+                            }
+                        }
+                        catch (Exception ex) { Log.Warn($"[DryRun] No se pudo leer el valor anterior de '{propName}' en '{objName}' antes de comprometer: {ex.Message}"); }
+                        result.ChangedProperties.Add((propName, previousValue));
+                    }
+
+                    var r = _tools.Invoke(tool, a.Parameters, session);
+                    if (!r.Success)
+                    {
+                        // No debería pasar (ya validó en el temporal) pero si el SDK real falla igual
+                        // (ej. condición de carrera con otra sesión), deshacer lo que este mismo grupo ya
+                        // comprometió antes de fallar, y no dejar nada a medias.
+                        RollbackRealDependencyCommits(new List<RealDependencyCommit> { result }, session);
+                        return $"Validó en temporal pero falló al comprometer real: {r.Error}";
+                    }
+                    if (r.Data != null && string.Equals(tool, "add_transaction_attribute", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            var jo = r.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(r.Data));
+                            if (jo.Value<bool?>("attributeCreated") == true)
+                            {
+                                var createdAttrName = jo.Value<string>("attributeName");
+                                if (!string.IsNullOrWhiteSpace(createdAttrName))
+                                    result.CreatedAttrNames.Add(createdAttrName);
+                            }
+                        }
+                        catch (Exception ex) { Log.Warn($"[DryRun] No se pudo leer attributeCreated (commit real) de '{objName}': {ex.Message}"); }
+                    }
+                }
+
+                Log.Info($"[DryRun] Dependencia real comprometida: '{objType}:{objName}' ({groupList.Count} acción(es)).");
+                commit = result;
+                return null;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                return SanitizeTempName(ex.Message, tempName, objName);
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(GetTempLock(tempName));
+            }
+        }
+
+        public DryRunResult ValidateStrong(SessionContext session, IEnumerable<ToolCallEntry> actions,
+            DryRunResult previousResult = null, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            // Botón "Detener": DryRun corre 100% sincrónico contra el SDK real de GeneXus (crear
+            // temporal, clonar, Save, leer Messages) — sin este chequeo, un plan de varios objetos
+            // seguía validando el resto aunque el usuario ya hubiera pedido cancelar, porque nada
+            // dentro del loop miraba el token. Se chequea al entrar y entre cada objeto del grupo.
+            cancellationToken.ThrowIfCancellationRequested();
+
             var list = actions?.ToList() ?? new List<ToolCallEntry>();
             var result   = new DryRunResult { DryRunNivel = "fuerte" };
 
@@ -88,10 +369,144 @@ namespace GxBrain.Sentinel.Execution
                     groupTypes[objName] = groupTypes[objName] ?? atype;
             }
 
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            // DEPENDENCIAS REALES — grupos elegibles (ver IsRealDependencyEligible) se validan en su
+            // propio temporal y, si pasan, se COMPROMETEN REALES de inmediato (create/Save contra la
+            // KB real, con su nombre real) — antes de tocar el resto del plan. Así, cuando le toque el
+            // turno a un objeto NUEVO del mismo plan que referencia esta dependencia (Pasada 1/2 más
+            // abajo), la referencia ya existe de VERDAD con su nombre real — no hace falta simularla ni
+            // renombrarla. Si CUALQUIER otro grupo del plan falla más adelante, todo lo comprometido acá
+            // se revierte (ver RollbackRealDependencyCommits) — el plan es todo o nada.
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            var simulatedGroupNames = new List<string>();
+            var realDependencyCommits = new List<RealDependencyCommit>();
+            bool realDependencyFailed = false;
+
             foreach (var objName in groupActions.Keys)
             {
-                var objType       = groupTypes[objName];
-                var groupList     = groupActions[objName];
+                var groupList = groupActions[objName];
+                if (!IsRealDependencyEligible(groupList))
+                {
+                    simulatedGroupNames.Add(objName);
+                    continue;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (realDependencyFailed)
+                {
+                    // Un grupo anterior de este mismo bloque ya falló — no tiene sentido comprometer más
+                    // dependencias reales de un plan que de todos modos no va a validar completo.
+                    simulatedGroupNames.Add(objName);
+                    continue;
+                }
+
+                var objType = groupTypes[objName] ?? ResolveExistingObjectType(objName, session);
+                if (string.IsNullOrWhiteSpace(objType))
+                {
+                    // No se pudo resolver el tipo real — no se puede comprometer como dependencia real
+                    // con confianza; cae al mecanismo de simulación de siempre para este grupo.
+                    simulatedGroupNames.Add(objName);
+                    continue;
+                }
+
+                var error = TryValidateAndCommitRealDependency(objName, objType, groupList, session,
+                    cancellationToken, out var commit);
+                if (error != null)
+                {
+                    result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(error, TempPrefix + objName, objName)}");
+                    result.GroupActionsHash[objName] = ComputeGroupHash(groupList);
+                    result.GroupErrors[objName] = new List<string> { result.Errores[result.Errores.Count - 1] };
+                    realDependencyFailed = true;
+                    continue;
+                }
+
+                realDependencyCommits.Add(commit);
+                result.GroupActionsHash[objName] = ComputeGroupHash(groupList);
+                result.GroupErrors[objName] = new List<string>();
+            }
+
+            if (realDependencyFailed)
+            {
+                RollbackRealDependencyCommits(realDependencyCommits, session);
+                result.Executable = false;
+                Log.Info($"[DryRun fuerte] ejecutable={result.Executable}, errores={result.Errores.Count}.");
+                return result;
+            }
+
+            // Mapa global nombre-real→nombre-temporal SOLO para los grupos SIMULADOS (objetos nuevos, o
+            // existentes con cambios que no se pueden comprometer reales de antemano — ver
+            // IsRealDependencyEligible). Las dependencias reales de arriba NO entran acá a propósito: ya
+            // existen de verdad con su nombre real, así que una referencia a ellas desde el código de un
+            // grupo simulado debe quedar TAL CUAL está (sería un bug renombrarla a un temporal que ya no
+            // hace falta). Bug real, reproducido 2026-07-19 (AsignacionViaje/ApruebaViaje): un Procedure
+            // NUEVO que referencia un atributo agregado a una Transaction YA EXISTENTE (solo se modifica,
+            // no se crea) en el MISMO plan fallaba siempre en el DryRun — la Transaction modificada
+            // quedaba con su nombre REAL en el código del Procedure nuevo, que no tiene ese atributo (el
+            // atributo nuevo solo existía en la copia temporal AISLADA de la Transaction, ya borrada para
+            // cuando le tocaba el turno al Procedure). Ahora ese caso ya no necesita mapa: la Transaction
+            // se comprometió real arriba.
+            var objectRenameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var gObjName in simulatedGroupNames)
+                objectRenameMap[gObjName] = TempPrefix + gObjName;
+
+            // Mapa global nombre-real→nombre-temporal de los atributos que ALGÚN grupo SIMULADO de este
+            // plan va a crear — antes era local a cada grupo (attrRenameMap dentro del loop), así que
+            // una referencia desde OTRO objeto del mismo plan nunca se enteraba de este renombre (mismo
+            // bug de fondo que el de objectRenameMap arriba, pero a nivel atributo). Se arma ANTES de
+            // procesar cualquier grupo, escaneando las acciones de los grupos SIMULADOS únicamente.
+            var globalAttrRenameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var gObjName in simulatedGroupNames)
+            {
+                foreach (var a in groupActions[gObjName])
+                {
+                    if (!string.Equals(ToolNameNormalizer.Normalize(a.Tool), "add_transaction_attribute", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var dt = GetParam(a, "dataType");
+                    var an = GetParam(a, "attributeName");
+                    if (!string.IsNullOrWhiteSpace(dt) && !string.IsNullOrWhiteSpace(an))
+                        globalAttrRenameMap[an] = TempPrefix + an;
+                }
+            }
+
+            var groupStates = new Dictionary<string, GroupDryRunState>(StringComparer.OrdinalIgnoreCase);
+
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            // PASADA 1 — crear (o sembrar, si es modificación) los objetos SIMULADOS del plan (ver
+            // arriba: las dependencias reales elegibles ya se comprometieron real y quedaron afuera de
+            // esta lista) y aplicarles SOLO su metadata (variables/atributos/niveles). Ningún temporal se
+            // borra todavía: queda vivo para la Pasada 2, así una referencia cruzada de OTRO objeto
+            // SIMULADO del mismo plan encuentra el cambio pendiente ya "grabado" (Save() real, aunque con
+            // nombre temporal) en vez de nada. Para referencias a una dependencia real (arriba) no hace
+            // falta nada de esto: ya existe de verdad con su nombre real.
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            foreach (var objName in simulatedGroupNames)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var objType     = groupTypes[objName];
+                var groupList   = groupActions[objName];
+                var actionsHash = ComputeGroupHash(groupList);
+                var state = new GroupDryRunState { ActionsHash = actionsHash, ErrorsBeforeGroup = result.Errores.Count };
+                groupStates[objName] = state;
+
+                // Grupo IDÉNTICO (mismo objName, mismas acciones) a una corrida ANTERIOR pasada en
+                // 'previousResult' — reusar su resultado sin tocar el SDK. Ver comentario en la firma
+                // del método para el bug de performance real que esto resuelve.
+                if (previousResult != null
+                    && previousResult.GroupActionsHash.TryGetValue(objName, out var prevHash)
+                    && string.Equals(prevHash, actionsHash, StringComparison.Ordinal))
+                {
+                    previousResult.GroupErrors.TryGetValue(objName, out var cachedErrors);
+                    if (cachedErrors != null && cachedErrors.Count > 0)
+                        result.Errores.AddRange(cachedErrors);
+                    result.GroupActionsHash[objName] = actionsHash;
+                    result.GroupErrors[objName] = cachedErrors ?? new List<string>();
+                    Log.Debug($"[DryRun] Grupo '{objName}' sin cambios desde la corrida anterior — " +
+                              $"sandbox no recreado, resultado reusado ({cachedErrors?.Count ?? 0} error(es)).");
+                    state.SkipPassB = true;
+                    continue;
+                }
 
                 if (string.IsNullOrWhiteSpace(objType))
                 {
@@ -108,49 +523,28 @@ namespace GxBrain.Sentinel.Execution
                     {
                         var cheap = Validate(session, groupList);
                         foreach (var err in cheap.Errores) result.Errores.Add(err);
+                        result.GroupActionsHash[objName] = actionsHash;
+                        result.GroupErrors[objName] = result.Errores.Skip(state.ErrorsBeforeGroup).ToList();
+                        state.SkipPassB = true;
                         continue;
                     }
                 }
+                state.ObjType = objType;
 
                 var tempName = TempPrefix + objName;
-                bool created = false;
-                bool isModification = !groupList.Any(a =>
+                state.TempName = tempName;
+                state.IsModification = !groupList.Any(a =>
                     string.Equals(ToolNameNormalizer.Normalize(a.Tool), "create_object", StringComparison.OrdinalIgnoreCase));
-                // Bug real, reproducido (Proveedor/ProveedorId): a diferencia de los objetos (Procedure,
-                // WebPanel, etc.), los atributos de Transaction/BC son GLOBALES a la KB — add_transaction_
-                // attribute los crea con su nombre REAL definitivo (RemapName solo remapea 'objectName',
-                // nunca 'attributeName'), aunque el objeto que los recibe sea el temporal GxBTemp_. El
-                // DryRun terminaba dejando el atributo real "ProveedorId" creado y huérfano en la KB —
-                // la limpieza de abajo solo borraba el atributo llave auto-generado "{tempName}Id", no
-                // los agregados explícitamente por el plan. Cuando la aplicación real intentaba crear ese
-                // mismo atributo, ya existía (creado por SU PROPIO DryRun) y fallaba. Se trackean acá los
-                // atributos realmente CREADOS (no los que ya existían) para borrarlos al final, igual que
-                // se borra el objeto temporal.
-                var createdAttrNames = new List<string>();
-
-                // Bug real, reproducido (Factura/LineaSubtotal): un plan que CREA un atributo nuevo y lo
-                // usa en la MISMA rule (ej. add_transaction_attribute 'LineaSubtotal' + add_rule
-                // "LineaSubtotal = Cantidad * PrecioUnitario;") fallaba SIEMPRE en el DryRun, aunque el
-                // plan fuera perfecto — el atributo se crea en el temporal con nombre prefijado
-                // (GxBTemp_LineaSubtotal, ver más abajo) pero el texto de la rule sigue diciendo
-                // 'LineaSubtotal' sin prefijo, así que GeneXus no lo encuentra en el objeto temporal
-                // (src0265 'Invalid attribute') — un error de la VALIDACIÓN, no del plan. Sentinel entraba
-                // a "corregir" una rule que ya estaba bien, agotaba los 5 ciclos y el plan nunca se
-                // aplicaba. Se trackea acá el mapeo nombre-real→nombre-temporal para reescribir las
-                // referencias dentro del código de las acciones siguientes del mismo grupo.
-                var attrRenameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
                 // Bug real, el MÁS repetido de todo el historial del proyecto (151 ocurrencias en 11 días
                 // de log): dos ValidateStrong concurrentes sobre el MISMO objeto (ej. un reintento de
                 // Sentinel disparado mientras el intento anterior todavía no terminó de limpiar su propio
                 // temporal) colisionan sobre el mismo 'tempName' — uno crea, el otro lo encuentra "already
-                // exists", o uno borra el temporal que el otro seguía usando a mitad de validación. Sin
-                // este lock, CleanupResidualTemp() de arriba (limpieza proactiva) no alcanza: limpia ANTES
-                // de crear, pero no protege contra una segunda corrida empezando en el medio. Serializar
-                // por tempName convierte la carrera en una cola — la segunda validación simplemente espera
-                // a que la primera termine y limpie, en vez de pisarla.
-                lock (GetTempLock(tempName))
-                {
+                // exists", o uno borra el temporal que el otro seguía usando a mitad de validación. Este
+                // lock ahora se mantiene tomado desde ACÁ (Pasada 1) hasta la limpieza final (después de
+                // la Pasada 2) — Monitor.Enter/Exit manual en vez de 'lock(){}' porque el bloque ya no
+                // puede cerrarse dentro de esta misma iteración: el temporal sigue vivo para la Pasada 2.
+                System.Threading.Monitor.Enter(GetTempLock(tempName));
                 try
                 {
                     var createAction = groupList.FirstOrDefault(a =>
@@ -189,62 +583,59 @@ namespace GxBrain.Sentinel.Execution
 
                     if (!cr.Success)
                     {
+                        // Monitor.Exit NO se llama acá — 'state.Created' queda false y la limpieza final
+                        // (después de la Pasada 2) es la ÚNICA que libera este lock, para nunca liberarlo
+                        // dos veces (ver 'foreach (var kv in groupStates)' al final del método).
                         result.Errores.Add($"Temporal {objType}:{objName}: {SanitizeTempName(cr.Error, tempName, objName)}");
+                        result.GroupActionsHash[objName] = actionsHash;
+                        result.GroupErrors[objName] = result.Errores.Skip(state.ErrorsBeforeGroup).ToList();
+                        state.SkipPassB = true;
                         continue;
                     }
-                    created = true;
+                    state.Created = true;
 
                     // Para planes de modificación: copiar el estado actual del objeto real al temporal
                     // antes de aplicar el plan, para que GeneXus valide contra el estado real completo.
-                    if (isModification)
+                    if (state.IsModification)
                         SeedTemporaryWithExistingState(tempName, objType, objName, session);
 
-                    var orderedActions = OrderActionsForValidation(groupList);
-                    foreach (var a in orderedActions)
+                    var metadataActions = OrderActionsForValidation(groupList)
+                        .Where(a => MetadataTools.Contains(ToolNameNormalizer.Normalize(a.Tool)))
+                        .ToList();
+                    foreach (var a in metadataActions)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         var tool = ToolNameNormalizer.Normalize(a.Tool);
-                        if (string.Equals(tool, "create_object", StringComparison.OrdinalIgnoreCase))
-                            continue;   // ya se creó arriba
-                        // restore_object tiene efecto PERMANENTE y real (importa un XPZ con overwrite=true
-                        // y marca una fila de la papelera como restaurada) — no es código a validar contra
-                        // GeneXus. Invocarla acá contra el objeto temporal (RemapName la apunta a
-                        // 'GxBTemp_<nombre>') restauraba de verdad basura de la papelera (residuos
-                        // GxBTemp_ de corridas anteriores) en cada re-validación del plan, consumiendo esas
-                        // filas — bug real, reproducido: 4 restauraciones reales por error, el objeto que
-                        // el usuario pidió restaurar nunca se tocó. restore_object no necesita simulación:
-                        // se trata como create_object, se saltea acá y se ejecuta directo al aplicar.
-                        if (string.Equals(tool, "restore_object", StringComparison.OrdinalIgnoreCase))
-                            continue;
                         var pars = RemapName(a.Parameters, objName, tempName);
-                        // Reescribe referencias a atributos ya renombrados (ver attrRenameMap arriba)
-                        // dentro del código de ESTA acción (rule/eventCode/content), ANTES de aplicar el
-                        // prefijo del atributo que esta misma acción pueda estar creando.
-                        pars = RemapAttributeReferences(pars, attrRenameMap);
+                        // Reescribe referencias a atributos ya renombrados por CUALQUIER grupo de este
+                        // plan (mapa GLOBAL, ver arriba) dentro del código de ESTA acción, ANTES de
+                        // aplicar el prefijo del atributo que esta misma acción pueda estar creando.
+                        pars = RemapAttributeReferences(pars, globalAttrRenameMap);
+                        // Reescribe referencias a OTROS objetos que este mismo plan también toca (mapa
+                        // GLOBAL, ver arriba) — ej. New(OtraTransaccion) o Call(OtroProcedure,...).
+                        pars = RemapObjectReferences(pars, objectRenameMap);
                         // Bug real, reproducido (Proveedor/ProveedorNombre/ProveedorRUC): los atributos que
                         // el plan crea de cero durante este DryRun quedaban con su nombre REAL (final) todo
                         // el rato que dura la validación — RemapName solo tocaba 'objectName', nunca
-                        // 'attributeName'. Un atributo global con nombre real, aunque sea unos milisegundos,
-                        // es visible/colisionable para cualquier otra validación en paralelo. Se prefija
-                        // también el nombre del atributo con GxBTemp_, igual que el objeto — pero SOLO
-                        // cuando 'dataType' viene presente (atributo nuevo); si no trae dataType, es una
-                        // referencia a un atributo global YA EXISTENTE que hay que dejar tal cual (leerlo,
-                        // no crear un duplicado temporal que no existe).
+                        // 'attributeName'. Se prefija también el nombre del atributo con GxBTemp_, igual
+                        // que el objeto — pero SOLO cuando 'dataType' viene presente (atributo nuevo); si
+                        // no trae dataType, es una referencia a un atributo global YA EXISTENTE que hay
+                        // que dejar tal cual.
                         if (string.Equals(tool, "add_transaction_attribute", StringComparison.OrdinalIgnoreCase)
                             && pars.TryGetValue("dataType", out var dt) && dt != null && !string.IsNullOrWhiteSpace(dt.ToString())
                             && pars.TryGetValue("attributeName", out var an) && an != null && !string.IsNullOrWhiteSpace(an.ToString()))
                         {
-                            var realAttrName = an.ToString();
-                            pars["attributeName"] = TempPrefix + realAttrName;
-                            attrRenameMap[realAttrName] = TempPrefix + realAttrName;
+                            pars["attributeName"] = TempPrefix + an.ToString();
                         }
                         var r = _tools.Invoke(tool, pars, session);
                         if (!r.Success)
                         {
                             result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(r.Error, tempName, objName)}");
+                            state.SkipPassB = true;
                             break;
                         }
                         // Atributo global creado de verdad (no uno que ya existía) — anotarlo para
-                        // borrarlo en la limpieza. Solo si 'attributeCreated'=true: uno preexistente
+                        // borrarlo en la limpieza final. Solo si 'attributeCreated'=true: uno preexistente
                         // NO se toca, sería borrar datos reales del usuario.
                         if (string.Equals(tool, "add_transaction_attribute", StringComparison.OrdinalIgnoreCase) && r.Data != null)
                         {
@@ -255,81 +646,201 @@ namespace GxBrain.Sentinel.Execution
                                 {
                                     var createdAttrName = jo.Value<string>("attributeName");
                                     if (!string.IsNullOrWhiteSpace(createdAttrName))
-                                        createdAttrNames.Add(createdAttrName);
+                                        state.CreatedAttrNames.Add(createdAttrName);
                                 }
                             }
                             catch (Exception ex) { Log.Warn($"[DryRun] No se pudo leer attributeCreated de add_transaction_attribute: {ex.Message}"); }
                         }
                     }
                 }
+                catch (OperationCanceledException)
+                {
+                    // Botón "Detener" — no es un error de validación, debe propagarse tal cual para que
+                    // el llamador (Sentinel/ValidateAndCorrect) lo distinga de un fallo real. La limpieza
+                    // final (después de este método) recorre igual todos los estados creados hasta acá.
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    result.Errores.Add($"DryRun '{objName}': {SanitizeTempName(ex.Message, tempName, objName)}");
+                    state.SkipPassB = true;
+                }
+            }
+
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            // PASADA 2 — recién ahora se aplica el CÓDIGO (SourcePart/EventsPart/RulesPart, add_rule,
+            // add_event) de cada objeto SIMULADO. Todos sus temporales de la Pasada 1 siguen vivos, así
+            // que cualquier referencia cruzada a un atributo/objeto de OTRO grupo SIMULADO del mismo plan
+            // ya existe grabada (aunque sea con nombre temporal) — nunca "en la nada". Una referencia a
+            // una dependencia real (comprometida arriba, antes de la Pasada 1) tampoco necesita nada de
+            // esto: ya existe de verdad.
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            foreach (var objName in simulatedGroupNames)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!groupStates.TryGetValue(objName, out var state) || state.SkipPassB) continue;
+
+                var groupList = groupActions[objName];
+                var tempName  = state.TempName;
+                var objType   = state.ObjType;
+
+                try
+                {
+                    var codeActions = OrderActionsForValidation(groupList)
+                        .Where(a =>
+                        {
+                            var tool = ToolNameNormalizer.Normalize(a.Tool);
+                            if (string.Equals(tool, "create_object", StringComparison.OrdinalIgnoreCase)) return false;   // ya se creó en Pasada 1
+                            if (string.Equals(tool, "restore_object", StringComparison.OrdinalIgnoreCase)) return false;  // ver comentario histórico abajo
+                            return !MetadataTools.Contains(tool); // ya se aplicó en Pasada 1
+                        })
+                        .ToList();
+
+                    foreach (var a in codeActions)
+                    {
+                        // Botón "Detener": cada iteración es una llamada DISCRETA al SDK (un solo
+                        // Invoke ya terminado), nunca a mitad de un Save().
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var tool = ToolNameNormalizer.Normalize(a.Tool);
+                        var pars = RemapName(a.Parameters, objName, tempName);
+                        pars = RemapAttributeReferences(pars, globalAttrRenameMap);
+                        pars = RemapObjectReferences(pars, objectRenameMap);
+                        var r = _tools.Invoke(tool, pars, session);
+                        if (!r.Success)
+                        {
+                            result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(r.Error, tempName, objName)}");
+                            break;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     result.Errores.Add($"DryRun '{objName}': {SanitizeTempName(ex.Message, tempName, objName)}");
                 }
                 finally
                 {
-                    if (created)
+                    result.GroupActionsHash[objName] = state.ActionsHash;
+                    result.GroupErrors[objName] = result.Errores.Skip(state.ErrorsBeforeGroup).ToList();
+                }
+            }
+
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            // LIMPIEZA FINAL — borra TODOS los temporales creados en la Pasada 1 (y sus atributos
+            // globales), ahora que ya no hace falta que sigan vivos, y libera los locks tomados arriba.
+            // restore_object (ver Pasada 2): NO se simula — se salteó en ambas pasadas y se ejecuta
+            // directo al aplicar el plan real, porque tiene efecto permanente (importa un XPZ real).
+            //
+            // Bug real, reproducido (2026-07-19, TotalPesoViaje/ValidarCapacidadCamion — el segundo
+            // llama al primero): al mantener TODOS los temporales vivos hasta el final (a propósito, ver
+            // Pasada 1/2 más arriba), borrarlos en orden arbitrario (el de 'groupStates', sin relación
+            // con quién referencia a quién) intenta borrar 'GxBTmp_TotalPesoViaje' MIENTRAS
+            // 'GxBTmp_ValidarCapacidadCamion' (que lo llama) todavía existe — GeneXus rechaza el borrado
+            // con "Object(s) could not be deleted", dejando el temporal huérfano hasta la próxima
+            // limpieza proactiva. No se calcula el orden real de dependencia (requeriría parsear
+            // código, frágil) — en cambio, se reintenta en varias pasadas: cada vuelta borra lo que
+            // pueda, y los que fallan por depender de otro que YA se borró en esta misma vuelta se
+            // resuelven solos en la vuelta siguiente. Con N objetos, N vueltas alcanzan siempre
+            // (peor caso: una cadena lineal completa de dependencias).
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            var pendingCleanup = new List<GroupDryRunState>();
+            foreach (var kv in groupStates)
+            {
+                var state = kv.Value;
+                if (state.TempName == null) continue; // nunca tomó lock (cache-reuse/nivel barato)
+                if (!state.Created)
+                {
+                    // Lock tomado pero create_object falló o una excepción saltó antes de completarlo —
+                    // única liberación de este lock (ver rama '!cr.Success' de la Pasada 1).
+                    System.Threading.Monitor.Exit(GetTempLock(state.TempName));
+                    continue;
+                }
+                pendingCleanup.Add(state);
+            }
+
+            int maxAttempts = pendingCleanup.Count;
+            for (int attempt = 0; attempt < maxAttempts && pendingCleanup.Count > 0; attempt++)
+            {
+                var stillPending = new List<GroupDryRunState>();
+                foreach (var state in pendingCleanup)
+                {
+                    var tempName = state.TempName;
+                    var objType  = state.ObjType;
+                    var delResult = _tools.Invoke("delete_object", new Dictionary<string, object>
+                    {
+                        { "objectName", tempName },
+                        { "objectType", objType },
+                        { "confirm", true },
+                        { "skipRecycleBin", true }
+                    }, session);
+                    bool deleted = delResult != null && delResult.Success;
+                    if (!deleted)
+                    {
+                        // Puede fallar porque OTRO temporal de este mismo plan todavía lo referencia
+                        // (se resuelve solo en una vuelta siguiente) o por cualquier otra razón — no se
+                        // distingue el motivo, simplemente se reintenta hasta 'maxAttempts' vueltas.
+                        stillPending.Add(state);
+                        continue;
+                    }
+
+                    // Transaction/BC auto-generan su atributo llave "{tempName}Id" al crearse (ver
+                    // CreateObjectTool — se intentó sacar este auto-atributo pero GeneXus rechaza el
+                    // Save() de una Transaction sin ningún atributo, así que se mantiene). delete_object
+                    // del objeto NO lo borra en cascada (queda huérfano en el diccionario de la KB).
+                    if (string.Equals(objType, "Transaction", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(objType, "BC", StringComparison.OrdinalIgnoreCase))
                     {
                         try
                         {
-                            _tools.Invoke("delete_object", new Dictionary<string, object>
+                            var delAttr = _tools.Invoke("delete_object", new Dictionary<string, object>
                             {
-                                { "objectName", tempName },
-                                { "objectType", objType },
+                                { "objectName", tempName + "Id" },
+                                { "objectType", "Attribute" },
                                 { "confirm", true },
                                 { "skipRecycleBin", true }
                             }, session);
+                            if (delAttr != null && delAttr.Success)
+                                Log.Info($"[DryRun] Atributo llave residual '{tempName}Id' limpiado.");
                         }
-                        catch (Exception ex) { Log.Warn("[DryRun] No se pudo borrar temporal '" + tempName + "': " + ex.Message); }
-
-                        // Transaction/BC auto-generan su atributo llave "{tempName}Id" al crearse (ver
-                        // CreateObjectTool — se intentó sacar este auto-atributo pero GeneXus rechaza el
-                        // Save() de una Transaction sin ningún atributo, así que se mantiene). delete_object
-                        // del objeto NO lo borra en cascada (queda huérfano en el diccionario de la KB).
-                        // Limpieza explícita, best-effort.
-                        if (string.Equals(objType, "Transaction", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(objType, "BC", StringComparison.OrdinalIgnoreCase))
-                        {
-                            try
-                            {
-                                var delAttr = _tools.Invoke("delete_object", new Dictionary<string, object>
-                                {
-                                    { "objectName", tempName + "Id" },
-                                    { "objectType", "Attribute" },
-                                    { "confirm", true },
-                                    { "skipRecycleBin", true }
-                                }, session);
-                                if (delAttr != null && delAttr.Success)
-                                    Log.Info($"[DryRun] Atributo llave residual '{tempName}Id' limpiado.");
-                            }
-                            catch (Exception ex) { Log.Warn("[DryRun] No se pudo borrar atributo llave residual '" + tempName + "Id': " + ex.Message); }
-                        }
-
-                        // Atributos globales creados de verdad por add_transaction_attribute durante este
-                        // DryRun (nombre real, no temporal — ver comentario donde se llenan createdAttrNames).
-                        // Sin esto quedaban huérfanos en la KB y colisionaban con la aplicación real del
-                        // mismo plan (bug reproducido: "Attribute 'ProveedorId' already exists").
-                        foreach (var createdAttrName in createdAttrNames)
-                        {
-                            try
-                            {
-                                var delCreatedAttr = _tools.Invoke("delete_object", new Dictionary<string, object>
-                                {
-                                    { "objectName", createdAttrName },
-                                    { "objectType", "Attribute" },
-                                    { "confirm", true },
-                                    { "skipRecycleBin", true }
-                                }, session);
-                                if (delCreatedAttr != null && delCreatedAttr.Success)
-                                    Log.Info($"[DryRun] Atributo '{createdAttrName}' (creado por este DryRun) limpiado.");
-                                else
-                                    Log.Warn($"[DryRun] No se pudo limpiar atributo '{createdAttrName}': {delCreatedAttr?.Error}");
-                            }
-                            catch (Exception ex) { Log.Warn($"[DryRun] No se pudo borrar atributo '{createdAttrName}': {ex.Message}"); }
-                        }
+                        catch (Exception ex) { Log.Warn("[DryRun] No se pudo borrar atributo llave residual '" + tempName + "Id': " + ex.Message); }
                     }
+
+                    // Atributos globales creados de verdad por add_transaction_attribute durante este
+                    // DryRun (nombre real, no temporal). Sin esto quedaban huérfanos en la KB y
+                    // colisionaban con la aplicación real del mismo plan.
+                    foreach (var createdAttrName in state.CreatedAttrNames)
+                    {
+                        try
+                        {
+                            var delCreatedAttr = _tools.Invoke("delete_object", new Dictionary<string, object>
+                            {
+                                { "objectName", createdAttrName },
+                                { "objectType", "Attribute" },
+                                { "confirm", true },
+                                { "skipRecycleBin", true }
+                            }, session);
+                            if (delCreatedAttr != null && delCreatedAttr.Success)
+                                Log.Info($"[DryRun] Atributo '{createdAttrName}' (creado por este DryRun) limpiado.");
+                            else
+                                Log.Warn($"[DryRun] No se pudo limpiar atributo '{createdAttrName}': {delCreatedAttr?.Error}");
+                        }
+                        catch (Exception ex) { Log.Warn($"[DryRun] No se pudo borrar atributo '{createdAttrName}': {ex.Message}"); }
+                    }
+
+                    System.Threading.Monitor.Exit(GetTempLock(tempName));
                 }
-                }   // fin lock (GetTempLock(tempName))
+                pendingCleanup = stillPending;
+            }
+
+            // Si después de N vueltas (N = cantidad de objetos) todavía queda algo sin borrar, no es un
+            // problema de orden — es un fallo real (ej. el objeto quedó bloqueado por otra causa). Se
+            // loguea y se libera el lock igual: la próxima corrida lo encuentra y lo limpia proactivamente
+            // (CleanupResidualTemp, arriba), así que dejarlo sin liberar el lock sería peor (bloquearía
+            // toda validación futura de ese mismo objeto).
+            foreach (var stuck in pendingCleanup)
+            {
+                Log.Warn($"[DryRun] No se pudo borrar temporal '{stuck.TempName}' tras {maxAttempts} reintento(s) — queda residual, se limpiará en la próxima corrida.");
+                System.Threading.Monitor.Exit(GetTempLock(stuck.TempName));
             }
 
             // Acciones sin objectName (huérfanas) → nivel barato
@@ -340,9 +851,30 @@ namespace GxBrain.Sentinel.Execution
             }
 
             result.Executable = result.Errores.Count == 0;
+
+            // Si algún grupo SIMULADO (objeto nuevo, o modificación no elegible) falló, el plan completo
+            // no es válido — deshacer las dependencias reales comprometidas más arriba (ver
+            // RealDependencyCommit): un plan que no valida entero no debe dejar NADA real a medias.
+            if (!result.Executable && realDependencyCommits.Count > 0)
+                RollbackRealDependencyCommits(realDependencyCommits, session);
+
+            // Plan válido con dependencias reales comprometidas: informar al llamador QUÉ se comprometió
+            // (ver DryRunResult.RealDependencyCommits) para que pueda revertirlo si el usuario más tarde
+            // RECHAZA la tarjeta del plan — acá adentro no hay forma de saberlo, esta corrida ya terminó.
+            if (result.Executable)
+                foreach (var c in realDependencyCommits)
+                    result.RealDependencyCommits[c.ObjName] = new List<string>(c.CreatedAttrNames);
+
             Log.Info($"[DryRun fuerte] ejecutable={result.Executable}, errores={result.Errores.Count}.");
             return result;
         }
+
+        // Huella determinística de las acciones de un grupo (mismo objectName), para detectar entre
+        // ciclos de Sentinel si ese grupo cambió o no — ver 'previousResult' en ValidateStrong. Solo
+        // sirve para comparar contra una huella calculada de la MISMA forma (acá mismo) en otra
+        // corrida; no es un hash criptográfico ni estable entre versiones.
+        private static string ComputeGroupHash(List<ToolCallEntry> groupList) =>
+            JsonConvert.SerializeObject(groupList, Formatting.None);
 
         // Borra, best-effort, cualquier residuo del temporal ANTES de intentar crearlo: el objeto en sí
         // y, si es Transaction/BC, su atributo clave auto-generado ("{tempName}Id" — GLOBAL a la KB,
@@ -380,269 +912,6 @@ namespace GxBrain.Sentinel.Execution
             }
         }
 
-        // Parts de código por tipo de objeto. WebForm/Form/SDTPart/TablePart se omiten:
-        // son partes de estructura/layout compleja que no afectan la validación de código.
-        private static readonly Dictionary<string, string[]> CodePartsByType =
-            new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
-        {
-            { "Procedure",    new[] { "SourcePart", "RulesPart" } },
-            { "DataProvider", new[] { "SourcePart", "RulesPart" } },
-            { "Report",       new[] { "SourcePart", "RulesPart" } },
-            { "Transaction",  new[] { "RulesPart", "EventsPart" } },
-            { "WebPanel",     new[] { "RulesPart", "EventsPart" } },
-            { "Panel",        new[] { "RulesPart", "EventsPart" } },
-            { "BC",           new[] { "RulesPart", "EventsPart" } },
-        };
-
-        // Tool de lectura por nombre de Part.
-        private static readonly Dictionary<string, string> ReadToolByPart =
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            { "SourcePart", "get_source_part" },
-            { "RulesPart",  "get_rules_part"  },
-            { "EventsPart", "get_events_part" },
-        };
-
-        // Copia el estado actual (variables + parts de código) del objeto real al temporal,
-        // para que GeneXus valide el plan contra el estado completo del objeto, no contra uno vacío.
-        private void SeedTemporaryWithExistingState(string tempName, string objType, string realObjName, SessionContext session)
-        {
-            // 1. Variables (primitivas y basadas en atributo)
-            try
-            {
-                var r = _tools.Invoke("get_variables_part", new Dictionary<string, object>
-                {
-                    { "objectName", realObjName },
-                    { "objectType", objType }
-                }, session);
-
-                if (r.Success && r.Data != null)
-                {
-                    var jo   = r.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(r.Data));
-                    var vars = jo["variables"] as JArray;
-                    int seeded = 0;
-
-                    if (vars != null)
-                    {
-                        foreach (JObject v in vars)
-                        {
-                            var varName     = v.Value<string>("name");
-                            var dataType    = v.Value<string>("dataType");
-                            var length      = v.Value<int?>("length");
-                            var basedOnAttr = v.Value<string>("basedOnAttribute");
-
-                            if (string.IsNullOrWhiteSpace(varName)) continue;
-                            if (ImplicitVariables.Contains(varName)) continue;   // ya existe siempre, no copiar
-
-                            var pars = new Dictionary<string, object>
-                            {
-                                { "objectName",  tempName },
-                                { "objectType",  objType  },
-                                { "variableName", varName },
-                                { "description", "variable existente copiada para validación" },
-                                // Bug real, catastrófico, reproducido: add_variable exige 'columnTitle'
-                                // y este seed nunca lo mandaba — TODAS las variables fallaban al
-                                // copiarse, siempre, así que el objeto temporal de validación quedaba
-                                // vacío de variables en TODA modificación. El temporal es descartable
-                                // (nunca lo ve un usuario), así que el nombre de la variable alcanza.
-                                { "columnTitle", varName }
-                            };
-
-                            if (!string.IsNullOrWhiteSpace(basedOnAttr))
-                                pars["basedOnAttribute"] = basedOnAttr;
-                            else if (!string.IsNullOrWhiteSpace(dataType) && PrimitiveTypes.Contains(dataType))
-                            {
-                                pars["dataType"] = dataType;
-                                if (length.HasValue && length.Value > 0) pars["length"] = length.Value;
-                            }
-                            else
-                            {
-                                // SDT u otro tipo complejo: se omite (necesitaría LinkSdtType, no solo
-                                // dataType/length) — pero se avisa, para no perder de vista qué variables
-                                // reales quedaron afuera del temporal de validación.
-                                Log.Warn($"[DryRun] SeedTemp '{tempName}': variable '&{varName}' con tipo '{dataType}' no copiada (no es primitivo ni basado en atributo).");
-                                continue;
-                            }
-
-                            var addResult = _tools.Invoke("add_variable", pars, session);
-                            if (addResult.Success)
-                                seeded++;
-                            else
-                                // Bug real, reproducido: una variable real que no se pudo copiar al
-                                // temporal se perdía en silencio — el DryRun seguía "probando" contra
-                                // un objeto incompleto sin que nadie se enterara, y Sentinel terminaba
-                                // "corrigiendo" con un add_variable que después chocaba porque la
-                                // variable SÍ existía en el objeto real (duplicada).
-                                Log.Warn($"[DryRun] SeedTemp '{tempName}': no se pudo copiar variable '&{varName}' ({dataType}): {addResult.Error}");
-                        }
-                    }
-                    Log.Debug($"[DryRun] SeedTemp '{tempName}': {seeded} variables copiadas de '{realObjName}'.");
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"[DryRun] SeedTemp '{tempName}': error copiando variables: {ex.Message}");
-            }
-
-            // 2. Estructura de niveles (Table): el temporal nace con un solo nivel (creado por
-            // create_object). Si el objeto real tiene sub-niveles (ej. Factura → Líneas), cualquier
-            // acción del plan que apunte a un levelIndex>0 fallaba con "Nivel X no existe" aunque el
-            // plan fuera correcto — bug real, reproducido (Factura/Líneas, cálculo de Subtotal).
-            if (string.Equals(objType, "Transaction", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(objType, "BC", StringComparison.OrdinalIgnoreCase))
-            {
-                SeedTransactionLevels(tempName, objType, realObjName, session);
-            }
-
-            // 3. Parts de código (SourcePart, RulesPart, EventsPart según tipo)
-            if (!CodePartsByType.TryGetValue(objType ?? "", out var parts)) return;
-
-            foreach (var partName in parts)
-            {
-                if (!ReadToolByPart.TryGetValue(partName, out var readTool)) continue;
-                try
-                {
-                    var rp = _tools.Invoke(readTool, new Dictionary<string, object>
-                    {
-                        { "objectName", realObjName },
-                        { "objectType", objType }
-                    }, session);
-
-                    if (!rp.Success || rp.Data == null) continue;
-
-                    // El contenido viene en el campo "source", "rules" o "events" según la tool.
-                    var joP = rp.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(rp.Data));
-                    var content = joP.Value<string>("source")
-                               ?? joP.Value<string>("rules")
-                               ?? joP.Value<string>("events")
-                               ?? joP.Value<string>("content");
-
-                    if (string.IsNullOrWhiteSpace(content)) continue;
-
-                    _tools.Invoke("set_part_content", new Dictionary<string, object>
-                    {
-                        { "objectName", tempName },
-                        { "objectType", objType  },
-                        { "partName",   partName  },
-                        { "content",    content   }
-                    }, session);
-
-                    Log.Debug($"[DryRun] SeedTemp '{tempName}': {partName} copiado de '{realObjName}'.");
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn($"[DryRun] SeedTemp '{tempName}': error copiando {partName}: {ex.Message}");
-                }
-            }
-        }
-
-        // Clona los sub-niveles del objeto real (con su atributo clave) al temporal, y los atributos
-        // ya existentes de cada nivel (raíz incluida) — sin 'dataType', add_transaction_attribute
-        // reutiliza el atributo global real en vez de crear uno nuevo, así reglas que lo referencien
-        // (ej. Subtotal = Cantidad * Precio) validan contra un temporal completo. Solo corre si el
-        // objeto real tiene más de un nivel: para Transactions simples (caso más común) no cambia nada,
-        // se preserva el comportamiento anterior.
-        private void SeedTransactionLevels(string tempName, string objType, string realObjName, SessionContext session)
-        {
-            try
-            {
-                var lr = _tools.Invoke("get_transaction_levels", new Dictionary<string, object>
-                {
-                    { "objectName", realObjName },
-                    { "objectType", objType }
-                }, session);
-                if (!lr.Success || lr.Data == null) return;
-
-                var loJ = lr.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(lr.Data));
-                var levels = loJ["levels"] as JArray;
-                if (levels == null || levels.Count <= 1) return;   // solo raíz, nada que clonar
-
-                for (int idx = 0; idx < levels.Count; idx++)
-                {
-                    var levelName = levels[idx].Value<string>("levelName");
-
-                    var ar = _tools.Invoke("get_transaction_attributes", new Dictionary<string, object>
-                    {
-                        { "objectName", realObjName },
-                        { "objectType", objType },
-                        { "levelIndex", idx }
-                    }, session);
-                    if (!ar.Success || ar.Data == null) continue;
-
-                    var aoJ  = ar.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(ar.Data));
-                    var attrs = aoJ["attributes"] as JArray ?? new JArray();
-                    var keyAttr = attrs.FirstOrDefault(a => a.Value<bool>("isPrimaryKey"));
-
-                    if (idx == 0)
-                    {
-                        // Raíz: el temporal ya tiene su propia clave auto-generada (create_object) —
-                        // solo hace falta agregar los atributos NO clave del objeto real.
-                        foreach (var a in attrs)
-                        {
-                            if (a.Value<bool>("isPrimaryKey")) continue;
-                            SeedExistingAttribute(tempName, objType, idx, a, session);
-                        }
-                        continue;
-                    }
-
-                    // Sub-nivel: no existe todavía en el temporal — crearlo con su atributo clave real.
-                    if (keyAttr == null)
-                    {
-                        Log.Warn($"[DryRun] SeedTemp '{tempName}': nivel '{levelName}' sin atributo clave detectable — no se pudo clonar.");
-                        continue;
-                    }
-                    var keyName = keyAttr.Value<string>("name");
-
-                    var addLevel = _tools.Invoke("add_transaction_level", new Dictionary<string, object>
-                    {
-                        { "objectName", tempName },
-                        { "objectType", objType },
-                        { "levelName", levelName },
-                        { "keyAttributeName", keyName },
-                        { "parentLevelIndex", idx - 1 },
-                        { "description", $"Nivel {levelName} copiado para validación" }
-                    }, session);
-                    if (!addLevel.Success)
-                    {
-                        Log.Warn($"[DryRun] SeedTemp '{tempName}': no se pudo clonar nivel '{levelName}': {addLevel.Error}");
-                        continue;
-                    }
-
-                    foreach (var a in attrs)
-                    {
-                        if (string.Equals(a.Value<string>("name"), keyName, StringComparison.OrdinalIgnoreCase)) continue;
-                        SeedExistingAttribute(tempName, objType, idx, a, session);
-                    }
-                }
-
-                Log.Debug($"[DryRun] SeedTemp '{tempName}': {levels.Count - 1} sub-nivel(es) clonado(s) de '{realObjName}'.");
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"[DryRun] SeedTemp '{tempName}': error clonando niveles: {ex.Message}");
-            }
-        }
-
-        // Agrega un atributo YA EXISTENTE en la KB real a un nivel del temporal. Sin 'dataType',
-        // add_transaction_attribute busca el atributo global por nombre y lo reutiliza — no crea
-        // uno nuevo, así que no hay riesgo de colisión con el atributo real.
-        private void SeedExistingAttribute(string tempName, string objType, int levelIdx, JToken attrJson, SessionContext session)
-        {
-            var attrName = attrJson.Value<string>("name");
-            if (string.IsNullOrWhiteSpace(attrName)) return;
-
-            var r = _tools.Invoke("add_transaction_attribute", new Dictionary<string, object>
-            {
-                { "objectName", tempName },
-                { "objectType", objType },
-                { "attributeName", attrName },
-                { "levelIndex", levelIdx },
-                { "description", "atributo existente copiado para validación" },
-                { "columnTitle", attrName }
-            }, session);
-            if (!r.Success)
-                Log.Warn($"[DryRun] SeedTemp '{tempName}': no se pudo copiar atributo '{attrName}' a nivel {levelIdx}: {r.Error}");
-        }
 
         // Prioridad de parts en set_part_content: SourcePart debe guardarse ANTES que RulesPart
         // para evitar que GeneXus rechace el estado intermedio (p.ej. RulesPart con parm() nuevo
@@ -739,252 +1008,7 @@ namespace GxBrain.Sentinel.Execution
             return TempPrefixPattern.Replace(text, string.Empty);
         }
 
-        // Reemplaza el objectName original por el temporal en los parámetros de una action.
-        private static Dictionary<string, object> RemapName(Dictionary<string, object> pars, string origName, string tempName)
-        {
-            var copy = pars != null ? new Dictionary<string, object>(pars) : new Dictionary<string, object>();
-            foreach (var key in new[] { "objectName", "newObjectName", "targetObject" })
-            {
-                if (copy.TryGetValue(key, out var v) && v != null &&
-                    string.Equals(v.ToString(), origName, StringComparison.OrdinalIgnoreCase))
-                    copy[key] = tempName;
-            }
-            return copy;
-        }
 
-        // Claves de parámetro que llevan código GeneXus (rule/evento/part) donde una referencia a
-        // atributo aparece INCRUSTADA en texto libre — necesitan reemplazo por regex con \b.
-        private static readonly string[] CodeBearingParamKeys = { "rule", "eventCode", "content" };
-
-        // Claves de parámetro cuyo VALOR ES, completo, un nombre de atributo (no texto libre) —
-        // keyAttributeName (add_transaction_level), definedByAttribute (add_dataselector_condition),
-        // basedOnAttribute (add_variable/add_sdt_item). Reemplazo exacto, no regex.
-        private static readonly string[] ExactAttributeRefKeys =
-            { "keyAttributeName", "definedByAttribute", "basedOnAttribute" };
-
-        // Claves de parámetro con una LISTA de nombres de atributo separados por coma —
-        // columns (table_manage_index). Cada elemento se remapea por separado.
-        private static readonly string[] CommaListAttributeRefKeys = { "columns" };
-
-        // Reescribe, en TODOS los lugares donde puede aparecer una referencia a un atributo, los
-        // nombres que este mismo DryRun ya prefijó con GxBTemp_ (ver attrRenameMap en ValidateStrong):
-        // código incrustado (rule/eventCode/content), valor exacto (keyAttributeName/
-        // definedByAttribute/basedOnAttribute) y listas separadas por coma (columns). En el fondo, todo
-        // objeto/atributo que viaja al objeto temporal debe ajustarse a su nombre temporal en TODA
-        // referencia — no solo en la Part donde se lo crea. Sin esto, un plan que crea un atributo y lo
-        // usa en OTRA acción del mismo grupo (rule, nivel hijo, índice, condición de DataSelector, etc.)
-        // falla siempre en el temporal: el atributo existe como 'GxBTemp_X' pero la referencia sigue
-        // diciendo 'X' — un error de la VALIDACIÓN, no del plan real. \b evita reemplazos parciales
-        // (ej. 'LineaSubtotal' dentro de 'LineaSubtotal2').
-        private static Dictionary<string, object> RemapAttributeReferences(
-            Dictionary<string, object> pars, Dictionary<string, string> attrRenameMap)
-        {
-            if (attrRenameMap == null || attrRenameMap.Count == 0) return pars;
-
-            foreach (var key in CodeBearingParamKeys)
-            {
-                if (!pars.TryGetValue(key, out var v) || !(v is string code) || string.IsNullOrEmpty(code))
-                    continue;
-
-                var replaced = code;
-                foreach (var kv in attrRenameMap)
-                    replaced = System.Text.RegularExpressions.Regex.Replace(
-                        replaced, $@"\b{System.Text.RegularExpressions.Regex.Escape(kv.Key)}\b", kv.Value);
-
-                if (!string.Equals(replaced, code, StringComparison.Ordinal))
-                    pars[key] = replaced;
-            }
-
-            foreach (var key in ExactAttributeRefKeys)
-            {
-                if (pars.TryGetValue(key, out var v) && v != null
-                    && attrRenameMap.TryGetValue(v.ToString(), out var mapped))
-                    pars[key] = mapped;
-            }
-
-            foreach (var key in CommaListAttributeRefKeys)
-            {
-                if (!pars.TryGetValue(key, out var v) || !(v is string list) || string.IsNullOrEmpty(list))
-                    continue;
-
-                var parts = list.Split(',')
-                    .Select(c => attrRenameMap.TryGetValue(c.Trim(), out var mapped) ? mapped : c)
-                    .ToArray();
-                pars[key] = string.Join(",", parts);
-            }
-
-            return pars;
-        }
-
-        public DryRunResult Validate(SessionContext session, IEnumerable<ToolCallEntry> actions)
-        {
-            var result = new DryRunResult { DryRunNivel = "barato" };
-            if (actions == null) return result;
-
-            var list = actions.Where(a => a != null).ToList();
-            // Variables que el MISMO plan declara (primitivas + SDT). Se pasan a validate_part_syntax como
-            // 'pendingVariables' para validar el código contra el ESTADO FUTURO (con esas variables ya creadas).
-            var pendingVars = BuildPendingVariablesJson(list);
-
-            foreach (var action in list)
-            {
-                action.Tool = ToolNameNormalizer.Normalize(action.Tool);
-                try
-                {
-                    var error = ValidateCheap(action, session, pendingVars);
-                    if (!string.IsNullOrEmpty(error))
-                    {
-                        result.Errores.Add(error);
-                        Log.Warn($"[DryRun] '{action.Tool}' no validó: {error}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn($"[DryRun] excepción validando '{action.Tool}': {ex.Message}");
-                    // no se bloquea por una excepción del propio dry-run
-                }
-            }
-
-            result.Executable = result.Errores.Count == 0;
-            Log.Info($"[DryRun] Resultado: ejecutable={result.Executable}, errores={result.Errores.Count}.");
-            return result;
-        }
-
-        private string ValidateCheap(ToolCallEntry a, SessionContext session, string pendingVars)
-        {
-            var objName = GetParam(a, "objectName");
-            var objType = GetParam(a, "objectType");
-
-            switch (a.Tool)
-            {
-                case "create_object":
-                {
-                    // temporary=true crea en memoria sin guardar → valida la creación sin tocar la KB.
-                    var p = new Dictionary<string, object>(a.Parameters ?? new Dictionary<string, object>());
-                    p["temporary"] = true;
-                    var r = _tools.Invoke("create_object", p, session);
-                    return r.Success ? null : $"Crear {objType}:{objName}: {r.Error}";
-                }
-
-                case "add_event":      return ValidateSyntax(a, GetParam(a, "eventCode"), objName, objType, session, pendingVars, "EventsPart");
-                case "add_rule":       return ValidateSyntax(a, GetParam(a, "rule"),      objName, objType, session, pendingVars, "RulesPart");
-                case "set_part_content": return ValidateSyntax(a, GetParam(a, "content"), objName, objType, session, pendingVars, GetParam(a, "partName"));
-
-                // Sin validación de sintaxis aplicable en nivel barato, PERO igual hay que rechazar
-                // tools que no existen — antes cualquier nombre desconocido (ej. una tool alucinada por
-                // el LLM, como "question") pasaba en silencio por acá con Errores=0, y ese plan corrupto
-                // se colaba como si estuviera validado (bug real, verificado en log). Si es una tool
-                // real de GxBrain sin validación de sintaxis propia (add_variable, delete_object, etc.),
-                // sigue sin bloquear; solo bloquea lo que ni siquiera está registrado.
-                default:
-                    if (!string.IsNullOrEmpty(a.Tool) && !_knownToolNames.Contains(a.Tool))
-                        return $"Tool desconocida '{a.Tool}' — no es una tool real de GxBrain (posible alucinación del modelo).";
-                    return null;
-            }
-        }
-
-        private string ValidateSyntax(ToolCallEntry a, string code, string objName, string objType,
-            SessionContext session, string pendingVars, string partName = null)
-        {
-            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(objName))
-                return null;
-
-            var p = new Dictionary<string, object>
-            {
-                { "objectName", objName },
-                { "code", code }
-            };
-            if (!string.IsNullOrEmpty(objType)) p["objectType"] = objType;
-            if (!string.IsNullOrEmpty(partName)) p["partName"] = partName;
-            // Validar contra el estado futuro: las variables que el plan declara (clave del bug de Messages).
-            if (!string.IsNullOrWhiteSpace(pendingVars)) p["pendingVariables"] = pendingVars;
-
-            var r = _tools.Invoke("validate_part_syntax", p, session);
-
-            if (!r.Success)
-            {
-                // Si el objeto aún no existe (plan crea+modifica), validate_part_syntax no aplica acá:
-                // esos planes se validan en ValidateStrong contra un temporal. No bloquear.
-                var ferr = r.Error ?? string.Empty;
-                if (ferr.IndexOf("no existe", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    ferr.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    ferr.IndexOf("no encontrado", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    Log.Debug($"[DryRun] validate_part_syntax omitido para '{objName}' (objeto inexistente aún).");
-                    return null;
-                }
-                return $"{objType}:{objName}: {ferr}";
-            }
-
-            // La tool corrió OK: hay que LEER el resultado (isValid/hasErrors). Antes esto se ignoraba
-            // (solo se miraba r.Success) → el DryRun NUNCA detectaba errores de sintaxis. Este es el agujero.
-            if (!ResultIsValid(r.Data, out var errText))
-                return $"{objType}:{objName}: {errText}";
-
-            return null;
-        }
-
-        // Lee { isValid, hasErrors, errorText } del resultado de validate_part_syntax. Devuelve true si el
-        // código es válido; si no, expone el error real de GeneXus. Si no se puede leer, no bloquea.
-        private static bool ResultIsValid(object data, out string errText)
-        {
-            errText = null;
-            if (data == null) return true;
-            try
-            {
-                var jo = data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(data));
-                bool isValid   = jo.Value<bool?>("isValid") ?? true;
-                bool hasErrors = jo.Value<bool?>("hasErrors") ?? false;
-                if (isValid && !hasErrors) return true;
-
-                errText = jo.Value<string>("errorText");
-                if (string.IsNullOrWhiteSpace(errText)) errText = jo.Value<string>("fullText");
-                if (string.IsNullOrWhiteSpace(errText)) errText = "el código no es válido para GeneXus.";
-                return false;
-            }
-            catch { return true; }   // si el resultado no es legible, no bloquear por el propio dry-run
-        }
-
-        // Arma el JSON de pendingVariables a partir de las acciones del plan que declaran variables:
-        // add_variable (primitivas: dataType/length) y add_sdt_variable (SDT: sdtName/isCollection/sdtModule).
-        private static string BuildPendingVariablesJson(List<ToolCallEntry> actions)
-        {
-            var arr = new JArray();
-            foreach (var a in actions)
-            {
-                var tool = ToolNameNormalizer.Normalize(a?.Tool);
-                bool isPrimitive = string.Equals(tool, "add_variable", StringComparison.OrdinalIgnoreCase);
-                bool isSdt       = string.Equals(tool, "add_sdt_variable", StringComparison.OrdinalIgnoreCase);
-                if (!isPrimitive && !isSdt) continue;
-
-                var p = a.Parameters;
-                if (p == null) continue;
-
-                var varName = GetParam(a, "variableName");
-                if (string.IsNullOrWhiteSpace(varName)) continue;
-
-                var o = new JObject { ["variableName"] = varName };
-                if (isSdt)
-                {
-                    var sdtName = GetParam(a, "sdtName");
-                    if (!string.IsNullOrWhiteSpace(sdtName)) o["sdtName"] = sdtName;
-                    var sdtModule = GetParam(a, "sdtModule");
-                    if (!string.IsNullOrWhiteSpace(sdtModule)) o["sdtModule"] = sdtModule;
-                    var isColl = GetParam(a, "isCollection");
-                    if (!string.IsNullOrWhiteSpace(isColl) &&
-                        bool.TryParse(isColl, out var ic)) o["isCollection"] = ic;
-                }
-                else
-                {
-                    var dataType = GetParam(a, "dataType");
-                    if (!string.IsNullOrWhiteSpace(dataType)) o["dataType"] = dataType;
-                    var len = GetParam(a, "length");
-                    if (!string.IsNullOrWhiteSpace(len) && int.TryParse(len, out var li) && li > 0) o["length"] = li;
-                }
-                arr.Add(o);
-            }
-            return arr.Count == 0 ? null : arr.ToString(Formatting.None);
-        }
 
         private static string GetParam(ToolCallEntry a, string key)
         {

@@ -109,23 +109,26 @@ Procedure ProcesarPedido
 
 ## Sintaxis de control (obligatorio, error real reproducido)
 - `If <condición>` — SIN la palabra `then`. GeneXus NO es Basic/Pascal. Nunca escribir `If ... then`.
-- Cierra con `EndIf` (una palabra). `Else` es una palabra sola: para "else if" usar `ElseIf` (una sola
-  palabra, NUNCA "Else If" separado — cada `ElseIf`/`Else` abre un bloque que necesita su propio cierre
-  si se escriben por separado).
+- Cierra con `EndIf` (una palabra). `ElseIf` NO EXISTE (error real reproducido dos veces: GeneXus 18
+  U14 lo rechaza con `Invalid attribute 'ElseIf'`) — para "else if" hay que anidar un `If` propio
+  dentro del `Else`, con su propio `EndIf` de cierre.
 - Ejemplo correcto:
   ```genexus
   If &pMonto <= 0
       &oResultado = 0
-  ElseIf &pMonto <= 1000
-      &oResultado = &pMonto * 1.05
   Else
-      &oResultado = &pMonto * 1.10
+      If &pMonto <= 1000
+          &oResultado = &pMonto * 1.05
+      Else
+          &oResultado = &pMonto * 1.10
+      EndIf
   EndIf
   ```
 
 ## Errores comunes
 - `If ... then` (con "then") → GeneXus no tiene esa palabra clave, error de compilación real
-- `Else If` (dos palabras) en vez de `ElseIf` → error de compilación real
+- Escribir `ElseIf` (esa palabra clave NO EXISTE en GeneXus) → error de compilación real
+  (`Invalid attribute 'ElseIf'`); usar `Else` + `If` anidado, cada uno con su propio `EndIf`
 - Parm() en una línea → difícil de leer y mantener
 - Parámetros sin tipo → error de compilación
 - Parámetros sin prefijo &p/&o/&io → no se distingue dirección

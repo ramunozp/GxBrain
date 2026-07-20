@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Artech.Architecture.UI.Framework.Services;
 using Artech.Genexus.Common;
 using GxBrain.Core.Models;
+using GxBrain.Logging;
 using GxBrain.Nexus.Tools.Tools.Base;
 
 namespace GxBrain.Nexus.Tools.Tools.Ide
@@ -30,23 +31,23 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                     var targetModel = kb.DesignModel?.Environment?.TargetModel;
                     GxModel gxModel = null;
                     try { gxModel = targetModel?.GetAs<GxModel>(); }
-                    catch { /* no disponible */ }
+                    catch (Exception ex) { Log.Warn($"[get_kb_info] GxModel no disponible: {ex.Message}."); }
 
                     string generator = "unknown";
                     try { generator = gxModel?.Generator?.ToString() ?? "unknown"; }
-                    catch { }
+                    catch (Exception ex) { Log.Warn($"[get_kb_info] Generator no disponible: {ex.Message}."); }
 
                     string dbms = "unknown";
                     try { dbms = GetDbmsSafe(gxModel); }
-                    catch { }
+                    catch (Exception ex) { Log.Warn($"[get_kb_info] DBMS no disponible: {ex.Message}."); }
 
                     string platform = "unknown";
                     try { platform = targetModel?.TargetPath ?? generator; }
-                    catch { platform = generator; }
+                    catch (Exception ex) { Log.Warn($"[get_kb_info] Platform no disponible: {ex.Message}."); platform = generator; }
 
                     string mainLanguage = "unknown";
                     try { mainLanguage = GetLanguageSafe(gxModel); }
-                    catch { }
+                    catch (Exception ex) { Log.Warn($"[get_kb_info] Language no disponible: {ex.Message}."); }
 
                     return ToolResult.Ok(new
                     {
@@ -114,6 +115,8 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
             return "unknown";
         }
 
+        private static readonly GxLogger StaticLog = GxLogger.For(typeof(GetKbInfoTool));
+
         private static string GetGeneXusVersion()
         {
             try
@@ -137,7 +140,7 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { StaticLog.Warn($"[get_kb_info] No se pudo leer la versión de GeneXus del registro: {ex.Message}."); }
             return "18";
         }
     }

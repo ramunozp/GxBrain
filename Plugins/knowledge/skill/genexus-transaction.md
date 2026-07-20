@@ -21,7 +21,10 @@ Leer antes de actuar: `knowledge/rag/genexus-transaction-rag.md`
 1. `check_object_exists` (objectName, objectType: "Transaction") → verificar que no exista
 2. `create_object` (name, type: "Transaction", [folder])
 3. `get_transaction_attributes` → verificar estructura actual (debe estar vacía)
-4. `add_transaction_attribute` (name: `<TrnName>Id`, type: Numeric, isKey: true) → PK obligatoria
+4. `add_transaction_attribute` (name: `<TrnName>Id`, type: Numeric, isKey: true, description, columnTitle) → PK obligatoria.
+   Este atributo ya existe en la KB (auto-creado por `create_object`), pero igual hay que pasar
+   `description` y `columnTitle` en este llamado — se aplican igual sobre el atributo existente.
+   `columnTitle` debe ser el concepto más corto posible (ej: "Código"), no el nombre físico del atributo.
 5. `add_transaction_attribute` para atributo de descripción (name, type: VarChar)
 6. `add_transaction_attribute` para cada atributo adicional
 7. Para FK: `add_transaction_attribute` (name: `<RefTrn>Id`, type: deja vacío — hereda del referenciado)

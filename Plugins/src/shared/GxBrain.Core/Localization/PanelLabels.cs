@@ -55,6 +55,11 @@ namespace GxBrain.Core.Localization
                 ["generatingContext"] = Pick("Generando contexto…", "Generating context…", "Gerando contexto…"),
                 ["startChat"] = Pick("Iniciar chat", "Start chat", "Iniciar chat"),
                 ["stop"] = Pick("⏹ Detener", "⏹ Stop", "⏹ Parar"),
+                ["stopping"] = Pick("⏹ Deteniendo…", "⏹ Stopping…", "⏹ Parando…"),
+                ["stoppingWait"] = Pick(
+                    "Deteniendo… esperando el punto seguro para cortar todo.",
+                    "Stopping… waiting for the safe point to cut everything off.",
+                    "Parando… aguardando o ponto seguro para cortar tudo."),
                 ["copy"] = Pick("Copiar", "Copy", "Copiar"),
                 ["copyOk"] = Pick("OK", "OK", "OK"),
                 ["cached"] = Pick("CACHÉ", "CACHED", "CACHE"),

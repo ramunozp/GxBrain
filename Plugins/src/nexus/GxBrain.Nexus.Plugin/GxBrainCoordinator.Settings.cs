@@ -93,11 +93,18 @@ namespace GxBrain.Nexus.Plugin
                 _gxSettings.AgentModel = _model;
                 _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
             }
+            _reasoningEffort = string.IsNullOrWhiteSpace(_gxSettings.ReasoningEffort) ? "medium" : _gxSettings.ReasoningEffort;
             _toneId     = string.IsNullOrWhiteSpace(_gxSettings.Tone) ? "default" : _gxSettings.Tone;
             _language   = string.IsNullOrWhiteSpace(_gxSettings.Language) ? "es" : _gxSettings.Language;
             _readonly   = _gxSettings.ReadOnly;
             NLogConfigurator.SetEnabled(_gxSettings.EnableLogging);
             _tone       = ResolveToneText(_toneId, _language);
+            // Sin truncar y en una sola línea propia — pedido explícito del usuario (2026-07-19): el
+            // JSON completo de settings que viaja a initSettings/initSettings queda cortado en el log de
+            // JS (gxOnMsg:str[...]), así que ChatModel/AgentModel reales nunca se veían enteros ahí.
+            // Esta línea es la fuente de verdad de qué modelo usa cada tipo de llamada al arrancar/
+            // recargar settings.
+            Log.Info($"[GxBrain] Settings cargados: ChatModel='{_model}' AgentModel='{_agentModel}' ReasoningEffort='{_reasoningEffort}'.");
         }
 
         // Normaliza a "es"/"en"/"pt" — mismo criterio que langKey() del lado JS.
@@ -155,7 +162,7 @@ namespace GxBrain.Nexus.Plugin
                     var arr = JsonConvert.DeserializeObject<List<string>>(json);
                     if (arr != null && arr.Count > 0) { def.ThinkingPhrases = arr; return; }
                 }
-                catch { }
+                catch (Exception ex) { Log.Warn("[GxBrain] ReadThinkingPhrases: JSON de frases corrupto en BD: " + ex.Message); }
             }
 
             def.ThinkingPhrases = def.ThinkingFallbacks.Count > 0
@@ -184,6 +191,7 @@ namespace GxBrain.Nexus.Plugin
                             SessionId = _chatSessionId ?? _session.SessionId,
                             AgentType = null,
                             Model = _model,
+                            Purpose = "thinking-phrases",
                         };
                         var oldTimeout = _llmClient.TimeoutSeconds;
                         _llmClient.TimeoutSeconds = 15;
@@ -261,10 +269,18 @@ namespace GxBrain.Nexus.Plugin
                 var j = JObject.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
 
                 var chatModel = (string)j["chatModel"];
-                if (!string.IsNullOrWhiteSpace(chatModel)) { _model = chatModel; _gxSettings.ChatModel = chatModel; }
+                if (!string.IsNullOrWhiteSpace(chatModel) && chatModel != _model)
+                {
+                    Log.Info($"[GxBrain] ChatModel cambiado desde Ajustes: '{_model}' → '{chatModel}'.");
+                    _model = chatModel; _gxSettings.ChatModel = chatModel;
+                }
 
                 var agentModel = (string)j["agentModel"];
-                if (agentModel != null) { _agentModel = agentModel; _gxSettings.AgentModel = agentModel; }
+                if (agentModel != null && agentModel != _agentModel)
+                {
+                    Log.Info($"[GxBrain] AgentModel cambiado desde Ajustes: '{_agentModel}' → '{agentModel}'.");
+                    _agentModel = agentModel; _gxSettings.AgentModel = agentModel;
+                }
 
                 // Idioma ANTES que tono: EnsureThinkingPhrases (más abajo) usa _language para generar/
                 // leer el caché correcto — si corriera con el idioma viejo, seguiría trayendo frases del
@@ -361,6 +377,7 @@ namespace GxBrain.Nexus.Plugin
             var o = new JObject
             {
                 ["agentModel"]      = string.IsNullOrWhiteSpace(_agentModel) ? (_model ?? "") : _agentModel,
+                ["reasoningEffort"] = string.IsNullOrWhiteSpace(_reasoningEffort) ? "medium" : _reasoningEffort,
                 ["tone"]            = _toneId,
                 ["tonePreview"]     = ui != null && ui.ContainsKey("tone_preview") ? ui["tone_preview"] : "",
                 ["language"]        = _language,

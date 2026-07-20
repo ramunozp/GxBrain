@@ -11,5 +11,6 @@
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <ProjectReference Include="..\..\shared\GxBrain.Core\GxBrain.Core.csproj" />
+    <ProjectReference Include="..\..\shared\GxBrain.Logging\GxBrain.Logging.csproj" />
   </ItemGroup>
 </Project>

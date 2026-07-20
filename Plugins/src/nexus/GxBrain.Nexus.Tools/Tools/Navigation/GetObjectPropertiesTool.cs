@@ -62,7 +62,8 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                     foreach (var p in obj.Properties)
                     {
                         object val = null;
-                        try { val = p.Value; } catch { }
+                        try { val = p.Value; }
+                        catch (Exception exVal) { Log.Warn($"No se pudo leer el valor de la propiedad '{p.Name}': {exVal.Message}"); }
                         all.Add(new
                         {
                             name = p.Name,
