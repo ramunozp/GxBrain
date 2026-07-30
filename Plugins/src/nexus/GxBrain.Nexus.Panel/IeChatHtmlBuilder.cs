@@ -27,10 +27,10 @@ namespace GxBrain.Nexus.Panel
 
             // Scrollbars — pedido explícito del usuario (2026-07-19): TODAS las barras de scroll (vertical
             // Y horizontal) del panel deben verse con el mismo estilo oscuro del chat, no la barra gris
-            // default del control WebView2/IE. Antes solo #hist tenía estilo propio (y solo vertical) —
+            // default del control. Antes solo #hist tenía estilo propio (y solo vertical) —
             // las burbujas de código (.a .bbl pre) y tablas con scroll horizontal quedaban con la barra
             // nativa, que desentonaba. Regla genérica para CUALQUIER elemento con scroll (Firefox: scrollbar-
-            // width/color; Chromium/WebView2: ::-webkit-scrollbar) — cubre horizontal y vertical por igual,
+            // width/color; Chromium: ::-webkit-scrollbar) — cubre horizontal y vertical por igual,
             // sin tener que repetir la regla por cada contenedor scrolleable presente o futuro.
             s.Append("*{scrollbar-width:thin;scrollbar-color:#45475a #1e1e2e}");
             s.Append("*::-webkit-scrollbar{width:10px;height:10px}");
@@ -71,6 +71,18 @@ namespace GxBrain.Nexus.Panel
             s.Append(".a .bbl details>summary:hover{color:#b4befe}");
             s.Append(".a .bbl details ul{list-style:none;padding-left:18px;margin:2px 0;border-left:1px solid rgba(69,71,90,.6)}");
             s.Append(".a .bbl details li{font-size:12px;padding:1px 0;color:#cdd6f4}");
+
+            // Tarjetas de agente colapsadas (ver PostAgentMessageCollapsed en GxBrainCoordinator.Agents.cs).
+            // Toggle manual por JS (toggleAgentCollapse más abajo), NO <details>/<summary> nativo — el
+            // motor real de este panel (control WebBrowser embebido, IE11) no lo soporta, verificado
+            // contra fuentes reales antes de asumirlo (2026-07-22).
+            s.Append(".agent-collapse{margin:2px 0}");
+            s.Append(".agent-collapse-summary{cursor:pointer;color:#9399b2;font-size:12px;padding:2px 0;-webkit-user-select:none;user-select:none}");
+            s.Append(".agent-collapse-summary:hover{color:#cdd6f4}");
+            s.Append(".agent-collapse-arrow{display:inline-block;-ms-transition:-ms-transform .15s ease;transition:transform .15s ease}");
+            s.Append(".agent-collapse.open .agent-collapse-arrow{-ms-transform:rotate(90deg);transform:rotate(90deg)}");
+            s.Append(".agent-collapse-detail{display:none;padding:4px 0 2px 14px;color:#cdd6f4;font-size:13px}");
+            s.Append(".agent-collapse.open .agent-collapse-detail{display:block}");
 
             // Plan
             s.Append(".pr{margin-top:8px}");
@@ -141,9 +153,37 @@ namespace GxBrain.Nexus.Panel
 
             // Avisos dinámicos (video nuevo / actualización disponible) — ocultos hasta que llegue
             // al menos un aviso vía SendToJs (type='notice').
-            s.Append("#noticesArea{display:none;text-align:center;padding:4px 12px 8px}");
-            s.Append("#noticesArea a{display:block;font-size:11px;color:#89b4fa;text-decoration:none;margin:2px 0}");
+            // position:relative + z-index explícito: sin esto, #welcomeScreen (position:absolute,
+            // top:0/bottom:0/left:0/right:0, SIN background) queda apilado ARRIBA de este div aunque
+            // venga después en el HTML — es transparente, así que el texto del aviso se veía igual,
+            // pero los clicks los recibía la caja invisible de #welcomeScreen, nunca el <a> real de
+            // acá abajo (bug real, reportado: el aviso aparecía pero el click no hacía nada).
+            s.Append("#noticesArea{display:none;text-align:center;padding:4px 12px 8px;position:relative;z-index:10}");
+            s.Append("#noticesArea a{display:block;font-size:11px;color:#89b4fa;text-decoration:none;margin:2px 0;cursor:pointer}");
             s.Append("#noticesArea a:hover{text-decoration:underline}");
+
+            // Footer de agentes autónomos (Opción 3): barra compacta entre el chat y el input.
+            // Colapsado: "●● 2 agentes activos ▸" con dots animados.
+            // Expandido: lista de agentes con estado, click en ▴ o fuera colapsa.
+            // Nunca bloquea el input — el usuario puede seguir escribiendo.
+            s.Append("#agentFooter{position:absolute;bottom:52px;left:0;right:0;background:#1e1e2e;border-top:1px solid #313244;border-bottom:1px solid #313244;z-index:10;display:none}");
+            s.Append("#agentFooter.vis{display:block}");
+            s.Append("#agentFooterSummary{display:flex;align-items:center;padding:4px 12px;cursor:pointer;font-size:11px;color:#a6adc8;gap:6px;min-height:22px}");
+            s.Append("#agentFooterSummary:hover{background:#252536}");
+            s.Append("#agentFooterDots{display:flex;gap:3px;margin-right:2px}");
+            s.Append("#agentFooterDots .ad{width:5px;height:5px;border-radius:50%;background:#a6e3a1;opacity:0.3}");
+            s.Append("#agentFooterArrow{font-size:10px;color:#6c7086;margin-left:auto;transition:transform .2s}");
+            s.Append("#agentFooter.open #agentFooterArrow{transform:rotate(180deg)}");
+            s.Append("#agentFooterDetail{display:none;padding:0 12px 6px;max-height:180px;overflow-y:auto;font-size:11px}");
+            s.Append("#agentFooter.open #agentFooterDetail{display:block}");
+            s.Append(".agentRow{display:flex;align-items:center;padding:3px 0;color:#cdd6f4;gap:6px;border-top:1px solid #252537}");
+            s.Append(".agentRow:first-child{border-top:none}");
+            s.Append(".agentRow .arIcon{font-size:12px;width:16px;text-align:center;flex-shrink:0}");
+            s.Append(".agentRow .arName{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
+            s.Append(".agentRow .arObj{color:#89b4fa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
+            s.Append(".agentRow .arTime{color:#6c7086;margin-left:auto;white-space:nowrap;flex-shrink:0}");
+            s.Append(".agentRow.done .arIcon{color:#a6e3a1}.agentRow.done .arTime{color:#a6e3a1}");
+            s.Append(".agentRow.wait{color:#6c7086}.agentRow.wait .arIcon{color:#f9e2af}");
 
             // Disclaimer overlay
             s.Append("#discOverlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:200}");
@@ -192,11 +232,12 @@ namespace GxBrain.Nexus.Panel
             s.Append("</div></div>");
 
             s.Append("<div id='noticesArea'></div>");
+            s.Append("<div id='agentFooter'><div id='agentFooterSummary' onclick='toggleAgentFooter()'><span id='agentFooterDots'></span><span id='agentFooterText'></span><span id='agentFooterArrow'>&#9650;</span></div><div id='agentFooterDetail'></div></div>");
 
             s.Append("<div id='hist'>");
             s.Append("<div class='thinking' id='thinkBubble'><span id='thinkText'>GxBrain est&#225; pensando...</span><span class='dot-ie' id='dot1'></span><span class='dot-ie' id='dot2'></span><span class='dot-ie' id='dot3'></span><div class='prog-track' id='progTrack'><div class='prog-fill' id='progFill'></div></div></div>");
             s.Append("</div>");
-            s.Append("<div id='gxver'>GxBrain " + version + "</div>");
+            s.Append("<div id='gxver'>&#129504; GxBrain " + version + "</div>");
 
             s.Append("<div id='ctxGate'>");
             s.Append("<div id='ctxNews'>Preparando el contexto de la KB…</div>");
@@ -271,8 +312,55 @@ namespace GxBrain.Nexus.Panel
 
             // State
             s.Append("var busy=false;var _pmap={};var _pseq=0;var _cfg={agentModel:'',reasoningEffort:'medium',tone:'default',language:'es',readonly:true,chatTimeoutSeconds:300,ui:{},tones:[]};");
-            s.Append("var _ctxReady=false;var _firstMsg=null;var _pendingHistory=null;var _chatStarted=false;");
+            s.Append("var _ctxReady=false;var _firstMsg=null;var _pendingHistory=null;var _chatStarted=false;var _pendingAgentMsgs=[];");
+            s.Append("var _agentStatusRunning=[];var _agentStatusWaiting=0;var _agentStatusTimer=null;");
+            // Tiempo transcurrido en vivo del aviso de agentes (#agentStatus) — pedido explícito del
+            // usuario (2026-07-22): antes el texto quedaba clavado igual sin importar si el agente
+            // seguía trabajando normal o estaba colgado de verdad (reproducido en vivo: 3 agentes en
+            // "esperando turno" sin cambio visible por 10+ minutos). Con el contador, una corrida
+            // realmente trabada se ve trabada (el número sigue subiendo solo, sin que nada más cambie).
+            s.Append("function fmtElapsed(ms){var sec=Math.max(0,Math.floor((Date.now()-ms)/1000));if(sec<60)return sec+'s';var m=Math.floor(sec/60);var r=sec%60;return m+'m '+r+'s'}");
+            // Footer de agentes (Opción 3): barra compacta entre chat e input.
+            // Colapsado: "●● 2 agentes activos ▸". Expandido: lista detallada.
+            // Auto-expande cuando arranca un agente, auto-colapsa a los 5s de inactividad.
+            // Defensa: si solo hay "waiting" sin "running" por más de 10s (bug de backend con
+            // DeferredCount stale), el footer se oculta para no quedar trabado para siempre.
+            s.Append("var _afTimer=null;var _afExpanded=false;var _afDotsAnim=0;var _afStaleSince=null;");
+            s.Append("function toggleAgentFooter(){_afExpanded=!_afExpanded;var f=document.getElementById('agentFooter');if(_afExpanded){f.className='vis open'}else{f.className='vis'}clearTimeout(_afTimer);if(!_afExpanded)_afTimer=null}");
+            s.Append("function renderAgentFooter(){if(!_chatStarted)return;var running=_agentStatusRunning||[];var waiting=_agentStatusWaiting||0;var f=document.getElementById('agentFooter');if(!f)return;");
+            // Defensa: si solo hay waiting sin running, trackear tiempo stale.
+            s.Append("if(!running.length&&waiting){if(!_afStaleSince)_afStaleSince=Date.now();if(Date.now()-_afStaleSince>10000){f.className='';f.style.display='none';_afExpanded=false;clearTimeout(_afTimer);_afTimer=null;var h=document.getElementById('hist');if(h){h.style.top=document.getElementById('toolbar').offsetHeight+document.getElementById('stats').offsetHeight+'px';h.style.bottom='52px'}return}}else{_afStaleSince=null}");
+            // Si no hay nada, ocultar y recuperar espacio del chat.
+            s.Append("if(!running.length&&!waiting){f.className='';f.style.display='none';_afExpanded=false;clearTimeout(_afTimer);_afTimer=null;var h2=document.getElementById('hist');if(h2){h2.style.top=(document.getElementById('toolbar').offsetHeight+document.getElementById('stats').offsetHeight)+'px';h2.style.bottom='52px'}return}");
+            s.Append("f.style.display='block';if(!_afExpanded)f.className='vis';");
+            // Dots animados (solo por running real, no por waiting)
+            s.Append("var dotsEl=document.getElementById('agentFooterDots');var dotsHtml='';for(var i=0;i<running.length;i++){dotsHtml+='<span class=\"ad\" style=\"opacity:'+(_afDotsAnim===i%3?'1':'0.3')+'\"></span>'}dotsEl.innerHTML=dotsHtml;");
+            // Texto resumen
+            s.Append("var txtEl=document.getElementById('agentFooterText');var parts=[];if(running.length)parts.push(running.length+' agente'+(running.length>1?'s':''));if(waiting)parts.push(waiting+' en espera');txtEl.textContent=parts.join(' · ');");
+            // Primer agente + tiempo en el summary
+            s.Append("if(running.length){txtEl.textContent+=' — '+running[0].label+' ('+fmtElapsed(running[0].startedAt)+')'}");
+            // Detalle expandido
+            s.Append("var detEl=document.getElementById('agentFooterDetail');var detHtml='';");
+            s.Append("for(var j=0;j<running.length;j++){var r=running[j];detHtml+='<div class=\"agentRow\"><span class=\"arIcon\">'+String.fromCharCode(9679)+'</span><span class=\"arName\">'+r.label+'</span><span class=\"arObj\">'+r.object+'</span><span class=\"arTime\">'+fmtElapsed(r.startedAt)+'</span></div>'}");
+            s.Append("for(var k=0;k<waiting;k++){detHtml+='<div class=\"agentRow wait\"><span class=\"arIcon\">'+String.fromCharCode(9675)+'</span><span class=\"arName\" style=\"flex:1\">En espera...</span></div>'}");
+            s.Append("detEl.innerHTML=detHtml;");
+            // Ajustar altura del chat
+            s.Append("adjustHistTop();}");
+            // Dots animation
+            s.Append("setInterval(function(){if(!_chatStarted)return;_afDotsAnim=(_afDotsAnim+1)%3;var f2=document.getElementById('agentFooter');if(f2&&f2.style.display!=='none'){var ds=f2.querySelectorAll('#agentFooterDots .ad');for(var i=0;i<ds.length;i++)ds[i].style.opacity=i%3===_afDotsAnim?'1':'0.3'}},400);");
+            // Auto-expand when new agent starts
+            s.Append("var _afLastTotal=0;var _origRenderAgentFooter=renderAgentFooter;renderAgentFooter=function(){var running=_agentStatusRunning||[];var total=running.length+(_agentStatusWaiting||0);if(total>_afLastTotal&&!_afExpanded){_afExpanded=true;var f3=document.getElementById('agentFooter');if(f3)f3.className='vis open';_afStaleSince=null}_afLastTotal=total;_origRenderAgentFooter();if(total&&!_afExpanded&&!_afTimer)_afTimer=setTimeout(function(){_afExpanded=false;var f4=document.getElementById('agentFooter');if(f4)f4.className='vis';_afTimer=null},5000)};");
+            // Remove old renderAgentStatus reference
+            s.Append("function renderAgentStatus(){renderAgentFooter()}");
             s.Append("var INLINE_MODELS=").Append(string.IsNullOrEmpty(modelsJson) ? "[]" : modelsJson).Append(";");
+
+            // #hist tiene position:absolute con un top fijo (62px, ver CSS #hist) pensado solo para
+            // toolbar+stats. #noticesArea y #agentStatus se insertan arriba de #hist en el flujo normal
+            // y pueden aparecer/desaparecer en cualquier momento (SendToJs), así que su altura real no
+            // está contemplada en ese top fijo — la primera tarjeta del historial quedaba tapada por el
+            // aviso (bug real, reportado). Se recalcula con offsetHeight real cada vez que cambia la
+            // visibilidad de cualquiera de los dos avisos, en vez de asumir una altura fija.
+            s.Append("function adjustHistTop(){var h=document.getElementById('hist');if(!h)return;var tb=document.getElementById('toolbar'),st=document.getElementById('stats'),na=document.getElementById('noticesArea'),af=document.getElementById('agentFooter');var top=(tb?tb.offsetHeight:0)+(st?st.offsetHeight:0);if(na&&na.style.display!=='none')top+=na.offsetHeight;if(af&&af.style.display!=='none')top+=af.offsetHeight;h.style.top=top+'px';if(af&&af.style.display!=='none'){h.style.bottom=(52+af.offsetHeight)+'px'}else{h.style.bottom='52px'}}");
 
             // C# → JS: called by panel.SendToJs(json)
             s.Append("function gxOnHostMessage(json){");
@@ -302,10 +390,24 @@ namespace GxBrain.Nexus.Panel
             // Progreso en vivo de los ciclos de Sentinel (corrección contra GeneXus) — no toca progTrack,
             // solo el texto del bubble ya visible (de sendPrompt normal o de una fase en curso).
             s.Append("case'sentinelProgress':{var tt2=document.getElementById('thinkText');if(tt2&&json.text)tt2.textContent=json.text;break}");
-            s.Append("case'phaseMessage':{busy=false;setBusy(false);var tb2=document.getElementById('thinkBubble');if(tb2)tb2.className='thinking';var pd=JSON.parse(json.json);addMsg('a',pd.explanation,pd.actionsJson,pd.fromCache,pd.applied);if(pd.phasePlanJson){log('phasePlan[phaseMessage]:recibido len='+pd.phasePlanJson.length);try{var phParsed=JSON.parse(pd.phasePlanJson);log('phasePlan[phaseMessage]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[phaseMessage]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed);log('phasePlan[phaseMessage]:addPhasePlan OK')}}catch(phE){log('phasePlan[phaseMessage]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[phaseMessage]:sin phasePlanJson')}setDot(pd.fromCache?'cached':'ok');updateStats(pd.tokensIn||0,pd.tokensOut||0,pd.costUsd||0);break}");
+            s.Append("case'phaseMessage':{if(!_chatStarted){_pendingAgentMsgs.push(json.json);break}renderPhaseMessage(json.json);break}");
             s.Append("case'serveAuth':alert('gxbrain / '+((json.auth||{}).password||'?'));break;");
             s.Append("case'resetChat':gxResetChat();break;");
-            s.Append("case'notice':var na=document.getElementById('noticesArea');if(na){var an=document.createElement('a');an.textContent=json.text;an.href=json.url;an.target='_blank';na.appendChild(an);na.style.display='block'}break;");
+            // Indicador persistente de agentes autónomos trabajando (ver PushAgentStatus en
+            // GxBrainCoordinator.Agents.cs) — visible en welcome y en chat (misma área, fuera de los
+            // dos contenedores). Se re-renderiza entero con la lista actual cada vez que llega:
+            // simple y suficiente, la lista de corridas simultáneas es siempre chica.
+            s.Append("case'agentStatus':{_agentStatusRunning=json.running||[];_agentStatusWaiting=json.waiting||0;renderAgentFooter();if((_agentStatusRunning.length||_agentStatusWaiting)&&!_agentStatusTimer){_agentStatusTimer=setInterval(renderAgentFooter,2000)}else if(!_agentStatusRunning.length&&!_agentStatusWaiting&&_agentStatusTimer){clearInterval(_agentStatusTimer);_agentStatusTimer=null}break}");
+            s.Append("case'agentProgress':{break}");
+            // href/target='_blank' no sirve acá: el panel corre en el control WebBrowser (IE embebido),
+            // que no tiene ventana propia para abrir un popup externo — el link se veía pero el click
+            // no hacía nada (bug real, reportado). Un href='javascript:void(0)' tampoco: la zona de
+            // seguridad del control bloquea la navegación javascript: antes de que el onclick llegue a
+            // correr, así que ni siquiera se veía el intento en el log. Sin 'href' (el <a> queda con
+            // cursor:pointer por CSS, sin semántica de navegación) el click SÍ dispara el onclick, que
+            // manda la URL al host C# por el mismo bridge jsPost del resto del panel — C# la abre con
+            // el navegador real del sistema (Process.Start).
+            s.Append("case'notice':var na=document.getElementById('noticesArea');if(na){var an=document.createElement('a');an.textContent=json.text;an.onclick=function(){jsPost('openExternalUrl',{url:json.url});return false};na.appendChild(an);na.style.display='block'}adjustHistTop();break;");
             s.Append("}}");
 
             // JS → C# bridge
@@ -314,6 +416,15 @@ namespace GxBrain.Nexus.Panel
 
             // Markdown renderer
             s.Append("function renderMd(raw){var s=raw,blocks=[];");
+            // Protege el bloque de la tarjeta de agente colapsable (PostAgentMessageCollapsed en
+            // GxBrainCoordinator.Agents.cs) ANTES de que el resto de este parser lo toque — mismo
+            // mecanismo que ya usa el bloque de código de abajo (placeholder __Bn__, restaurado
+            // intacto al final). Sin esto, dos bugs reales, reproducidos en vivo (2026-07-22): (1) el
+            // separador de párrafos de más abajo (split por línea en blanco) partía el <div> único en
+            // dos bloques independientes si el detalle traía una línea en blanco — se veían "2
+            // tarjetas"; (2) sanitizeJs borra cualquier atributo onclick por seguridad (para que un
+            // LLM no pueda inyectar JS), así que el toggle nunca llegaba a ejecutarse.
+            s.Append("s=s.replace(/<div class='agent-collapse'>[\\s\\S]*?<\\/div>\\s*<\\/div>/g,function(m){var ph='__B'+blocks.length+'__';blocks.push(m);return ph});");
             s.Append("s=s.replace(/```(\\w*)\\n?([\\s\\S]*?)```/g,function(_,c1,c2){var code=c2.trim();var wasJson=false;try{code=JSON.stringify(JSON.parse(code),null,2);wasJson=true}catch(e){}var body=wasJson?escHtml(code):highlightGx(code);var ph='__B'+blocks.length+'__';var cpLbl=(_cfg.labels&&_cfg.labels.copy)||'Copiar';blocks.push('<div class=pre-wrap><button class=cp-btn onclick=\"cpCode(this)\">'+cpLbl+'</button><pre><code>'+body+'</code></pre></div>');return ph});");
             s.Append("s=s.replace(/`([^`\\n]+)`/g,function(_,c){return'<code>'+escHtml(c)+'</code>'});");
             s.Append("s=s.replace(/^### (.+)$/gm,function(_,c){return'<h3>'+sanitizeJs(c)+'</h3>'});s=s.replace(/^## (.+)$/gm,function(_,c){return'<h2>'+sanitizeJs(c)+'</h2>'});s=s.replace(/^# (.+)$/gm,function(_,c){return'<h1>'+sanitizeJs(c)+'</h1>'});");
@@ -343,6 +454,10 @@ namespace GxBrain.Nexus.Panel
 
             // IE11 polyfill: details/summary
             s.Append("function initDetails(root){var ds=root.querySelectorAll('details');for(var i=0;i<ds.length;i++){(function(d){if(d._ok)return;d._ok=true;var sum=d.querySelector('summary');var ul=d.querySelector('ul');if(!sum)return;sum.onclick=function(e){e.preventDefault();d.open=!d.open;(ul||d).style.display=d.open?'':'none'};if(!d.hasAttribute('open')){(ul||d).style.display='none';d.open=false}else d.open=true})(ds[i])}}");
+            // Tarjetas de agente colapsadas (ver PostAgentMessageCollapsed en GxBrainCoordinator.Agents.cs).
+            // Toggle chico y directo: alterna la clase 'open' del contenedor — el CSS (.agent-collapse.open)
+            // se encarga de mostrar/ocultar el detalle y rotar la flecha.
+            s.Append("function toggleAgentCollapse(el){var box=el.parentElement;var isOpen=(' '+box.className+' ').indexOf(' open ')>=0;box.className=isOpen?box.className.replace(/\\s*open\\s*/,''):box.className+' open'}");
 
             // Add message
             s.Append("function addMsg(role,txt,aj,fc,ap,ts){");
@@ -407,6 +522,13 @@ namespace GxBrain.Nexus.Panel
             s.Append("var btns=document.createElement('div');btns.className='phase-btns';");
             s.Append("btns.innerHTML=\"<button class=pcf onclick=\\\"cnfPhase(this)\\\" data-phases='\"+safe+\"'>\"+(Lp.approvePhasePlan||'✓ Aprobar Plan de Fases')+\"</button><button class=pcl onclick=\\\"cnc(this)\\\">\"+(Lp.cancelX||'✗ Cancelar')+\"</button>\";");
             s.Append("pp.appendChild(btns);bbl.appendChild(pp)}");
+
+            // Cuerpo real de 'phaseMessage', extraído a función para poder diferirlo (ver
+            // _pendingAgentMsgs): un agente autónomo puede postear un mensaje ANTES de que el
+            // usuario haya tocado el welcome screen (abrir un objeto no requiere iniciar el chat) —
+            // sin esto, addMsg ocultaba #welcomeScreen a mitad de sesión sin que el usuario hiciera
+            // nada, "perdiendo" la pantalla de bienvenida (bug real, reportado 2026-07-21).
+            s.Append("function renderPhaseMessage(rawJson){busy=false;setBusy(false);var tb2=document.getElementById('thinkBubble');if(tb2)tb2.className='thinking';var pd=JSON.parse(rawJson);addMsg('a',pd.explanation,pd.actionsJson,pd.fromCache,pd.applied);if(pd.phasePlanJson){log('phasePlan[phaseMessage]:recibido len='+pd.phasePlanJson.length);try{var phParsed=JSON.parse(pd.phasePlanJson);log('phasePlan[phaseMessage]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[phaseMessage]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed);log('phasePlan[phaseMessage]:addPhasePlan OK')}}catch(phE){log('phasePlan[phaseMessage]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[phaseMessage]:sin phasePlanJson')}setDot(pd.fromCache?'cached':'ok');updateStats(pd.tokensIn||0,pd.tokensOut||0,pd.costUsd||0)}");
 
             // Tarjeta de selección de secciones del reporte /docs — tildadas por defecto salvo que
             // el ítem traiga checked:false explícito (ej. 'Seguridad y despliegue (GAM)' del
@@ -485,7 +607,7 @@ namespace GxBrain.Nexus.Panel
 
             // Helpers
             s.Append("function setDot(s){document.getElementById('dot').style.background=s==='ok'?'#a6e3a1':s==='cached'?'#c084fc':'#f38ba8'}");
-            s.Append("function setBusy(b){var btn=document.getElementById('send');if(b){btn.disabled=false;btn.textContent=(_cfg.labels&&_cfg.labels.stop)||'⏹ Detener';btn.onclick=stopCurrent}else{btn.disabled=false;btn.onclick=snd;applyToneUI()}}");
+            s.Append("function setBusy(b){var s=document.getElementById('send');if(b){s.textContent='...';s.disabled=true;}else{s.disabled=false;s.onclick=snd;applyToneUI();}}");
             s.Append("function updateStats(tin,tout,cost){document.getElementById('stIn').textContent=tin.toLocaleString();document.getElementById('stOut').textContent=tout.toLocaleString();document.getElementById('stCost').textContent=Number(cost).toFixed(4)}");
 
             // Idioma efectivo: solo 'en'/'pt' cambian algo, cualquier otro valor (incluido legado
@@ -608,7 +730,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("busy=false;setBusy(false);var t=document.getElementById('txt');if(t)t.value='';");
             s.Append("var tb=document.getElementById('thinkBubble');if(tb)tb.className='thinking';");
             s.Append("var b=document.getElementById('startChatBtn');if(b){b.disabled=true;b.className='';b.textContent=(_cfg.labels&&_cfg.labels.generatingContext)||'Generando contexto\\u2026'}");
-            s.Append("_chatStarted=false;_pendingHistory=null;_ctxReady=false;_firstMsg=null}");
+            s.Append("_chatStarted=false;_pendingHistory=null;_ctxReady=false;_firstMsg=null;_pendingAgentMsgs=[];jsPost('chatReset',{})}");
 
             // Context progress
             s.Append("function gxContextProgress(detail,done){");
@@ -629,7 +751,11 @@ namespace GxBrain.Nexus.Panel
             s.Append("var inp=document.getElementById('inparea');if(inp)inp.style.display='block';");
             s.Append("var ws=document.getElementById('welcomeScreen');if(ws)ws.style.display='none';");
             s.Append("if(_pendingHistory){try{var items=JSON.parse(_pendingHistory);if(items&&items.length){var h=document.getElementById('hist');Array.prototype.slice.call(h.querySelectorAll('.msg')).forEach(function(m){h.removeChild(m)});items.forEach(function(m){addMsg(m.role,m.text,m.aj||null,false,null,m.ts||null)})}}catch(e){}_pendingHistory=null}");
-            s.Append("else if(_firstMsg){addMsg('a',_firstMsg,null)}_firstMsg=null;_chatStarted=true}");
+            s.Append("else if(_firstMsg){addMsg('a',_firstMsg,null)}_firstMsg=null;_chatStarted=true;");
+            s.Append("if(_pendingAgentMsgs.length){_pendingAgentMsgs.forEach(function(pj){renderPhaseMessage(pj)});_pendingAgentMsgs=[]}");
+            // Aviso real a C# (pedido explícito del usuario, 2026-07-29): antes _chatStarted era
+            // puramente visual, el motor de agentes de fondo no se enteraba nunca de este clic.
+            s.Append("jsPost('chatStarted',{});}");
 
             // Confirm plan result
             s.Append("function handleConfirmResult(ok,txt){if(txt)addMsg('a',txt,null)}");

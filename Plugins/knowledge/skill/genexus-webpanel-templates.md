@@ -65,4 +65,3 @@ Leer antes de actuar: `knowledge/rag/genexus-webpanel-templates-rag.md`
 | R1 | Verificar que el objeto no exista antes de crear |
 | R2 | Lógica de negocio en Procedures separados — no en eventos del WebPanel |
 | R3 | Variables locales con prefijo `&v_` por convención |
-| R4 | Si el template incluye autenticación: aplicar `knowledge/standards/security_standard.md` |

@@ -151,11 +151,11 @@ Procedure ProcesarPedido
    * Procesa un pedido, calcula impuestos y actualiza inventario
    *
    * Parámetros:
-   *   in:  &pPedidoId     // ID del pedido a procesar
-   *   in:  &pUsuarioId    // ID del usuario que procesa
-   *   out: &oExito        // True si se procesó correctamente
-   *   out: &oMensaje      // Mensaje descriptivo del resultado
-   *   out: &oTotal        // Monto total procesado
+   *   in: &pPedidoId    // ID del pedido a procesar
+   *   in: &pUsuarioId   // ID del usuario que procesa
+   *   out: &oExito      // True si se procesó correctamente
+   *   out: &oMensaje    // Mensaje descriptivo del resultado
+   *   out: &oTotal      // Monto total procesado
    */
 
   parm(

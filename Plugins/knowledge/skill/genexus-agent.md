@@ -30,11 +30,6 @@ Esta KB corre sobre GeneXus 18 Build 18.15.13 (U14). Si el usuario pide crear un
 1. `check_object_exists` (objectName, objectType: "Agent")
 2. `get_object_context` (objectName) → leer prompt, tools configurados
 
-## Validación obligatoria
-Aplicar `knowledge/standards/agent_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | ❌ No disponible en GeneXus 18 — informar al usuario y no intentar crear |

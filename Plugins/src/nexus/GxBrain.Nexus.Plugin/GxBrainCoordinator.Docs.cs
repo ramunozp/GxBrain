@@ -131,7 +131,6 @@ namespace GxBrain.Nexus.Plugin
                         _llmClient, _session, _model, _chatSessionId,
                         msg => PostPhaseResult(BuildPanelJson(msg, 0, 0, 0m)),
                         (n, total, text) => PostPhaseThinking(n, total, text),
-                        sec => { if (_llmClient != null) _llmClient.TimeoutSeconds = sec; },
                         chatTimeoutSeconds, excludedObjectNames, sketch, animate, shadow, _language);
                     pipeline.Run(v, selectedTitles);
                 }

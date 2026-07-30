@@ -34,9 +34,6 @@ Leer antes de actuar: `knowledge/rag/genexus-table-rag.md`
 1. `check_object_exists` (objectName: Transaction origen, objectType: "Transaction")
 2. `table_manage_index` (transactionName, action: "delete", indexName)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/table_standard.md` antes de confirmar la operación.
-
 ## Restricciones críticas
 - La PK se define en la Transaction, no directamente en la Table — para corregir PK faltante, actuar sobre la Transaction (R1/C1)
 - La Table se sincroniza automáticamente con su Transaction — no manipular columnas directamente

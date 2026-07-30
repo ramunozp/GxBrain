@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using GxBrain.Core.Localization;
+using GxBrain.Core.Models;
 
 namespace GxBrain.Cortex.Context
 {
@@ -19,6 +22,8 @@ namespace GxBrain.Cortex.Context
         private readonly KnowledgeLoader _knowledge;
 
         private ContextBuildResult _last;
+        private readonly object _refreshLock = new object();
+        private DateTime _lastRefreshUtc = DateTime.MinValue;
 
         public ContextService(IKbReader reader, ContextStore store, IContextProgress progress = null,
             IObjectContentReader contentReader = null, string knowledgePath = null, string customKnowledgePath = null)
@@ -57,6 +62,17 @@ namespace GxBrain.Cortex.Context
                 .ToList();
         }
 
+        // Construcción en memoria de manifest/inventory/relations/entries a partir de objetos ya
+        // leídos de la KB. No persiste ni asigna _last: eso queda a cargo de quien llama.
+        private static ContextBuildResult BuildResultFrom(IReadOnlyList<KbObjectInfo> objects)
+        {
+            var manifest = ManifestBuilder.Build(objects);
+            var inventory = InventoryBuilder.Build(objects);
+            var relations = RelationGraph.Build(objects);
+            var entries = SnapshotBuilder.Build(objects);
+            return new ContextBuildResult(entries, inventory, manifest, relations);
+        }
+
         /// <summary>Build inicial: arma todo, persiste los 4 archivos y reporta progreso.</summary>
         public ContextBuildResult Build(string language = "es")
         {
@@ -64,43 +80,69 @@ namespace GxBrain.Cortex.Context
             var objects = _reader.ReadAll();
 
             Report("manifest", Msg.BuildingManifest(language));
-            var manifest = ManifestBuilder.Build(objects);
-
             Report("inventory", Msg.BuildingInventory(language));
-            var inventory = InventoryBuilder.Build(objects);
-
             Report("relations", Msg.BuildingRelations(language));
-            var relations = RelationGraph.Build(objects);
-
-            var entries = SnapshotBuilder.Build(objects);
+            var result = BuildResultFrom(objects);
 
             // Persistir los 4 artefactos del contexto.
-            _store.SaveManifest(manifest);
-            _store.SaveInventory(inventory);
-            _store.SaveRelations(relations.ToData());
-            _store.SaveSnapshot(entries);
+            _store.SaveManifest(result.Manifest);
+            _store.SaveInventory(result.Inventory);
+            _store.SaveRelations(result.Relations.ToData());
+            _store.SaveSnapshot(result.Entries);
 
-            _last = new ContextBuildResult(entries, inventory, manifest, relations);
+            _last = result;
+            _lastRefreshUtc = DateTime.UtcNow;
             Report("done", Msg.ContextBuilt(language), done: true);
             return _last;
         }
 
         /// <summary>
-        /// Refresh por tiempo: compara el snapshot guardado contra el nuevo, persiste el nuevo y
-        /// devuelve el diff (agregados/eliminados/modificados).
+        /// Refresh por tiempo o a pedido: relee la KB completa, reconstruye y reasigna
+        /// <c>_last</c> (para que <see cref="BuildPromptContext"/> deje de detectar contra un
+        /// inventario congelado), persiste los 4 artefactos y devuelve el diff del snapshot
+        /// (agregados/eliminados/modificados) contra la versión anterior. Serializado con
+        /// <see cref="_refreshLock"/>: si ya hay un Refresh en curso, retorna un diff vacío sin
+        /// releer ni reescribir, en vez de bloquear al llamador.
         /// </summary>
         public ContextDiffResult Refresh(string language = "es")
         {
-            Report("start", Msg.RefreshingContext(language));
-            var previous = _store.LoadSnapshot();
-            var objects = _reader.ReadAll();
-            var current = SnapshotBuilder.Build(objects);
+            if (!Monitor.TryEnter(_refreshLock))
+                return new ContextDiffResult(new List<KbContextEntry>(), new List<KbContextEntry>(), new List<KbContextEntry>());
+            try
+            {
+                Report("start", Msg.RefreshingContext(language));
+                var previous = _store.LoadSnapshot();
+                var objects = _reader.ReadAll();
+                var result = BuildResultFrom(objects);
 
-            var diff = ContextDiff.Compare(previous, current);
-            _store.SaveSnapshot(current);
+                var diff = ContextDiff.Compare(previous, result.Entries);
 
-            Report("done", Msg.ContextRefreshed(language), done: true);
-            return diff;
+                _store.SaveManifest(result.Manifest);
+                _store.SaveInventory(result.Inventory);
+                _store.SaveRelations(result.Relations.ToData());
+                _store.SaveSnapshot(result.Entries);
+
+                _last = result;
+                _lastRefreshUtc = DateTime.UtcNow;
+
+                Report("done", Msg.ContextRefreshed(language), done: true);
+                return diff;
+            }
+            finally
+            {
+                Monitor.Exit(_refreshLock);
+            }
+        }
+
+        /// <summary>
+        /// Refresca el contexto antes de un prompt iniciado por el usuario (chat/fases/terminal),
+        /// con un throttle corto para no releer dos veces dentro del mismo mensaje. Best-effort:
+        /// devuelve null si el throttle lo saltea; el caller no debe frenar el prompt por esto.
+        /// </summary>
+        public ContextDiffResult EnsureFresh(string language = "es", int throttleSeconds = 5)
+        {
+            if ((DateTime.UtcNow - _lastRefreshUtc).TotalSeconds < throttleSeconds) return null;
+            return Refresh(language);
         }
 
         /// <summary>
@@ -113,8 +155,21 @@ namespace GxBrain.Cortex.Context
         public ContextEnvelope BuildPromptContext(string prompt, string tone,
             IReadOnlyList<string> readTools, IReadOnlyList<string> writeTools,
             bool jsonActions = true, string recentHistory = null, int messageCount = 0,
-            IReadOnlyDictionary<string, string> phaseObjectTypes = null, string language = "es")
+            IReadOnlyDictionary<string, string> phaseObjectTypes = null, string language = "es",
+            RequestCategory? requestCategory = null, bool isAgent = false,
+            IReadOnlyList<string> agentObjectTypes = null)
         {
+            // Poda de contexto por categoría de intención (default null = sin poda, comportamiento
+            // de siempre) — ver CURRENT_TASK_SPEC.md sección 2 para la matriz completa y su
+            // justificación (caso real: 86.7KB de contexto para comentar un Procedure de 109 líneas).
+            var pruneMentionedRag = requestCategory == RequestCategory.Comment
+                || requestCategory == RequestCategory.Query
+                || requestCategory == RequestCategory.ErrorDiagnosis
+                || requestCategory == RequestCategory.Modify;
+            var pruneRelations = requestCategory == RequestCategory.Comment
+                || requestCategory == RequestCategory.Query
+                || requestCategory == RequestCategory.ErrorDiagnosis;
+
             var r = _last;
             string detected = null;
             string detectedType = null;
@@ -128,24 +183,41 @@ namespace GxBrain.Cortex.Context
 
                 if (detected != null && r.Relations != null)
                 {
-                    var children = r.Relations.ChildrenOf(detected);
-                    var parents = r.Relations.ParentsOf(detected);
+                    var children = pruneRelations ? new List<string>() : r.Relations.ChildrenOf(detected);
+                    var parents  = pruneRelations ? new List<string>() : r.Relations.ParentsOf(detected);
 
                     var invItem = r.Inventory
                         .FirstOrDefault(i => string.Equals(i.Name, detected, System.StringComparison.OrdinalIgnoreCase));
                     detectedType = invItem?.Type;
 
                     FocusObjectContent content = null;
+                    bool readerConsultado = false;
                     if (_contentReader != null && detectedType != null)
                     {
                         content = _contentReader.Read(detected, detectedType);
+                        readerConsultado = true;
                     }
 
-                    objectContent = content != null
-                        ? FocusContentFormatter.Format(content, children, parents)
-                        : "Objeto en foco: " + detected + "\n" +
-                          "Llama a (sale, 1er nivel): " + string.Join(", ", children) + "\n" +
-                          "Lo llama (entra, 1er nivel): " + string.Join(", ", parents);
+                    if (content != null)
+                    {
+                        objectContent = FocusContentFormatter.Format(content, children, parents);
+                    }
+                    else if (readerConsultado)
+                    {
+                        // El lector fue consultado y no devolvió contenido para el objeto detectado
+                        // (ausente por borrado/restore, o no verificable). No afirmar el foco: se
+                        // descarta también la detección para no arrastrar RAG por tipo de un objeto
+                        // que no se pudo confirmar contra la KB viva.
+                        objectContent = null;
+                        detected = null;
+                        detectedType = null;
+                    }
+                    else
+                    {
+                        objectContent = "Objeto en foco: " + detected + "\n" +
+                            "Llama a (sale, 1er nivel): " + string.Join(", ", children) + "\n" +
+                            "Lo llama (entra, 1er nivel): " + string.Join(", ", parents);
+                    }
                 }
             }
 
@@ -158,21 +230,23 @@ namespace GxBrain.Cortex.Context
                 WriteToolCount = writeTools?.Count ?? 0,
                 JsonActions = jsonActions,
                 MessageCount = messageCount,
-                Language = language
+                Language = language,
+                IsAgent = isAgent
             });
 
             return EnvelopeBuilder.Build(detected, new ContextAssemblyInput
             {
                 SystemPrompt = systemPrompt,
                 KbManifestSummary = manifestSummary,
-                UniversalRag = _knowledge?.GetUniversalRag(),
-                UniversalSkill = _knowledge?.GetUniversalSkills(),
+                UniversalRag = _knowledge?.GetUniversalRag(prompt),
+                UniversalSkill = _knowledge?.GetUniversalSkills(prompt),
                 Rag = detectedType != null ? _knowledge?.GetTypeRag(detectedType) : null,
                 TypeSkill = detectedType != null ? _knowledge?.GetTypeSkill(detectedType) : null,
-                MentionedRag = _knowledge?.GetMentionedRag(prompt, detectedType),
+                MentionedRag = pruneMentionedRag ? null : _knowledge?.GetMentionedRag(prompt, detectedType),
                 PhaseObjectsRag = BuildPhaseObjectsRag(phaseObjectTypes, detectedType),
-                SdtDefinitions = BuildSdtDefinitions(prompt, detected, r),
-                LearnedErrors = LearnedErrorsStore.LoadForContext(),
+                SdtDefinitions = NeedsSdtContext(agentObjectTypes, detectedType)
+                    ? BuildSdtDefinitions(prompt, detected, r) : null,
+                LearnedErrors = LearnedErrorsStore.LoadForContext(objectType: detectedType),
                 ObjectContent = objectContent,
                 History = string.IsNullOrWhiteSpace(recentHistory) ? null : recentHistory
             });
@@ -203,6 +277,13 @@ namespace GxBrain.Cortex.Context
                 sb.AppendLine();
             }
             return sb.Length == 0 ? null : sb.ToString().TrimEnd();
+        }
+
+        private static bool NeedsSdtContext(IReadOnlyList<string> agentObjectTypes, string detectedType)
+        {
+            if (agentObjectTypes == null || agentObjectTypes.Count == 0) return true;
+            return agentObjectTypes.Any(t => string.Equals(t, "SDT", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(detectedType, "SDT", StringComparison.OrdinalIgnoreCase);
         }
 
         // Parte B: detecta SDT de la KB nombrados en el prompt (distintos del objeto en foco) y lee su

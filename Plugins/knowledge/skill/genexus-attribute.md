@@ -30,9 +30,6 @@ Leer antes de actuar: `knowledge/rag/genexus-attribute-rag.md`
 2. `get_object_properties` → leer estado actual
 3. `update_object_property` con la propiedad a cambiar
 
-## Validación obligatoria
-Aplicar `knowledge/standards/attribute_standard.md` antes de confirmar la operación.
-
 ## Restricciones críticas
 - Todo atributo debe tener dominio asignado o tipo explícito — no se permiten sin tipo (R1)
 - El dominio referenciado debe existir en la KB antes de asignarlo (R2)

@@ -60,6 +60,25 @@ namespace GxBrain.Nexus.Plugin
         private readonly ManualResetEventSlim _engineReady = new ManualResetEventSlim(false);
         private string _model = "";  // override desde SetModel del panel, default vacío (se auto-selecciona free si no hay settings)
 
+        // ── Motor LLM de los Agentes autónomos (opencode serve DEDICADO, D1/C1) ──────────────────
+        // Segundo proceso 'opencode serve' + su cliente HTTP, exclusivos para el camino de agentes
+        // autónomos de KB — puerto propio (banda 6100-6999, ComputeAgentServePort), distinto del
+        // Chat (4100-4999) y del MCP (5100-5999). Apunta al MISMO opencode.json / MISMO MCP
+        // (5100+hash) que el Chat, difiere solo en --port. Objetivo: que un agente en un ciclo largo
+        // de Sentinel nunca compita por el mismo proceso HTTP que el chat interactivo del usuario, y
+        // viceversa (causa raíz 1, ver 03_arquitecto_specs.json de esta corrida).
+        private Mcp.Runner.OpenCodeServeRunner _agentServeRunner;
+        private Mcp.Runner.OpenCodeHttpClient _agentLlmClient;
+
+        // ── Motor LLM del Sentinel (opencode serve DEDICADO) ────────────────────────────
+        // Tercer proceso 'opencode serve' + su cliente HTTP, exclusivos para el Sentinel de
+        // corrección de validate_plan — banda 7100-7999 para no colisionar con Chat (4100),
+        // Agentes (6100) ni MCP (5100). El Sentinel corrige planes tanto del Chat como de
+        // agentes autónomos: sin serve propio, competía por el proceso HTTP del Chat y se
+        // colgaba cuando otros agentes/chat/tasks saturaban el puerto compartido.
+        private Mcp.Runner.OpenCodeServeRunner _sentinelServeRunner;
+        private Mcp.Runner.OpenCodeHttpClient _sentinelLlmClient;
+
         // true mientras _llmClient.Run() está en vuelo (Chat esperando la respuesta de su propio motor).
         // Un write tool / apply_plan / diff que llegue por MCP mientras esto es false vino de Terminal
         // (el LLM externo del usuario), no del motor embebido — no debe postear nada al panel de Chat.
@@ -83,13 +102,68 @@ namespace GxBrain.Nexus.Plugin
         {
             public string Summary { get; }
             public DateTime CreatedAt { get; } = DateTime.Now;
-            public PendingPlanInfo(string summary) { Summary = summary; }
+            // Objetos afectados por este plan (formato "objType::objName", vía AgentKeyOf) — fuente
+            // del bloqueo por objeto (C4): un agente autónomo consulta esta lista antes de correr
+            // sobre un objeto que todavía tiene un plan de chat pendiente de aprobar/rechazar.
+            public IReadOnlyList<string> AffectedObjectKeys { get; }
+            public PendingPlanInfo(string summary, IReadOnlyList<string> affectedObjectKeys = null)
+            {
+                Summary = summary;
+                AffectedObjectKeys = affectedObjectKeys ?? new List<string>();
+            }
         }
         private readonly object _pendingPlanLock = new object();
         private PendingPlanInfo _pendingPlan;
         private void SetPendingPlan(PendingPlanInfo p) { lock (_pendingPlanLock) { _pendingPlan = p; } }
         private void ClearPendingPlan() { lock (_pendingPlanLock) { _pendingPlan = null; _pendingRealDependencyCommits = null; } }
         private PendingPlanInfo GetPendingPlan() { lock (_pendingPlanLock) { return _pendingPlan; } }
+
+        // Bloqueo por objeto (D2/C4): true si 'objType:objName' está comprometido por CUALQUIERA de
+        // las fuentes de un plan activo — un agente autónomo NO debe correr sobre un objeto en este
+        // estado (se pospone, ver DeferAgentRun en GxBrainCoordinator.Agents.cs). Comparaciones
+        // OrdinalIgnoreCase, consistentes con AgentKeyOf/objKey ya usados en el resto del coordinator.
+        private bool IsObjectLockedByActivePlan(string objType, string objName)
+        {
+            if (string.IsNullOrWhiteSpace(objName)) return false;
+            var key = AgentKeyOf(objType, objName);
+
+            // (a) Plan de fases en ejecución: el objeto está entre los de CUALQUIER fase del plan (no
+            // solo la fase actual) — fix 2026-07-24: antes solo miraba currentPhase.ObjectNames, y como
+            // TryAdvancePhaseAfterApply avanza la fase actual casi al mismo tiempo que se dispara un
+            // agente en segundo plano (fire-and-forget), el objeto de la fase recién aplicada dejaba de
+            // figurar como bloqueado apenas se avanzaba a la fase siguiente, aunque el plan completo
+            // siguiera activo. Con AllObjectNames (unión de todas las fases), el objeto sigue bloqueado
+            // hasta que el plan completo termine (IsActive == false), sin importar en qué fase esté.
+            if (_phaseOrch != null && _phaseOrch.IsActive
+                && _phaseOrch.AllObjectNames.Any(n => string.Equals(n, objName, StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            // (b) Plan pendiente de confirmar (tarjeta Confirmar/Cancelar mostrada en el chat).
+            var pending = GetPendingPlan();
+            if (pending?.AffectedObjectKeys != null
+                && pending.AffectedObjectKeys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            // (c) Plan validado por Terminal (validate_plan) sin aplicar todavía (apply_plan).
+            if (_validatedPlans != null)
+            {
+                foreach (var kv in _validatedPlans)
+                {
+                    if (kv.Value == null) continue;
+                    if (kv.Value.Any(a => a?.Parameters != null
+                        && a.Parameters.TryGetValue("objectName", out var on) && on != null
+                        && string.Equals(on.ToString(), objName, StringComparison.OrdinalIgnoreCase)))
+                        return true;
+                }
+            }
+
+            // (d) Batch de escritura en curso del chat sobre ese objeto (_pendingBatch usa clave "objType:objName").
+            var batchKey = (objType ?? "?") + ":" + (objName ?? "?");
+            if (_pendingBatch != null && _pendingBatch.ContainsKey(batchKey))
+                return true;
+
+            return false;
+        }
 
         // Pedido explícito del usuario (2026-07-19): dependencias reales (atributos nuevos sobre un
         // objeto YA EXISTENTE) que la ÚLTIMA validación exitosa comprometió contra la KB real ANTES de
@@ -110,6 +184,26 @@ namespace GxBrain.Nexus.Plugin
         // Planes ya validados/corregidos por validate_plan (Terminal), referenciados por planId en apply_plan.
         private readonly ConcurrentDictionary<string, System.Collections.Generic.List<ToolCallEntry>> _validatedPlans
             = new ConcurrentDictionary<string, System.Collections.Generic.List<ToolCallEntry>>();
+
+        // Registro de acciones del plan activo: qué objetos fueron creados o modificados en este plan.
+        // key = "Transaction:TarjetaCliente", value = "create" | "modify".
+        // Se puebla en HandleApprove al ejecutar acciones. Se consume en RunAgentCore para que los
+        // agentes on_create sepan si el objeto es nuevo (aunque ya exista físicamente en la KB).
+        // Se limpia recién cuando TERMINÓ EL ÚLTIMO agente de la tanda disparada para ese objeto
+        // (ver _pendingPlanStateConsumers) — no al terminar cada agente individual. Bug real
+        // (2026-07-28): con dos agentes sobre el mismo objeto (agrega-tenant + sentinel-chile,
+        // ambos OnCreate, serializados por el semáforo por objeto), el primero en terminar borraba
+        // la entrada antes de que el segundo la leyera — perdía la marca de "es nuevo" y concluía
+        // erróneamente que el objeto ya existía de antes.
+        internal readonly ConcurrentDictionary<string, string> PlanObjectActions =
+            new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // objKey → cantidad de agentes de la tanda actual que todavía no terminaron de consultar
+        // PlanObjectActions para ese objeto. Cuando llega a 0, esa es la "mini tarea" que limpia
+        // la entrada de PlanObjectActions — nunca el propio agente que termina, para no pisar a
+        // los demás agentes de la misma tanda que siguen esperando su turno (semáforo por objeto).
+        private readonly ConcurrentDictionary<string, int> _pendingPlanStateConsumers =
+            new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         // Plan de fases propuesto por Terminal (propose_phases), pendiente de confirmar con confirm_phases.
         // Separado de _validatedPlans a propósito: ese diccionario lo limpia cada turno de Chat
@@ -134,6 +228,13 @@ namespace GxBrain.Nexus.Plugin
         private string _chatSessionId;        // sesión persistente por KB (continúa al reabrir)
         private int _messageCount;            // contador de mensajes en la sesión (1-based), para recordatorio cada 10
         private bool _historySentToIe;        // evita doble envío de initHistory
+        // Pedido explícito del usuario (2026-07-29): los agentes automáticos (on_open/on_create/
+        // on_modify) NO deben disparar hasta que el usuario haga clic en "Iniciar chat" en el panel
+        // — antes solo estaba bloqueada la parte VISUAL (tarjetas/footer, ver IeChatHtmlBuilder
+        // _chatStarted), pero el motor de agentes seguía corriendo de verdad por atrás (llamando al
+        // LLM y hasta aplicando cambios si commented:false) desde que arrancaba el coordinator,
+        // sin relación con esta bandera. false hasta que llega el mensaje JS "chatStarted".
+        private bool _chatStartedForAgents;
 
         // ── Settings del Chat (persisten en la BD via GxBrain_Settings) ──────
         private ISettingsService _settingsSvc;
@@ -145,7 +246,12 @@ namespace GxBrain.Nexus.Plugin
         // en el panel (ver IeChatHtmlBuilder). Se manda al armar opencode.json (EnsureOpencodeConfig).
         private string _reasoningEffort = "medium";
         private bool _readonly = true;
-        private volatile bool _diffInProgress;
+        // Migrado de 'volatile bool' a exclusión atómica (mismo patrón que _batchFlushInProgress, D3/C5
+        // de esta corrida — regla del proyecto: mismo fix en todo el patrón). ShowDiffBlocking hacía
+        // "if (_diffInProgress) return Fail; ... _diffInProgress = true;" como dos pasos separados —
+        // check-then-act no atómico: dos hilos podían leer 'false' a la vez y ambos abrir ventana de
+        // diff. 0 = libre, 1 = ocupado, manipulado con Interlocked.CompareExchange/Exchange.
+        private int _diffInProgress;
         // /autoaccept (parseado en ProcessPrompt, igual patrón que /nocache): mientras esté en true,
         // los planes propuestos (chat y de fase) se auto-aprueban solos, y ShowDiffBlocking salta la
         // ventana de diff y aplica directo — sin esperar ningún click. Queda prendido durante TODA la
@@ -155,6 +261,41 @@ namespace GxBrain.Nexus.Plugin
         // aprobar TODO, incluida la ventana de diff sobre objetos existentes, pero solo por la duración
         // de la tarea puntual — no un modo persistente de la sesión completa.
         private volatile bool _autoAcceptActive;
+        // Estado del wizard de creación de agente (/agent new sin descripción). Null = wizard inactivo.
+        // Cada paso pregunta al usuario y espera su respuesta en el siguiente mensaje del chat.
+        // Si el usuario escribe cualquier otro comando (/, en cualquier parte), el wizard se cancela.
+        private AgentWizardState _agentWizard;
+        private sealed class AgentWizardState
+        {
+            public int Step; // 1=name, 2=scope, 3=triggers, 4=objectTypes, 5=depends_on, 6=commented, 7=description, 8=done
+            public string Name;
+            public string Scope; // "global" o "kb"
+            public List<string> Triggers = new List<string>();
+            public List<string> ObjectTypes = new List<string>();
+            public List<string> DependsOn = new List<string>();
+            public bool Commented = true;
+            public string Description;
+        }
+
+        // Estado del selector de agente manual (/agent run sin nombre). Null = selector inactivo.
+        // Muestra una tabla numerada solo con agentes manuales y espera que el usuario ingrese
+        // el número del agente a ejecutar. Si el usuario escribe cualquier comando con /, se cancela.
+        private AgentRunPickerState _agentRunPicker;
+        private sealed class AgentRunPickerState
+        {
+            public List<AgentDefinition> Agents;
+            public string Scope;
+        }
+
+        internal static string LanguageDirective(string language)
+        {
+            if (string.Equals(language, "en", StringComparison.OrdinalIgnoreCase))
+                return "!! RESPONSE LANGUAGE: write ALL output (explanations, instructions, descriptions, phase descriptions, agent definitions) COMPLETELY IN ENGLISH. This rule has absolute priority over any other language cue. NEVER translate GeneXus object/attribute/variable/table NAMES — keep them exactly as they are. !!";
+            if (string.Equals(language, "pt", StringComparison.OrdinalIgnoreCase))
+                return "!! IDIOMA DE RESPOSTA: escreva TUDO (explicações, instruções, descrições, descrições de fase, definições de agente) COMPLETAMENTE EM PORTUGUÊS. Esta regra tem prioridade absoluta sobre qualquer outro sinal de idioma. NUNCA traduza NOMES de objetos/atributos/variáveis/tabelas GeneXus — mantenha-os exatamente como estão. !!";
+            return "!! IDIOMA DE RESPUESTA: escribe TODO (explicaciones, instrucciones, descripciones, descripciones de fase, definiciones de agente) COMPLETAMENTE EN ESPAÑOL NEUTRO. Esta regla tiene prioridad absoluta sobre cualquier otra señal de idioma. NUNCA traduzcas NOMBRES de objetos/atributos/variables/tablas GeneXus — déjalos exactamente como están. !!";
+        }
+
         private GxBrain.Nexus.Panel.GxBrainDiffPanel _currentDiffPanel;
         private string _gxBrainDirCache;
         private int _totalTokensIn;

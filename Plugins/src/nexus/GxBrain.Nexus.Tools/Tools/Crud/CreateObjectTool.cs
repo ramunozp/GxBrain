@@ -40,9 +40,12 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName",  "string",
-                "Nombre del nuevo objeto (PascalCase, sin espacios). El limite de caracteres depende de " +
-                "la configuracion de ESTA KB (Significant[Table|Object]NameLength, puede cambiar en cualquier " +
-                "momento) — si se supera, la tool devuelve el maximo exacto permitido en el error."),
+                $"Nombre del nuevo objeto (PascalCase, sin espacios). LIMITE ESTRICTO en ESTA KB (verificado " +
+                $"contra el modelo activo ahora mismo, puede cambiar): " +
+                $"{GetMaxNameLength(GetCurrentModel(), SignificantTableNameLengthProperty)} caracteres para " +
+                $"Transaction/Table, {GetMaxNameLength(GetCurrentModel(), SignificantObjectNameLengthProperty)} " +
+                $"caracteres para el resto de los objetos (Procedure, WebPanel, Panel, etc.). Usa SIEMPRE el " +
+                $"nombre MAS CORTO que describa el objeto, nunca te acerques a proposito al limite."),
             Required("objectType",  "string", "Tipo del objeto a crear",
                 KbObjectPartRegistry.AllTypes as List<string>),
             Required("description", "string",
@@ -152,10 +155,21 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
                     // guardado. Se mantiene el auto-atributo; la colisión de nombre se resuelve del otro
                     // lado, en add_transaction_attribute (ver ese archivo: ahora actualiza en vez de fallar
                     // si el atributo ya existe en el nivel).
-                    var attr = Artech.Genexus.Common.Objects.Attribute.Create(model);
-                    attr.Name        = name + "Id";
-                    attr.Description = "Identificador de " + name;
-                    if (!temporary) attr.Save();
+                    //
+                    // Reutilizar si ya existe (real, no temporario): típico cuando la Transaction se borró
+                    // a mano en GeneXus — eso no borra su atributo clave, que queda suelto en la KB. Antes
+                    // esto rompía attr.Save() con un error críptico de GeneXus (solo hablaba del atributo,
+                    // no de la causa real). Bug real, reproducido en vivo (2026-07-22).
+                    Artech.Genexus.Common.Objects.Attribute attr = null;
+                    if (!temporary)
+                        attr = FindObject(model, name + "Id", "Attribute") as Artech.Genexus.Common.Objects.Attribute;
+                    if (attr == null)
+                    {
+                        attr = Artech.Genexus.Common.Objects.Attribute.Create(model);
+                        attr.Name        = name + "Id";
+                        attr.Description = "Identificador de " + name;
+                        if (!temporary) attr.Save();
+                    }
 
                     var trn = Artech.Genexus.Common.Objects.Transaction.Create(model);
                     trn.Name = name; trn.Description = desc;

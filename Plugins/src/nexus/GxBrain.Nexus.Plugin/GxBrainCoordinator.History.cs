@@ -74,9 +74,20 @@ namespace GxBrain.Nexus.Plugin
         private void SaveHistory(string prompt, string response, string actionsJson = null,
             int tokensIn = 0, int tokensOut = 0, decimal costUsd = 0m, int? cyclesUsed = null)
         {
-            if (_memory == null || string.IsNullOrEmpty(_chatSessionId)) return;
+            if (_memory == null)
+            {
+                Log.Warn($"[GxBrain] SaveHistory: _memory es null — prompt NO guardado. kb={_session.KbPath} env={_session.EnvironmentPath}");
+                return;
+            }
+            if (string.IsNullOrEmpty(_chatSessionId))
+            {
+                Log.Warn($"[GxBrain] SaveHistory: _chatSessionId vacío — prompt NO guardado. kb={_session.KbPath} env={_session.EnvironmentPath} memory={(_memory!=null?"ok":"null")}");
+                return;
+            }
             try
             {
+                var preview = (prompt ?? "").Length > 80 ? (prompt ?? "").Substring(0, 80) + "..." : (prompt ?? "");
+                Log.Info($"[GxBrain] SaveHistory: guardando. session={_chatSessionId} kb={_session.KbPath} env={_session.EnvironmentPath} promptPreview=\"{preview}\"");
                 _memory.SavePrompt(_chatSessionId, new PromptEntry
                 {
                     PromptText   = prompt ?? string.Empty,
@@ -87,6 +98,7 @@ namespace GxBrain.Nexus.Plugin
                     CostUsd      = costUsd,
                     CyclesUsed   = cyclesUsed
                 });
+                Log.Info($"[GxBrain] SaveHistory: guardado OK. session={_chatSessionId}");
             }
             catch (Exception ex) { Log.Warn("[GxBrain] SaveHistory: " + ex.Message); }
         }
@@ -118,7 +130,7 @@ namespace GxBrain.Nexus.Plugin
                 var ts = e.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss");
                 // Roles que entiende el front: 'u' = usuario, 'a' = asistente.
                 if (!string.IsNullOrEmpty(e.PromptText))
-                    arr.Add(new JObject { ["role"] = "u", ["text"] = e.PromptText, ["ts"] = ts });
+                    arr.Add(new JObject { ["role"] = "u", ["text"] = StripInternalInstructionBlock(e.PromptText), ["ts"] = ts });
                 // Saneo: si la respuesta quedó guardada como envelope JSON crudo (sesiones viejas),
                 // mostrar solo la explicación. Nunca se muestra JSON crudo en el chat.
                 if (!string.IsNullOrEmpty(e.ResponseText))
@@ -132,8 +144,7 @@ namespace GxBrain.Nexus.Plugin
             return arr.Count > 0 ? arr.ToString(Formatting.None) : null;
         }
 
-        // Corta cualquier bloque de instrucción interna (delimitado por "=== INSTRUCCIÓN INTERNA ===",
-        // ver FormatProposedPhasesText/FormatAutoPhasesText) que haya quedado pegado en el texto.
+        // Corta cualquier bloque de instrucción/directiva interna que haya quedado pegado en el texto.
         // Red de seguridad independiente del modelo: esas instrucciones viajan en el MISMO string que el
         // LLM debe relayar al usuario, con la consigna de no reproducirlas — pero confiar en que CUALQUIER
         // modelo obedezca esa consigna es frágil (más aún con modelos chicos/gratuitos). Esta función es
@@ -142,9 +153,66 @@ namespace GxBrain.Nexus.Plugin
         // sin importar qué modelo generó el texto. NO tocar el texto que va de vuelta al LLM por MCP
         // (FormatProposedPhasesText/FormatAutoPhasesText se devuelven tal cual como resultado de tool call
         // — ahí la instrucción interna es necesaria para que el LLM sepa qué hacer).
+        // Patrones cubiertos:
+        //   A. === INSTRUCCIÓN INTERNA ... ===        (Plan.cs — tool results MCP)
+        //   B. [DIRECTIVA INTERNA ...] ... [/DIRECTIVA INTERNA]  (Chat.cs /autoaccept)
+        //   C. [DIRECTIVA INTERNA ...] (sin cierre, Agents.cs — se corta solo la línea de apertura)
+        //   D. === Fases anteriores ya aplicadas === ... === Fin contexto fases anteriores ===
+        //   E. IMPORTANTE: el usuario YA aprobó el plan de fases... (Phases.cs — instrucciones de fase)
+        //   F. === PARA EL USUARIO (mostrar tal cual) ===  (Plan.cs — marcador de sección)
+        //   G. [YA EXISTE en la KB ...] / [NO existe todavía en la KB ...]  (Phases.cs — anotaciones)
         private static string StripInternalInstructionBlock(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
+
+            var directivaIdx = text.IndexOf("[DIRECTIVA INTERNA", StringComparison.OrdinalIgnoreCase);
+            if (directivaIdx >= 0)
+            {
+                var closeIdx = text.IndexOf("[/DIRECTIVA INTERNA]", directivaIdx + 1, StringComparison.OrdinalIgnoreCase);
+                if (closeIdx >= 0)
+                    text = text.Substring(0, directivaIdx) + text.Substring(closeIdx + "[/DIRECTIVA INTERNA]".Length);
+                else
+                {
+                    var newlineIdx = text.IndexOf('\n', directivaIdx);
+                    text = newlineIdx >= 0
+                        ? text.Substring(0, directivaIdx) + text.Substring(newlineIdx + 1)
+                        : text.Substring(0, directivaIdx);
+                }
+            }
+
+            var fasesIdx = text.IndexOf("Fases anteriores ya aplicadas", StringComparison.OrdinalIgnoreCase);
+            if (fasesIdx >= 0)
+            {
+                var blockStart = text.LastIndexOf("===", fasesIdx, StringComparison.Ordinal);
+                if (blockStart < 0) blockStart = fasesIdx;
+                var blockEnd = text.IndexOf("=== Fin contexto fases anteriores", blockStart, StringComparison.OrdinalIgnoreCase);
+                if (blockEnd >= 0)
+                {
+                    var afterEnd = blockEnd + "=== Fin contexto fases anteriores".Length;
+                    if (afterEnd < text.Length && text[afterEnd] == '=')
+                        afterEnd = text.IndexOf('\n', afterEnd) + 1; // consume trailing ===
+                    text = text.Substring(0, blockStart) + text.Substring(afterEnd);
+                }
+                else
+                    text = text.Substring(0, blockStart);
+            }
+
+            var importFasesIdx = text.IndexOf("el usuario YA aprobó el plan de fases completo", StringComparison.OrdinalIgnoreCase);
+            if (importFasesIdx >= 0)
+            {
+                var lineStart = text.LastIndexOf("\n\n", importFasesIdx, StringComparison.Ordinal);
+                var importCut = lineStart >= 0 ? lineStart : importFasesIdx;
+                text = text.Substring(0, importCut).TrimEnd();
+            }
+
+            text = System.Text.RegularExpressions.Regex.Replace(text,
+                @"\s?\[YA EXISTE en la KB[^\]]*\]|\s?\[NO existe todavía en la KB[^\]]*\]",
+                "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            text = text.Replace("=== PARA EL USUARIO (mostrar tal cual) ===\r\n", "")
+                       .Replace("=== PARA EL USUARIO (mostrar tal cual) ===\n", "")
+                       .Replace("=== PARA EL USUARIO (mostrar tal cual) ===", "");
+
             var idx = text.IndexOf("INSTRUCCIÓN INTERNA", StringComparison.OrdinalIgnoreCase);
             if (idx < 0) return text;
             var markerStart = text.LastIndexOf("===", idx, StringComparison.Ordinal);

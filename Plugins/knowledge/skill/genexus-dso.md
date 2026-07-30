@@ -31,9 +31,6 @@ Activar cuando el usuario pide:
 3. `get_object_properties` (Panel/WebPanel)
 4. `update_object_property` — asignar propiedad `Style` = nombre del DSO
 
-## Validación obligatoria
-`knowledge/standards/dso_standard.md`
-
 ## Restricciones críticas
 - R1: Debe tener sección `tokens` con al menos `#colors` y `#spacing`
 - R3: Variables `$` en styles deben estar declaradas en tokens — nunca referenciar variable no definida

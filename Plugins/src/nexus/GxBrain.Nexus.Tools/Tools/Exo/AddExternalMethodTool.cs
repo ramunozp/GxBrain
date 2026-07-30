@@ -23,7 +23,11 @@ namespace GxBrain.Nexus.Tools.Tools.Exo
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName",  "string",  "Nombre del ExternalObject"),
-            Required("methodName",  "string",  "Nombre del método externo a agregar"),
+            Required("methodName",  "string",
+                $"Nombre del método externo a agregar. LIMITE ESTRICTO en ESTA KB: " +
+                $"{GetMaxAttributeNameLength()} caracteres (verificado contra el modelo activo ahora mismo, " +
+                $"puede cambiar). Usa SIEMPRE el nombre MAS CORTO que describa el método, nunca te acerques " +
+                $"a proposito al limite."),
             Optional("returnType",  "string",  "Tipo de retorno: VarChar, Numeric, Date, DateTime, Boolean, GUID", "VarChar"),
             Optional("length",      "integer", "Longitud del tipo de retorno", 0),
             Optional("isCollection","boolean", "Si el retorno es colección", false),

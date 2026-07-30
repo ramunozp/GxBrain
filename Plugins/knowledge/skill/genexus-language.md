@@ -32,11 +32,6 @@ Leer antes de actuar: `knowledge/rag/genexus-language-rag.md`
 1. `check_object_exists` → confirmar existencia
 2. `get_object_properties` (objectName) → leer código ISO, nombre y configuración regional
 
-## Validación obligatoria
-Aplicar `knowledge/standards/language_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | Código ISO debe ser un código válido (es-ES, en-US, pt-BR, etc.) |

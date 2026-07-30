@@ -23,7 +23,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 var m = DesignStore.Load(name);
                 if (m == null) return ToolResult.Fail($"Diseño '{name}' no encontrado.");
                 var c = m.Classes.FirstOrDefault(x => string.Equals(x.Name, className, StringComparison.OrdinalIgnoreCase));
-                if (c == null) return ToolResult.Fail($"Clase '{className}' no existe en '{name}'. Usá describe_design.");
+                if (c == null) return ToolResult.Fail($"Clase '{className}' no existe en '{name}'. Usa describe_design.");
                 return ToolResult.Ok(new { c.Name, c.ControlType, c.Role, c.Usage, c.CssPreview, c.Variants });
             }
             catch (Exception ex) { Log.Error($"Error en get_design_class '{name}/{className}'.", ex); throw; }

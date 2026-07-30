@@ -39,9 +39,6 @@ Activar cuando el usuario pide:
 3. `get_object_properties` (WebPanel)
 4. `update_object_property` — asignar propiedad MasterPage al WebPanel
 
-## Validación obligatoria
-`knowledge/standards/masterpage_standard.md`
-
 ## Restricciones críticas
 - R1: Debe tener al menos un `ContentPlaceHolder` — sin él las páginas hijas no pueden insertar contenido
 - R2: Menús globales deben inicializarse en evento `Start` de la MasterPage (no en cada WebPanel hijo)

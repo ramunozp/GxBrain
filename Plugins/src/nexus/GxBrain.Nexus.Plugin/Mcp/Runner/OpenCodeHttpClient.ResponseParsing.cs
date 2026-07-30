@@ -63,6 +63,16 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                     costUsd = ReadDecimalAny(obj["info"], "cost", "cost_usd", "costUsd", "totalCost");
             }
 
+            // "finish" != "stop" (ej. "unknown") con actions vacías = el modelo cortó la generación a
+            // mitad de camino, no una conclusión real de "sin cambios". Bug real reproducido en vivo
+            // (2026-07-28): con modelos free bajo turnos de varias tool-calls seguidas, el modelo
+            // razona correctamente qué hacer pero nunca llega a emitir la acción — antes esto se
+            // guardaba igual que "sin cambios que proponer". Ver Truncated en LlmResponse: lo consume
+            // RunAgentWithWatchdog (GxBrainCoordinator.Agents.cs) para reintentar en vez de darlo por
+            // bueno.
+            var finishReason = obj["info"]?["finish"]?.ToString() ?? "";
+            bool NotStopped() => !string.IsNullOrEmpty(finishReason) && !string.Equals(finishReason, "stop", StringComparison.OrdinalIgnoreCase);
+
             var parts   = obj["parts"] as JArray ?? new JArray();
             var textSb  = new StringBuilder();
             var actions = new List<ToolCallEntry>();
@@ -144,6 +154,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                             parsed.Explanation    = FilterSystemReminder(parsed.Explanation);
                             parsed.Warning        = FilterSystemReminder(parsed.Warning);
                             parsed.NeedsKnowledge = FilterSystemReminder(parsed.NeedsKnowledge);
+                            parsed.Truncated      = NotStopped() && (parsed.Actions == null || parsed.Actions.Count == 0);
 
                             return parsed;
                         }
@@ -153,7 +164,10 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                         Log.Warn("[HTTPCLIENT:ParseResponse] No era LlmResponse JSON: " + ex.Message);
                         // Salvataje tolerante a mayúsculas/minúsculas (explanation/Explanation, actions/Actions).
                         if (TrySalvageEnvelope(jsonBlock, tokensIn, tokensOut, costUsd, out var salvaged))
+                        {
+                            salvaged.Truncated = NotStopped() && !salvaged.HasActions;
                             return salvaged;
+                        }
 
                         // Bug real, reproducido en vivo (2026-07-19): llamadas como 'thinking-phrases' le
                         // piden EXPLÍCITAMENTE al modelo "SOLO un array JSON de strings" — no un objeto
@@ -202,7 +216,10 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             // Último intento: si el texto ES un envelope JSON (cualquier casing: explanation/Explanation),
             // extraer la explicación para NO mostrar ni guardar el JSON crudo en el chat.
             if (TrySalvageEnvelope(SanitizeJsonStringValues(CollapseStringConcatenation(accumulated)), tokensIn, tokensOut, costUsd, out var lastSalv))
+            {
+                lastSalv.Truncated = NotStopped() && !lastSalv.HasActions;
                 return lastSalv;
+            }
 
             Log.Warn("[HTTPCLIENT:ParseResponse] Texto no contiene JSON estructurado. Retornando como Explanation plana.");
 
@@ -210,6 +227,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             {
                 Explanation = accumulated.Length > 0 ? accumulated : "Sin respuesta del LLM.",
                 Actions     = actions,
+                Truncated   = NotStopped() && actions.Count == 0,
                 TokensIn    = tokensIn,
                 TokensOut   = tokensOut,
                 CostUsd     = costUsd

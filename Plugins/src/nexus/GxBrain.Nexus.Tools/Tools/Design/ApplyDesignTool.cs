@@ -39,7 +39,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 if (model == null) return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
                 var dso = FindObject(model, dsoName, "DesignSystem");
-                if (dso == null) return ToolResult.Fail($"DSO '{dsoName}' no encontrado. Usá list_dsos.");
+                if (dso == null) return ToolResult.Fail($"DSO '{dsoName}' no encontrado. Usa list_dsos.");
 
                 var master = FindObject(model, masterName, null) as WebPanel;
                 if (master == null) return ToolResult.Fail($"Master page '{masterName}' (WebPanel) no encontrada. Importala con create_masterpage.");

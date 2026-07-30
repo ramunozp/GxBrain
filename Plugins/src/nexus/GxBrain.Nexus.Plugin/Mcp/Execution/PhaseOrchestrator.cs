@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
@@ -59,6 +60,50 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
         public string Origin
         {
             get { lock (_lock) { return _origin; } }
+        }
+
+        // Unión de los ObjectNames de TODAS las fases del plan (no solo la fase actual) — usado por
+        // IsObjectLockedByActivePlan para que un agente autónomo se posponga mientras el PLAN COMPLETO
+        // siga activo, no solo mientras el objeto sea el de la fase en curso. Bug real (2026-07-24):
+        // TryAdvancePhaseAfterApply avanza _currentIndex de forma sincrónica casi al mismo tiempo que
+        // TriggerAgentsForAppliedActions dispara el agente en un hilo aparte (fire-and-forget) — para
+        // cuando el agente llegaba a chequear el bloqueo, CurrentPhase ya era la fase siguiente y el
+        // objeto de la fase recién aplicada dejaba de figurar como bloqueado, aunque quedaran fases
+        // pendientes. Con esta lista completa, el objeto sigue bloqueado hasta que IsActive sea false.
+        public IReadOnlyList<string> AllObjectNames
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    if (_phases == null) return Array.Empty<string>();
+                    var all = new List<string>();
+                    foreach (var p in _phases)
+                        if (p?.ObjectNames != null) all.AddRange(p.ObjectNames);
+                    return all;
+                }
+            }
+        }
+
+        // Snapshot de TODAS las PhaseDefinition del plan (no solo la fase actual) — con esto se puede
+        // liberar (ReleaseAgentsForPhase) cada fase del plan al cerrarlo, no solo la última tocada.
+        // Bug real (2026-07-24, corrida siguiente a la de AllObjectNames): los 7 puntos donde el plan de
+        // fases se cierra (última fase completada, fase rechazada por el usuario, fase cancelada, fase
+        // sin acciones, fase abortada por excepción/parseo) solo liberaban los agentes en espera del
+        // objeto de LA FASE QUE SE ESTABA CERRANDO en ese momento — nunca los de fases anteriores, que
+        // con el fix de AllObjectNames ahora quedan bloqueados durante TODO el plan. Sin este snapshot
+        // (tomado ANTES de Abort(), que vacía _phases), esas corridas pospuestas de fases anteriores
+        // quedaban encoladas para siempre, sin liberarse jamás.
+        public IReadOnlyList<PhaseDefinition> AllPhases
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    if (_phases == null) return Array.Empty<PhaseDefinition>();
+                    return _phases.ToList();
+                }
+            }
         }
 
         public PhaseOrchestrator(RollbackManager rollback)

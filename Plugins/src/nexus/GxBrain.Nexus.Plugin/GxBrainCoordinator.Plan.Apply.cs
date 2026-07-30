@@ -31,12 +31,64 @@ namespace GxBrain.Nexus.Plugin
                    JsonConvert.SerializeObject(actions ?? new System.Collections.Generic.List<ToolCallEntry>(), Formatting.None));
 
         // ¿Este plan ya se aplicó antes? Se registra en la tabla de caché, así persiste entre sesiones.
+        // La caché es por CONTENIDO del plan (hash de las acciones) — ciega a que el usuario haya
+        // borrado el objeto manualmente DESPUÉS de esa aplicación real. Sin el chequeo de abajo, un
+        // create_object legítimo (recrear algo que se borró a mano) se salteaba en silencio para
+        // siempre, porque el mismo texto de plan siempre hashea igual. Bug real, reproducido en vivo
+        // (2026-07-22, KB perueba2/NETSQLServer002): AuditoriaSeguridad se había creado y luego se
+        // borró a mano; un pedido posterior idéntico devolvió "ya se aplicó antes" sin tocar la KB.
         private bool PlanAlreadyApplied(System.Collections.Generic.List<ToolCallEntry> actions, out string savedResult)
         {
             savedResult = null;
             if (_cache == null) return false;
-            try { return _cache.TryGet(AppliedKey(actions), out savedResult) && !string.IsNullOrEmpty(savedResult); }
+            try
+            {
+                if (!_cache.TryGet(AppliedKey(actions), out savedResult) || string.IsNullOrEmpty(savedResult))
+                    return false;
+                bool hasCreate = actions != null && actions.Exists(a => string.Equals(a?.Tool, "create_object", StringComparison.OrdinalIgnoreCase));
+                if (hasCreate)
+                {
+                    // Un plan que CREA algo es el único caso donde se puede verificar físicamente contra
+                    // la KB con una sola consulta barata (¿el objeto existe?). Para MODIFY/DELETE no hay
+                    // un chequeo igual de directo (verificar "el código sigue teniendo este cambio
+                    // puntual" no es una consulta simple), así que ahí se sigue confiando en la caché sin
+                    // reverificar — decisión explícita del usuario (2026-07-22): nunca afirmar "ya
+                    // aplicado" sin poder respaldarlo con un chequeo real cuando ese chequeo es posible.
+                    if (PlanCreateTargetsMissing(actions))
+                    {
+                        Log.Info("[GxBrain] PlanAlreadyApplied: la caché decía aplicado, pero el/los objeto(s) que el plan crea ya no existen en la KB (borrado manual) — se ignora la caché, se reaplica.");
+                        return false;
+                    }
+                    savedResult = "(desde caché, verificado ahora contra la KB real que el objeto sigue existiendo) " + savedResult;
+                }
+                return true;
+            }
             catch (Exception ex) { Log.Warn("[GxBrain] PlanAlreadyApplied: " + ex.Message); return false; }
+        }
+
+        // true si alguna acción create_object del plan apunta a un objeto que HOY no existe en la KB
+        // — señal de que la caché de "aplicado" quedó desactualizada por un borrado manual posterior.
+        // Sin KB activa no se puede verificar: se asume que la caché sigue siendo válida (no invalidar
+        // por las dudas, mismo criterio conservador que el resto de los chequeos best-effort de este
+        // archivo).
+        private bool PlanCreateTargetsMissing(System.Collections.Generic.List<ToolCallEntry> actions)
+        {
+            if (actions == null) return false;
+            try
+            {
+                var model = UIServices.KB?.CurrentKB?.DesignModel;
+                if (model == null) return false;
+                foreach (var a in actions)
+                {
+                    if (!string.Equals(a?.Tool, "create_object", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (a.Parameters == null || !a.Parameters.TryGetValue("objectName", out var nameObj) || nameObj == null) continue;
+                    var name = nameObj.ToString();
+                    var exists = model.Objects.GetAll().Any(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
+                    if (!exists) return true;
+                }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] PlanCreateTargetsMissing: " + ex.Message); }
+            return false;
         }
 
         // Marca un plan como aplicado (con su resultado limpio) para no reaplicarlo en el futuro.
@@ -111,7 +163,7 @@ namespace GxBrain.Nexus.Plugin
             if (isCreate || IsDirectExecuteOnly(actions))
             {
                 var exec = _execEngine.Execute(_session, actions);
-                if (exec.Success) TryOpenAffectedObjects(actions);
+                if (exec.Success) { InvalidateAgentPlanHashes(actions); TryOpenAffectedObjects(actions); TriggerAgentsForAppliedActions(actions); }
                 appliedMsg = isCreate
                     ? Msg.CreatedTools(_language, string.Join(", ", exec.ExecutedTools))
                     : Msg.ChangesApplied(_language);
@@ -136,6 +188,23 @@ namespace GxBrain.Nexus.Plugin
                     var objDiffs = DiffBuilder.MergeByObject(_diffBuilder != null
                         ? _diffBuilder.Build(_session, objActions)
                         : Enumerable.Empty<DiffResult>());
+
+                    // Red de seguridad: si este grupo terminó sin NINGÚN diff real que mostrar (por
+                    // cualquier causa — hoy resuelta la de table_manage_index('list'), pero esto cubre
+                    // cualquier otra combinación futura que llegue acá sin texto que comparar), abrir
+                    // la ventana igual solo confunde (queda vacía, el usuario no sabe qué aprobar). El
+                    // usuario YA aprobó el plan en la tarjeta anterior — se ejecuta directo, mismo
+                    // camino que CREATE (que tampoco muestra diff).
+                    if (objDiffs == null || objDiffs.Count == 0)
+                    {
+                        var exec = _execEngine.Execute(_session, objActions);
+                        if (exec.Success) { InvalidateAgentPlanHashes(objActions); TryOpenAffectedObjects(objActions); TriggerAgentsForAppliedActions(objActions); }
+                        finalResult = exec.Success
+                            ? ToolResult.Ok(new { applied = true, message = Msg.ChangesApplied(_language) })
+                            : ToolResult.Fail((exec.Error ?? "error") + (exec.RolledBack ? Msg.RolledBackSuffix(_language) : ""));
+                        continue;
+                    }
+
                     finalResult = ShowDiffBlocking(objName, objType, objDiffs, objActions);
                 }
                 result = finalResult ?? ToolResult.Ok(new { applied = true });
@@ -156,12 +225,28 @@ namespace GxBrain.Nexus.Plugin
         private ToolResult ShowDiffBlocking(string objName, string objType,
             System.Collections.Generic.List<DiffResult> diffs, System.Collections.Generic.List<ToolCallEntry> actions)
         {
-            if (_diffInProgress)
+            // Exclusión atómica (migrado de 'volatile bool', mismo patrón que _batchFlushInProgress
+            // D3/C5): verificación y toma en un solo paso — evita que dos hilos lean "libre" a la vez y
+            // ambos abran ventana de diff (bug potencial, nunca reproducido en producción pero con el
+            // mismo defecto estructural que sí se reprodujo para _batchFlushInProgress).
+            if (Interlocked.CompareExchange(ref _diffInProgress, 1, 0) != 0)
             {
                 Log.Warn("[GxBrain] ShowDiffBlocking — ya hay un diff en curso, rechazando segunda llamada.");
                 return ToolResult.Fail(Msg.DiffAlreadyPending(_language));
             }
+            try
+            {
+                return ShowDiffBlockingCore(objName, objType, diffs, actions);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _diffInProgress, 0);
+            }
+        }
 
+        private ToolResult ShowDiffBlockingCore(string objName, string objType,
+            System.Collections.Generic.List<DiffResult> diffs, System.Collections.Generic.List<ToolCallEntry> actions)
+        {
             // /autoaccept (pedido explícito del usuario 2026-07-19, alcance "planes + diff"): en vez de
             // abrir la ventana y bloquear esperando el click del usuario, aplica directo — mismo camino
             // que ejecuta panel.OnApproved más abajo, sin mostrar ninguna ventana ni esperar nada.
@@ -182,7 +267,7 @@ namespace GxBrain.Nexus.Plugin
                             : Msg.ErrorApplyingCross(_language, (exec.Error ?? "") + (exec.RolledBack ? Msg.RolledBackSuffix(_language) : "")));
                         if (exec.Success) PostActionSummary(actions);
                     }
-                    if (exec.Success) TryOpenAffectedObjects(actions);
+                    if (exec.Success) { InvalidateAgentPlanHashes(actions); TryOpenAffectedObjects(actions); TriggerAgentsForAppliedActions(actions); }
                     return outcomeAuto;
                 }
                 catch (Exception ex)
@@ -192,9 +277,8 @@ namespace GxBrain.Nexus.Plugin
                 }
             }
 
-            _diffInProgress = true;
-            try
-            {
+            // _diffInProgress ya se tomó (CAS) en el wrapper ShowDiffBlocking — se libera allá, en su
+            // finally. Este método (Core) corre siempre dentro de esa exclusión.
             var ui = GxBrainPackage.UiSyncContext;
             ToolResult outcome = null;
             GxBrainDiffPanel diffPanel = null;
@@ -235,7 +319,7 @@ namespace GxBrain.Nexus.Plugin
                                     : Msg.ErrorApplyingCross(_language, (exec.Error ?? "") + (exec.RolledBack ? Msg.RolledBackSuffix(_language) : "")));
                                 if (exec.Success) PostActionSummary(actions);
                             }
-                            if (exec.Success) TryOpenAffectedObjects(actions);
+                            if (exec.Success) { InvalidateAgentPlanHashes(actions); TryOpenAffectedObjects(actions); TriggerAgentsForAppliedActions(actions); }
                         }
                         catch (Exception ex)
                         {
@@ -277,8 +361,6 @@ namespace GxBrain.Nexus.Plugin
             }
 
             return outcome ?? ToolResult.Fail(Msg.NoDiffResult(_language));
-            }
-            finally { _diffInProgress = false; }
         }
 
         // Ejecuta directo (sin aprobación/diff) las actions que son de LECTURA y devuelve solo las de ESCRITURA.

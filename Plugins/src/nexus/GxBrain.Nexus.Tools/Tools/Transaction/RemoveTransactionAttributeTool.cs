@@ -62,8 +62,18 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                 {
                     var trnAttr = level.GetAttribute(attrName);
                     if (trnAttr == null) continue;
-                    level.Attributes.Remove(trnAttr);
-                    removed = true;
+                    try
+                    {
+                        level.Attributes.Remove(trnAttr);
+                        removed = true;
+                    }
+                    catch (NotSupportedException)
+                    {
+                        return ToolResult.Fail(
+                            $"No se puede remover '{attrName}' de '{name}' — el atributo es parte de la " +
+                            "estructura interna de GeneXus (posiblemente la clave primaria automática). " +
+                            "Las PKs automáticas (<TransactionName>Id) son inmutables. Quitá esta acción del plan.");
+                    }
                 }
 
                 if (removed)

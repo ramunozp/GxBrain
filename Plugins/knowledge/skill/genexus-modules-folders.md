@@ -29,9 +29,6 @@ Leer antes de actuar: `knowledge/rag/genexus-modules-folders-rag.md`
 2. `check_object_exists` (objectName: destino, objectType: "Module" o "Folder") → si no existe el destino, crear primero
 3. `move_object_to_folder` (objectName, folderPath: ruta destino)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/module_standard.md` y `knowledge/standards/folder_standard.md`.
-
 ## Restricciones críticas
 - Módulo padre debe existir antes de crear el módulo hijo (R2)
 - Un Módulo siempre tiene otro Módulo como padre — nunca una Carpeta como padre

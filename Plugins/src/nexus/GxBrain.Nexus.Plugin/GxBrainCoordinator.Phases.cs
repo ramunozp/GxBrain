@@ -48,6 +48,17 @@ namespace GxBrain.Nexus.Plugin
                     return false;
                 }
                 _phaseOrch.StartPhases(phases);
+
+                var planObjKeys = phases
+                    .Where(p => p?.ObjectNames != null)
+                    .SelectMany(p => p.ObjectNames.Select(n => AgentKeyOf(
+                        p.ObjectTypes != null && p.ObjectTypes.TryGetValue(n, out var t) ? t : null, n)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var toCancel = _coord.OnPlanStarted(planObjKeys);
+                CancelRunningAgentsForPlan(toCancel);
+
                 Log.Info($"[GxBrain/Phase] {phases.Count} fases iniciadas. Ejecutando fase 1...");
                 System.Threading.Tasks.Task.Run(() => ExecuteNextPhase());
                 return true;
@@ -61,6 +72,42 @@ namespace GxBrain.Nexus.Plugin
 
         private static string Truncate(string s, int max) =>
             string.IsNullOrEmpty(s) || s.Length <= max ? s : s.Substring(0, max) + "…";
+
+        // Punto de resolución de plan (D2/C7): al completar la última fase o abortar el orquestador,
+        // los objetos de 'phase' dejan de estar bloqueados por _phaseOrch (su CurrentPhase ya cambió
+        // o quedó en null tras Abort()) — re-despachar acá cualquier corrida de agente pospuesta que
+        // esperaba a alguno de esos objetos. Best-effort, nunca debe interrumpir el flujo de fases.
+        private void ReleaseAgentsForPhase(PhaseDefinition phase)
+        {
+            if (phase?.ObjectNames == null) return;
+            foreach (var objName in phase.ObjectNames)
+            {
+                if (string.IsNullOrWhiteSpace(objName)) continue;
+                try
+                {
+                    var objType = phase.ObjectTypes != null && phase.ObjectTypes.TryGetValue(objName, out var t) ? t : null;
+                    ReleaseAgentsWaitingForObject(objType, objName);
+                }
+                catch (Exception ex) { Log.Warn($"[GxBrain/Phase] ReleaseAgentsForPhase('{objName}'): {ex.Message}"); }
+            }
+        }
+
+        // Libera los agentes pospuestos de TODAS las fases del plan, no solo la que se está cerrando en
+        // este momento. Bug real (2026-07-24): con el fix de IsObjectLockedByActivePlan (AllObjectNames),
+        // un objeto de una fase ANTERIOR queda bloqueado durante TODO el plan, no solo durante su propia
+        // fase — pero los 7 puntos donde el plan se cierra (última fase completada, fase rechazada,
+        // cancelada, sin acciones, abortada por excepción/parseo) solo liberaban ReleaseAgentsForPhase(la
+        // fase actual), nunca las anteriores. Resultado: un agente pospuesto en la Fase 1 de un plan de
+        // 2+ fases quedaba encolado para siempre, sin correr jamás — confirmado en log real (inyector-
+        // aislamiento-tenant/auditor-datos-sensibles sobre TarjetaCliente, dos corridas seguidas).
+        // DEBE llamarse con el snapshot de AllPhases tomado ANTES de _phaseOrch.Abort() (que vacía el
+        // estado interno del orquestador) — por eso recibe la lista ya capturada, no lee _phaseOrch acá.
+        private void ReleaseAgentsForAllPhases(System.Collections.Generic.IReadOnlyList<PhaseDefinition> allPhases)
+        {
+            if (allPhases == null) return;
+            foreach (var p in allPhases)
+                ReleaseAgentsForPhase(p);
+        }
 
         // Resumen de plan uniforme para el chat: nombre/tipo de objeto(s) + bullets por acción + el
         // código real (SourcePart/RulesPart) en bloques ```genexus, que el chat renderiza como
@@ -104,21 +151,81 @@ namespace GxBrain.Nexus.Plugin
             return phase.ObjectTypes;
         }
 
+        // Calcula el renombre tolerado de un objeto de fase (bug real, reproducido 2026-07-19,
+        // ValidarCapacidadCamionYActualizar): la fase declara UN solo objeto NUEVO con un nombre
+        // puntual, pero ese nombre excede el límite de la KB — el modelo, al escribir el plan real,
+        // lo acorta preventivamente (ej. "ValidarCapViaje") para no chocar con esa regla. Si la fase
+        // espera UN solo objeto que todavía NO existe en la KB (se va a CREAR en esta fase) y el plan
+        // trae exactamente UN create_object cuyo tipo coincide con el declarado aunque el nombre sea
+        // otro, se acepta ese nombre como el "real" de la fase — mismo criterio de nombre corto que
+        // ya se le exige al modelo, solo tolerado acá en vez de descartado.
+        //
+        // Factorizado (fix 1a, corrida 2026-07-23_222309 — Problema 1): antes este cálculo vivía
+        // inline SOLO en FilterActionsToCurrentPhase, y ActionsMatchCurrentPhase hacía una
+        // comparación estricta sin esta tolerancia — dos implementaciones del mismo criterio de
+        // alcance, una tolerante y otra no. Ambas ahora llaman a este único helper.
+        private string ComputeToleratedPhaseRename(System.Collections.Generic.List<ToolCallEntry> actions)
+        {
+            var currentPhase = _phaseOrch?.CurrentPhase;
+            if (currentPhase?.ObjectNames == null || currentPhase.ObjectNames.Count != 1 || actions == null) return null;
+
+            var expected = currentPhase.ObjectNames[0];
+            var alreadyExists = CheckObjectsExistInKb(new System.Collections.Generic.List<string> { expected })
+                .TryGetValue(expected, out var exists) && exists;
+            if (alreadyExists) return null;
+
+            var createActions = actions.Where(a =>
+                string.Equals(ToolNameNormalizer.Normalize(a?.Tool), "create_object", StringComparison.OrdinalIgnoreCase)
+                && a.Parameters != null && a.Parameters.TryGetValue("objectName", out var cn) && cn != null
+                && !string.Equals(cn.ToString(), expected, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (createActions.Count != 1) return null;
+
+            var createdName = createActions[0].Parameters["objectName"].ToString();
+            var createdType = createActions[0].Parameters.TryGetValue("objectType", out var ct) ? ct?.ToString() : null;
+            var expectedType = currentPhase.ObjectTypes != null && currentPhase.ObjectTypes.TryGetValue(expected, out var et) ? et : null;
+            if (!string.IsNullOrWhiteSpace(expectedType) && !string.IsNullOrWhiteSpace(createdType)
+                && !string.Equals(expectedType, createdType, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return createdName;
+        }
+
         private bool ActionsMatchCurrentPhase(System.Collections.Generic.List<ToolCallEntry> actions)
         {
             var current = _phaseOrch?.CurrentPhase;
             if (current == null || current.ObjectNames == null || current.ObjectNames.Count == 0) return true;
             if (actions == null) return false;
+
+            // fix 1a: misma tolerancia de renombre que FilterActionsToCurrentPhase — antes esta
+            // comparación era estricta por igualdad exacta, causa confirmada (junto con fix 1b) del
+            // apagado prematuro de /autoaccept en fase intermedia (02_researcher_findings.md).
+            var toleratedRename = ComputeToleratedPhaseRename(actions);
+
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
                 a.Parameters.TryGetValue("objectName", out var n);
                 var name = n?.ToString();
                 if (string.IsNullOrEmpty(name)) continue;
-                if (current.ObjectNames.Exists(on => string.Equals(on, name, StringComparison.OrdinalIgnoreCase)))
+                if (current.ObjectNames.Exists(on => string.Equals(on, name, StringComparison.OrdinalIgnoreCase))
+                    || (toleratedRename != null && string.Equals(toleratedRename, name, StringComparison.OrdinalIgnoreCase)))
                     return true;
             }
-            Log.Warn($"[GxBrain/Phase] Acciones aprobadas no coinciden con la fase actual ({current.Number}: {string.Join(",", current.ObjectNames)}). No se avanza el orquestador.");
+
+            // fix 1c (instrumentación): detalle acción por acción — el log real mostró no-match aun
+            // con objectName idéntico al declarado, sin poder confirmar por qué desde afuera
+            // (ver 02_researcher_findings.md). Costo despreciable, solo se activa en el camino de fallo.
+            var detail = actions.Count == 0
+                ? "(sin acciones)"
+                : string.Join(" | ", actions.Select((a, i) =>
+                {
+                    object raw = null;
+                    a?.Parameters?.TryGetValue("objectName", out raw);
+                    var n2 = raw?.ToString();
+                    return $"accion[{i}] tool={a?.Tool ?? "(null)"} objectName={n2 ?? "(null)"}";
+                }));
+            Log.Warn($"[GxBrain/Phase] Acciones aprobadas no coinciden con la fase actual ({current.Number}: {string.Join(",", current.ObjectNames)}), renombre tolerado='{toleratedRename ?? "(ninguno)"}'. Detalle: {detail}. No se avanza el orquestador.");
             return false;
         }
 
@@ -132,46 +239,11 @@ namespace GxBrain.Nexus.Plugin
             var currentPhase = _phaseOrch.CurrentPhase;
             if (currentPhase?.ObjectNames == null || currentPhase.ObjectNames.Count == 0) return actions;
 
-            var expectedNames = currentPhase.ObjectNames;
-
-            // Bug real, reproducido (2026-07-19, ValidarCapacidadCamionYActualizar): la fase declara UN
-            // solo objeto NUEVO con un nombre puntual (33 caracteres), pero ese nombre excede el límite
-            // de la KB — el modelo, al escribir el plan real, lo acorta preventivamente (ej.
-            // "ValidarCapViaje") para no chocar con esa regla. El nombre ya no coincide con el declarado
-            // en la fase, y el filtro por igualdad exacta descartaba TODO el plan como "fuera de
-            // alcance" — una y otra vez, hasta agotar el reintento y abortar la fase entera (con las
-            // fases anteriores ya aplicadas, perdidas para ese pedido). Si la fase espera UN solo objeto
-            // que todavía NO existe en la KB (o sea, se va a CREAR en esta fase) y el plan trae
-            // exactamente UN create_object cuyo tipo coincide con el declarado mismo si el nombre es
-            // otro, se acepta ese nombre como el "real" de la fase — mismo criterio de nombre corto que
-            // ya se le exige al modelo, solo tolerado acá en vez de descartado.
-            string toleratedRename = null;
-            if (expectedNames.Count == 1)
-            {
-                var expected = expectedNames[0];
-                var alreadyExists = CheckObjectsExistInKb(new System.Collections.Generic.List<string> { expected })
-                    .TryGetValue(expected, out var exists) && exists;
-                if (!alreadyExists)
-                {
-                    var createActions = actions.Where(a =>
-                        string.Equals(ToolNameNormalizer.Normalize(a?.Tool), "create_object", StringComparison.OrdinalIgnoreCase)
-                        && a.Parameters != null && a.Parameters.TryGetValue("objectName", out var cn) && cn != null
-                        && !string.Equals(cn.ToString(), expected, StringComparison.OrdinalIgnoreCase))
-                        .ToList();
-                    if (createActions.Count == 1)
-                    {
-                        var createdName = createActions[0].Parameters["objectName"].ToString();
-                        var createdType = createActions[0].Parameters.TryGetValue("objectType", out var ct) ? ct?.ToString() : null;
-                        var expectedType = currentPhase.ObjectTypes != null && currentPhase.ObjectTypes.TryGetValue(expected, out var et) ? et : null;
-                        if (string.IsNullOrWhiteSpace(expectedType) || string.IsNullOrWhiteSpace(createdType)
-                            || string.Equals(expectedType, createdType, StringComparison.OrdinalIgnoreCase))
-                        {
-                            toleratedRename = createdName;
-                            Log.Info($"[GxBrain/Phase] Fase {currentPhase.Number}: objeto esperado '{expected}' renombrado por el modelo a '{createdName}' (probable límite de longitud) — tolerado, no descartado.");
-                        }
-                    }
-                }
-            }
+            // fix 1a: cálculo factorizado en ComputeToleratedPhaseRename (ver ahí el comentario
+            // completo del bug real de 2026-07-19) — mismo comportamiento, sin duplicar el criterio.
+            var toleratedRename = ComputeToleratedPhaseRename(actions);
+            if (toleratedRename != null)
+                Log.Info($"[GxBrain/Phase] Fase {currentPhase.Number}: objeto esperado '{currentPhase.ObjectNames[0]}' renombrado por el modelo a '{toleratedRename}' (probable límite de longitud) — tolerado, no descartado.");
 
             var inScope = actions.Where(a =>
                 a?.Parameters != null && a.Parameters.TryGetValue("objectName", out var n) && n != null &&
@@ -192,19 +264,28 @@ namespace GxBrain.Nexus.Plugin
         // aplicación exitosa, sea cual sea el camino (botón del chat, diff, o apply_plan en vivo).
         private void TryAdvancePhaseAfterApply(System.Collections.Generic.List<ToolCallEntry> actions, string appliedMsg)
         {
-            if (_phaseOrch == null || !_phaseOrch.IsActive || !ActionsMatchCurrentPhase(actions))
+            // Camino A (tarea terminada): no hay orquestador de fases, o ya no queda ninguna fase
+            // activa — es un plan SIN fases, o el plan de fases ya cerró por otro camino. Acá SÍ
+            // corresponde apagar /autoaccept y barrer residuos: la TAREA COMPLETA terminó.
+            if (_phaseOrch == null || !_phaseOrch.IsActive)
             {
-                // Único punto de aplicación de un plan SIN fases (o acciones que ya no pertenecen a
-                // ninguna fase activa) — la tarea terminó acá. Apagar /autoaccept: pedido explícito del
-                // usuario (2026-07-19), dura solo la tarea puntual, nunca queda prendido para el próximo
-                // pedido sin relación.
                 _autoAcceptActive = false;
-                // Pedido explícito del usuario (2026-07-19): al terminar la tarea, barrer la KB por
-                // residuos temporales que hayan quedado de un DryRun (ver SweepResidualTempObjects) —
-                // no depender de que el próximo DryRun los encuentre por casualidad.
                 SweepResidualTempObjects();
+                DispatchDeferredAgentsFromCoordinator();
                 return;
             }
+
+            // Camino B (fix 1b, causa raíz confirmada — Problema 1, corrida 2026-07-23_222309): el
+            // orquestador SIGUE activo (quedan fases pendientes) pero estas acciones no corresponden
+            // a la fase en curso (botón viejo de una fase ya resuelta por otro camino, o un no-match
+            // transitorio — ver ActionsMatchCurrentPhase). ANTES esta rama se mezclaba con el Camino A
+            // y apagaba /autoaccept + corría el barrido de residuos aunque la TAREA no hubiera
+            // terminado (confirmado dos veces en log real, ver 02_researcher_findings.md) — acá NUNCA
+            // se toca /autoaccept ni se barre nada: solo se corta (ActionsMatchCurrentPhase ya deja el
+            // detalle diagnóstico vía Log.Warn), para que /autoaccept sobreviva a las fases siguientes.
+            if (!ActionsMatchCurrentPhase(actions))
+                return;
+
             // origin ANTES de MarkPhaseApplied/Abort — RollbackAllPhases/Abort limpian el origen.
             var isChatOrigin = _phaseOrch.Origin != "terminal";
             // Bug real, reproducido (ViajeDespacho/CalcularPesoTotal, 2026-07-17): el resumen que viaja a
@@ -231,11 +312,15 @@ namespace GxBrain.Nexus.Plugin
             }
             else
             {
+                // Capturar ANTES de Abort() (que vacía el estado interno): fix 2026-07-24, ver
+                // ReleaseAgentsForAllPhases — liberar solo el objeto de ESTA última fase dejaba
+                // encolados para siempre los agentes pospuestos de fases ANTERIORES.
+                var allPhasesSnapshot = _phaseOrch.AllPhases;
                 _phaseOrch.Abort();
-                // No queda ninguna fase más — la tarea de /autoaccept (si estaba activa) ya terminó.
+                ReleaseAgentsForAllPhases(allPhasesSnapshot);
                 _autoAcceptActive = false;
-                // Barrido final de residuos (ver comentario arriba, mismo criterio para plan sin fases).
                 SweepResidualTempObjects();
+                DispatchDeferredAgentsFromCoordinator();
                 if (isChatOrigin) PostFirst("✓ Todas las fases completadas exitosamente.");
             }
         }
@@ -501,7 +586,49 @@ namespace GxBrain.Nexus.Plugin
                         return $"{n}{typeSuffix}{existsSuffix}";
                     }))
                 : "";
+            // Advertencia de límite de caracteres para nombres de atributos/variables.
+            // Calcula automáticamente cuánto margen deja el nombre de cada objeto de la fase.
+            // Bug real (2026-07-24): el LLM ignoró el límite del static context y usó
+            // "AuditoriaSeguridadOperacion" (27 chars) → DryRun rechazó, Sentinel corrigió, Fase 2
+            // hizo timeout. Con ejemplos concretos por objeto, el LLM lo respeta a la primera.
+            // El límite es dinámico — se lee de la KB real (SignificantAttributeNameLength - prefijo temporal).
+            int attrNameMax = Nexus.Tools.Tools.Base.KbToolBase.GetMaxAttributeNameLength();
+            var thresholdForWarning = Math.Max(6, attrNameMax / 2);
+            var nameLimitLines = new System.Collections.Generic.List<string>();
+            if (phase.ObjectNames != null)
+            {
+                foreach (var objName in phase.ObjectNames)
+                {
+                    if (objName.Length >= thresholdForWarning)
+                    {
+                        var remaining = attrNameMax - objName.Length;
+                        var shortPrefix = objName.Length > 6 ? objName.Substring(0, 6) : objName;
+                        var exampleGood = shortPrefix + "Fecha";
+                        var exampleBad  = objName + "Fecha";
+                        nameLimitLines.Add(
+                            $"  - \"{objName}\" ocupa {objName.Length} de los {attrNameMax} caracteres máximos.\n" +
+                            $"    CORRECTO: \"{exampleGood}\" ({(shortPrefix + "Fecha").Length} chars). INCORRECTO: \"{exampleBad}\" ({exampleBad.Length} chars).\n" +
+                            $"    Usá prefijos CORTOS (máx {remaining} chars más) o nombres sin prefijo — NUNCA combines \"{objName}\" completo + sufijo.");
+                    }
+                }
+            }
+            var nameLimitBlock = nameLimitLines.Count > 0
+                ? $"\n\n¡ATENCIÓN! — LÍMITE DE NOMBRES DE ATRIBUTOS Y VARIABLES: máximo {attrNameMax} caracteres (verificado contra la KB real {attrNameMax + 7} - 7 del prefijo temporal):\n" + string.Join("\n", nameLimitLines)
+                : "";
+
+            // Fix real (2026-07-23, TarjetaCliente/AuditoriaSeguridad): antes solo se enviaba
+            // 'phase.Description' (título corto) — si el LLM de descomposición resumió los campos/
+            // atributos pedidos a un texto genérico, esta fase (sesión aislada, sin el pedido original)
+            // no tenía forma de recuperarlos. Se reinyecta 'RequestedDetails' (fragmento verbatim del
+            // pedido original para los objetos de esta fase) y, de paso, 'Scope' — que hasta ahora
+            // tampoco se reenviaba a la fase, aunque el esquema ya lo pedía.
+            var scopeLine = string.IsNullOrWhiteSpace(phase.Scope) ? "" : "\n\nAlcance: " + phase.Scope;
+            var requestedDetailsLine = string.IsNullOrWhiteSpace(phase.RequestedDetails)
+                ? ""
+                : "\n\nDetalle EXACTO pedido por el usuario para los objetos de esta fase (usar tal cual, " +
+                  "no inventar ni omitir campos): " + phase.RequestedDetails;
             var phasePrompt = $"[FASE {phase.Number}/{_phaseOrch.TotalPhases}] {phase.Description}" + objectsLine +
+                nameLimitBlock + scopeLine + requestedDetailsLine +
                 (string.IsNullOrEmpty(prevCtx) ? "" : "\n\nFases anteriores completadas:\n" + prevCtx) +
                 "\n\nIMPORTANTE: el usuario YA aprobó el plan de fases completo al confirmar la tarjeta — " +
                 "eso te autoriza a arrancar esta fase SIN preguntar \"¿confirmas?\" ni nada similar. " +
@@ -634,7 +761,10 @@ namespace GxBrain.Nexus.Plugin
                             // no hay nada de ESTA fase que deshacer, y las fases ANTERIORES ya aplicadas
                             // con éxito no deben perderse solo porque esta no pudo generar un plan válido.
                             // Deshacer trabajo real por un fallo de generación es peor que dejarlo aplicado.
+                            var allPhasesSnapshot1 = _phaseOrch.AllPhases; // capturar ANTES de Abort()
                             _phaseOrch.Abort();
+                            ReleaseAgentsForAllPhases(allPhasesSnapshot1); // C7: plan abortado — libera los objetos de TODAS las fases, no solo esta
+                            DispatchDeferredAgentsFromCoordinator();
                             Log.Warn($"[GxBrain/Phase] Fase {expectedPhaseNumber}: el reintento en sesión nueva también devolvió un plan sin create_object. Fases anteriores ya aplicadas NO se revierten.");
                             PostFirst(Msg.PhaseFailedNoPlan(_language, expectedPhaseNumber));
                             return;
@@ -683,7 +813,10 @@ namespace GxBrain.Nexus.Plugin
                                 System.Threading.Tasks.Task.Run(() => ExecuteNextPhase());
                             else
                             {
+                                var allPhasesSnapshot2 = _phaseOrch.AllPhases; // capturar ANTES de Abort()
                                 _phaseOrch.Abort();
+                                ReleaseAgentsForAllPhases(allPhasesSnapshot2); // C7: última fase completada — libera los objetos de TODAS las fases
+                                DispatchDeferredAgentsFromCoordinator();
                                 PostFirst(Msg.AllPhasesCompleted(_language));
                             }
                         }
@@ -703,7 +836,10 @@ namespace GxBrain.Nexus.Plugin
                             // hay nada de ESTA fase escrito en la KB para deshacer. Las fases ANTERIORES ya
                             // aplicadas con éxito se mantienen: perder trabajo real porque una fase
                             // posterior no supo generar un plan es peor que dejarlo aplicado y avisar.
+                            var allPhasesSnapshot3 = _phaseOrch.AllPhases; // capturar ANTES de Abort()
                             _phaseOrch.Abort();
+                            ReleaseAgentsForAllPhases(allPhasesSnapshot3); // C7: fase sin acciones — libera los objetos de TODAS las fases
+                            DispatchDeferredAgentsFromCoordinator();
                             var motivo = !string.IsNullOrWhiteSpace(expl) && expl.Trim().Length >= 20 && tokensIn > 0
                                 ? (objectsConfirmedInKb
                                     ? $"sin acciones y el/los objeto(s) de la fase ({string.Join(", ", phase.ObjectNames ?? new System.Collections.Generic.List<string>())}) ya existían ANTES de esta fase — no se asume satisfecha, hace falta reintentar el cambio a mano"
@@ -719,7 +855,10 @@ namespace GxBrain.Nexus.Plugin
                 {
                     // Solo falló el PARSEO del resultado de esta fase (JObject.Parse) — no hay evidencia
                     // de que se haya escrito nada mal en la KB. No revertir fases anteriores por esto.
+                    var allPhasesSnapshot4 = _phaseOrch.AllPhases; // capturar ANTES de Abort()
                     _phaseOrch.Abort();
+                    ReleaseAgentsForAllPhases(allPhasesSnapshot4); // C7: fase abortada por excepción de parseo — libera los objetos de TODAS las fases
+                    DispatchDeferredAgentsFromCoordinator();
                     Log.Warn($"[GxBrain/Phase] Fase {expectedPhaseNumber}: excepción parseando resultado. Fases anteriores ya aplicadas NO se revierten.");
                 }
             }
@@ -731,7 +870,10 @@ namespace GxBrain.Nexus.Plugin
                 // no debería dejar nada roto de la fase actual. No revertir fases ANTERIORES ya aplicadas
                 // con éxito: perder trabajo real por un error de ESTA fase es peor que dejarlo aplicado.
                 var totalBeforeRollback = _phaseOrch.TotalPhases;
+                var allPhasesSnapshot5 = _phaseOrch.AllPhases; // capturar ANTES de Abort()
                 _phaseOrch.Abort();
+                ReleaseAgentsForAllPhases(allPhasesSnapshot5); // C7: fase abortada por excepción — libera los objetos de TODAS las fases
+                DispatchDeferredAgentsFromCoordinator();
                 PostPhaseResult(BuildPanelJson(Msg.PhaseError(_language, phase.Number, ex.Message), null, 0, 0, 0m),
                     Msg.PhaseErrorHeader(_language, phase.Number, totalBeforeRollback));
             }
@@ -754,7 +896,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 if (p == null) continue;
                 if (p.ObjectNames == null) p.ObjectNames = new System.Collections.Generic.List<string>();
-                var text = (p.Description ?? "") + " " + (p.Scope ?? "");
+                var text = (p.Description ?? "") + " " + (p.Scope ?? "") + " " + (p.RequestedDetails ?? "");
                 if (string.IsNullOrWhiteSpace(text)) continue;
 
                 foreach (var name in known)
@@ -794,6 +936,7 @@ namespace GxBrain.Nexus.Plugin
                 : $"Puedes agrupar hasta {limits.maxObj} objetos relacionados por fase.";
 
             var decompPrompt =
+                LanguageDirective(_language) + "\n\n" +
                 "Eres un coordinador de tareas GeneXus. Analiza el siguiente pedido y divídelo en fases de trabajo secuenciales. " +
                 "Cada fase debe ser atómica, completa en sí misma, y la fase N puede depender del resultado de la fase N-1. " +
                 instruccion + " " +
@@ -827,6 +970,18 @@ namespace GxBrain.Nexus.Plugin
                 "que hay que agregar/cambiar algo en OTRO objeto ya existente (ej. un atributo nuevo en " +
                 "una Transaction distinta, usado como dependencia del objeto principal), ESE otro objeto " +
                 "también va en 'objectNames' de esa misma fase, con su tipo real en 'objectTypes'.\n\n" +
+                // Bug real, reproducido 2026-07-23 (TarjetaCliente/AuditoriaSeguridad): 'description'/
+                // 'scope' resumían el pedido a un título genérico ("con los campos solicitados"), perdiendo
+                // los campos/atributos concretos que el usuario había escrito. La fase siguiente corre en
+                // sesión aislada, SIN el pedido original — sin el detalle verbatim acá, el modelo de esa
+                // fase no tenía forma de saber cuáles eran esos campos, y terminó preguntándole al usuario
+                // en vez de generar el plan.
+                "'requestedDetails' es OBLIGATORIO en cada fase y debe transcribir VERBATIM (copiar literal, " +
+                "NUNCA resumir ni parafrasear) la parte exacta del pedido original que describe los objetos " +
+                "de ESA fase — por ejemplo, la lista literal de campos/atributos/reglas que el usuario " +
+                "escribió para ese objeto puntual. Si el pedido no da detalle adicional para esta fase más " +
+                "allá de lo que ya dice 'description', repetir ahí el texto relevante igual — nunca dejarlo " +
+                "vacío ni como una paráfrasis corta.\n\n" +
                 // Bug real, reproducido (2026-07-19, ValidarCapacidadCamionYActualizar): esta llamada
                 // (descomposición en fases) NO recibía el límite de longitud de nombres de la KB —
                 // inventaba nombres de objeto "descriptivos" sin límite (33 caracteres), y cuando la
@@ -852,17 +1007,20 @@ namespace GxBrain.Nexus.Plugin
                 "redactado, sin dedicar razonamiento a decidir crear-vs-modificar.\n\n" +
                 "Responde SOLO con un array JSON válido, sin texto adicional ni markdown: " +
                 "[{\"number\":1,\"description\":\"descripcion breve\",\"objectNames\":[\"NombreObjeto\"]," +
-                "\"objectTypes\":{\"NombreObjeto\":\"Transaction\"},\"scope\":\"qué cambia\"},...]\n\n" +
+                "\"objectTypes\":{\"NombreObjeto\":\"Transaction\"},\"scope\":\"qué cambia\"," +
+                "\"requestedDetails\":\"texto verbatim del pedido original para este objeto (campos, " +
+                "atributos, reglas, tal cual los escribió el usuario)\"},...]\n\n" +
                 "Pedido:\n" + originalPrompt;
 
             // El comentario original decía "respeta el timeout configurado en Ajustes", pero nunca lo
             // aplicaba de verdad — solo leía lo que hubiera quedado puesto en _llmClient.TimeoutSeconds
-            // por lo último que lo haya tocado. Como esa propiedad es compartida por TODAS las llamadas
-            // al LLM (incluida EnsureThinkingPhrases, que la pisa a 15s en segundo plano la primera vez
-            // que se usa un tono), esta función podía terminar heredando por accidente un límite de otra
+            // por lo último que lo haya tocado. Como esa propiedad era compartida por TODAS las llamadas
+            // al LLM (incluida EnsureThinkingPhrases, que la pisaba a 15s en segundo plano la primera vez
+            // que se usaba un tono), esta función podía terminar heredando por accidente un límite de otra
             // tarea sin relación — eso es lo que pasó (bug real: timeout a 15s en vez de los ~520s
-            // configurados). Ahora se fija explícitamente el valor de Ajustes antes de cada intento.
-            var oldTimeout = _llmClient.TimeoutSeconds;
+            // configurados). Arreglado ahora en la raíz (ver LlmRunOptions.TimeoutSeconds): el timeout
+            // viaja por-llamada en las opciones, ya no hay campo compartido que otra tarea en paralelo
+            // (agente de fondo, clasificación, thinking-phrases) pueda pisar.
             var configuredTimeout = (_gxSettings != null && _gxSettings.ChatTimeoutSeconds > 0)
                 ? _gxSettings.ChatTimeoutSeconds : 300;
             try
@@ -880,6 +1038,7 @@ namespace GxBrain.Nexus.Plugin
                     AgentType = PhaseDecomposeAgent,
                     Model     = model,
                     Purpose   = "phase-decompose",
+                    TimeoutSeconds = configuredTimeout,
                 };
                 // El modelo (sobre todo el free) a veces devuelve 0 tokens de salida en este llamado
                 // puntual — un reintento simple lo resuelve la mayoría de las veces y evita que un
@@ -889,9 +1048,6 @@ namespace GxBrain.Nexus.Plugin
                 string raw = "";
                 for (int attempt = 1; attempt <= 2; attempt++)
                 {
-                    // Reaplicado en cada intento: si otra tarea en paralelo (ej. EnsureThinkingPhrases)
-                    // pisó el timeout compartido entre el intento 1 y el 2, este no hereda su error.
-                    _llmClient.TimeoutSeconds = configuredTimeout;
                     resp = _llmClient.Run(opts, decompPrompt);
                     raw  = resp?.Explanation ?? "";
                     if (!string.IsNullOrWhiteSpace(raw)) break;
@@ -932,10 +1088,6 @@ namespace GxBrain.Nexus.Plugin
             {
                 Log.Warn("[GxBrain/Phase] DecomposeIntoPhases falló: " + ex);
                 return null;
-            }
-            finally
-            {
-                _llmClient.TimeoutSeconds = oldTimeout;
             }
         }
 

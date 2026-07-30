@@ -4,6 +4,8 @@
 |-------|------|--------|-------------|
 | 2026-07-01 | 09:38 | N/A (Debug) | Corrección de persistencia de estado del panel del chat — Plan: Bugs #1, #2, #4, #5 |
 | 2026-07-01 | 09:50 | N/A (Debug) | Bug #2b: Pre-resolver connStr y coordinator en hilo UI — thread-safety de UIServices |
+| 2026-07-26 | (ver build) | N/A (Debug) | Fix botón Enviar no se rehabilita — IeChatHtmlBuilder.cs: setBusy(false) no restauraba disabled=false |
+| 2026-07-26 | (ver build) | N/A (Debug) | AgentPlanCoordinator: coordinador central plan-agente con lock único sin deadlock. Fix race condition TriggerAgents vs fases, integración en TriggerAgents/RunAgent/RunAgentCore/HandleConfirmPhasePlan/TryAdvancePhaseAfterApply, KillAndRestartServe con log explícito |
 
 ## Detalle de cambios (Build 1059)
 

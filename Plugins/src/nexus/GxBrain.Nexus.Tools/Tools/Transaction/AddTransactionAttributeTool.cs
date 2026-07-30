@@ -26,9 +26,11 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
             Required("objectType",    "string",  "Transaction o BC",
                 new List<string> { "Transaction", "BC" }),
             Required("attributeName", "string",
-                "Nombre del atributo a agregar (se crea si no existe y se provee dataType). El limite de " +
-                "caracteres depende de la configuracion de ESTA KB (SignificantAttributeNameLength, puede " +
-                "cambiar en cualquier momento) — si se supera al crearlo, la tool devuelve el maximo exacto en el error."),
+                $"Nombre del atributo a agregar (se crea si no existe y se provee dataType). LIMITE ESTRICTO " +
+                $"en ESTA KB: {GetMaxAttributeNameLength()} caracteres (SignificantAttributeNameLength, verificado " +
+                $"contra el modelo activo ahora mismo — puede cambiar en cualquier momento, no lo asumas de una " +
+                $"llamada anterior). Usa SIEMPRE el nombre MAS CORTO que describa el atributo, nunca te acerques " +
+                $"a proposito al limite."),
             Optional("dataType",      "string",  "Tipo de dato al crear: VarChar, Numeric, Date, DateTime, Boolean, GUID"),
             Optional("length",        "integer", "Longitud total. Para Numeric(12,2) usar length=12", 0),
             Optional("decimals",      "integer", "Decimales (solo para Numeric). Para Numeric(12,2) usar decimals=2", 0),

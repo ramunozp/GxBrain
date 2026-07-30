@@ -1,4 +1,4 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # URLRewrite RAG — GeneXus
 
 ## Definición
@@ -27,5 +27,3 @@ URLRewrite ClienteDetalle
 - Objeto destino existente en KB
 - Sin conflicto con otros patrones del mismo objeto URLRewrite
 
-## Referencias
-- Standard: `knowledge/standards/urlrewrite_standard.md`

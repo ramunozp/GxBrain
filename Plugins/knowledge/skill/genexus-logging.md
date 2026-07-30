@@ -37,9 +37,6 @@ Leer antes de actuar: `knowledge/rag/genexus-logging-rag.md`
 3. Agregar `&Log.Error(...)` dentro de cada Catch
 4. `set_part_content` → escribir código corregido
 
-## Validación obligatoria
-Aplicar `knowledge/standards/logging_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
-
 ## Restricciones críticas
 - Todo bloque `Catch` DEBE tener al menos una llamada a `&Log.Error(...)` o `&Log.Warning(...)`
 - Formato de tópico obligatorio: `Modulo.Componente.Operacion` (ej: `"Ventas.Factura.Calcular"`)

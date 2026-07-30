@@ -44,50 +44,6 @@ Leer antes de actuar: `knowledge/rag/genexus-dataprovider-rag.md`
 3. `add_variable` para primitivas (in/out como parm en Rules)
 4. `add_sdt_variable` para SDT
 
-## Validación obligatoria
-Aplicar `knowledge/standards/dataprovider_standard.md`:
-- **Fase Red** antes de escribir código (reglas R1-R5)
-- **Fase Green** si GeneXus rechaza el Save() (correcciones C1-C3)
-
-## Restricciones críticas (del standard)
-
-| Regla | Descripción |
-|-------|-------------|
-| R1 | Propiedad Output DEBE estar definida hacia un SDT o BC — sin Output el DP no sirve |
-| R3 | Group sin función de agregación (Sum/Count/Avg/Max/Min) → ERROR de compilación |
-| R4 | Nombre del DP debe comenzar con verbo: `Load`, `Get`, `List` |
-| R5 | Preferir atributos de la tabla base en Where — navegaciones profundas degradan performance |
-
-### Parts válidos para DataProvider
-- `get_source_part` / `set_part_content` (SourcePart) — SI disponible
-- `get_variables_part` / `add_variable` / `add_sdt_variable` — SI disponible
-- `get_rules_part` / `add_rule` — SI disponible
-- EventsPart — NO disponible en DataProvider
-
-### Sintaxis declarativa obligatoria
-```genexus
-DataProvider ListarClientes
-{
-    // Output: ClienteDto (colección)
-    Cliente
-    {
-        ClienteId
-        ClienteNombre
-        ClienteEmail
-    }
-}
-```
-
-### Group requiere función de agregación — SIEMPRE
-```genexus
-// CORRECTO
-Product group ProductCategory
-{
-    Category = ProductCategory
-    TotalSales = Sum(DetailPrice)
-    Count = Count(ProductId)
-}
-
 // INCORRECTO — error de compilación
 Product group ProductCategory
 {

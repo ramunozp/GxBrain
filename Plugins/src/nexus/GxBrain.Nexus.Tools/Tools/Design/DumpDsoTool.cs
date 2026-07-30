@@ -27,7 +27,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 if (model == null) return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
                 var obj = FindObject(model, name, "DesignSystem");
-                if (obj == null) return ToolResult.Fail($"DSO '{name}' no encontrado. Usá list_dsos.");
+                if (obj == null) return ToolResult.Fail($"DSO '{name}' no encontrado. Usa list_dsos.");
 
                 string tokens   = obj.Parts.Get<DesignTokensPart>()?.Source ?? string.Empty;
                 string styles   = obj.Parts.Get<DesignStylesPart>()?.Source ?? string.Empty;

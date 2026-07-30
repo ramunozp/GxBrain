@@ -34,11 +34,6 @@ Leer antes de actuar: `knowledge/rag/genexus-dataview-rag.md`
 ### Caso: Listar DataViews en la KB
 1. `list_objects_by_type` (objectType: "DataView") → listar todos los DataViews
 
-## Validación obligatoria
-Aplicar `knowledge/standards/dataview_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | Verificar conectividad con la fuente externa antes de usar en producción |

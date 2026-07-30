@@ -39,9 +39,6 @@ Leer antes de actuar: `knowledge/rag/genexus-events-rag.md`
 2. `get_source_part` → leer código actual
 3. `set_part_content` (part: "source") → código SIN wrappers Event/EndEvent
 
-## Validación obligatoria
-Aplicar `knowledge/standards/event_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
-
 ## Restricciones críticas
 - `part="events"` → código OBLIGATORIAMENTE envuelto en `Event <nombre>\n  <código>\nEndEvent`
 - **`set_part_content` con `part="events"`**: el `content` DEBE incluir TODOS los eventos del objeto. Si solo incluís el evento modificado, los demás eventos se PERDERÁN al guardar. Siempre enviar el EventsPart completo.

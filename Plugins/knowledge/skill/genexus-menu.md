@@ -31,9 +31,6 @@ Activar cuando el usuario pide:
 ## Nota sobre partes del Menu
 El objeto Menu **no tiene EventsPart ni RulesPart modificables vía MCP**. Su estructura de opciones y jerarquía se define en el diseño visual del objeto en el IDE de GeneXus. Las herramientas MCP disponibles son `get_object_properties` y `update_object_property`.
 
-## Validación obligatoria
-`knowledge/standards/menu_standard.md`
-
 ## Restricciones críticas
 - R1: Cada opción debe tener link a objeto válido de la KB — verificar con `check_object_exists` antes de definirla
 - R2: Opciones con datos sensibles deben tener `SecurityLevel` o `SecurityPermission`

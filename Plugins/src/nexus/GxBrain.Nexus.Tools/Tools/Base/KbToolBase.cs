@@ -8,6 +8,7 @@ using Artech.Genexus.Common;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Registry;
+using GxBrain.Nexus.Tools.Context;
 using GxBrain.Logging;
 
 namespace GxBrain.Nexus.Tools.Tools.Base
@@ -285,7 +286,18 @@ namespace GxBrain.Nexus.Tools.Tools.Base
                    $"- Nombre de Transaction o Table: máximo {tableMax} caracteres.\n" +
                    $"- Nombre de otros objetos (Procedure, WebPanel, Panel, etc.): máximo {objMax} caracteres.\n" +
                    "- Estos máximos son un TOPE, no un objetivo: usá siempre el nombre MÁS CORTO que " +
-                   "describa correctamente el objeto/atributo, sin acercarte a propósito al límite superior.";
+                    "describa correctamente el objeto/atributo, sin acercarte a propósito al límite superior.";
+        }
+
+        // Límite de nombre de atributo/variable/método/item SDT configurado en esta KB, ya con el margen
+        // del prefijo temporal descontado (mismo cálculo que BuildKbLimitsContextBlock, expuesto para
+        // que otros componentes — como la construcción de prompt de fases — puedan usar el valor real
+        // en advertencias específicas por objeto, sin parsear el bloque de texto).
+        public static int GetMaxAttributeNameLength()
+        {
+            var model = GetCurrentModel();
+            if (model == null) return SubtractTempPrefixMargin(DefaultSignificantNameLength);
+            return SubtractTempPrefixMargin(GetMaxNameLength(model, SignificantAttributeNameLengthProperty));
         }
 
         // ── Helpers para construir listas de parámetros ───────────────────────
@@ -337,9 +349,17 @@ namespace GxBrain.Nexus.Tools.Tools.Base
                         string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)
                         && o.Type == typeDesc.Id);
             }
-            return model.Objects.GetAll()
-                .FirstOrDefault(o =>
-                    string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
+            // Sin tipo: preferir el objeto no derivado (ej. Transaction) por sobre la Table
+            // física homónima que GeneXus autogenera; la Table solo se devuelve si es el
+            // único match por nombre.
+            KBObject fallback = null;
+            foreach (var o in model.Objects.GetAll())
+            {
+                if (!string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!DerivedObjectTypes.IsDerived(o)) return o;
+                if (fallback == null) fallback = o;
+            }
+            return fallback;
         }
 
         // ── Descripción de acción para el plan (visible al usuario) ───────────

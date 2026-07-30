@@ -12,12 +12,19 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
     // eso vive en OpenCodeHttpClient.cs / OpenCodeHttpClient.Session.cs.
     public sealed partial class OpenCodeHttpClient
     {
-        private async Task<string> PostJsonAsync(string url, string jsonBody, CancellationToken externalToken, string tag = null)
+        private async Task<string> PostJsonAsync(string url, string jsonBody, CancellationToken externalToken, string tag = null,
+            int? timeoutSecondsOverride = null)
         {
             var tagLabel = string.IsNullOrWhiteSpace(tag) ? "(sin-purpose)" : tag;
             const int maxRetries = 3;
             var delay = TimeSpan.FromSeconds(1);
-            int firstAttemptTimeoutSec = TimeoutSeconds > 0 ? TimeoutSeconds : 120;
+            // timeoutSecondsOverride viene de LlmRunOptions.TimeoutSeconds (por-llamada) — nunca leer
+            // el campo TimeoutSeconds compartido del cliente si el llamador especificó uno propio. Ver
+            // comentario en LlmRunOptions.TimeoutSeconds: el campo compartido, mutado con try/finally
+            // por varios llamadores, se corrompía entre hilos cuando un agente de fondo (Task.Run)
+            // corría en paralelo con una clasificación rápida del chat.
+            int effectiveTimeout = timeoutSecondsOverride ?? TimeoutSeconds;
+            int firstAttemptTimeoutSec = effectiveTimeout > 0 ? effectiveTimeout : 120;
             // Modelos free/flash: cuando responden, lo hacen en milisegundos (verificado en logs:
             // respuestas exitosas en 8-18ms). Si el primer intento agota el timeout completo, es
             // porque el proveedor colgó la conexión sin devolver nada (rate-limit silencioso de
@@ -42,7 +49,24 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                         Log.Info($"[HttpClient:PostJson] Propósito={tagLabel} intento={attempt}/{maxRetries} url={url} bodyLen={jsonBody.Length} timeout={timeoutSec}s");
                         var sendSw = System.Diagnostics.Stopwatch.StartNew();
 
-                        response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                        // Timeout DURO, independiente del CancellationToken: en .NET Framework 4.8,
+                        // SendAsync a veces no respeta el token de un request ya en camino (misma
+                        // limitación conocida que la lectura del stream, ver comentario más abajo) — sin
+                        // este backstop, la corrida quedaba colgada para siempre (bug real, reproducido
+                        // en vivo repetidas veces 2026-07-22/23: el log nunca mostraba ni "Timeout en
+                        // intento" pese a superar largamente el timeout configurado, y el semáforo de
+                        // agentes quedaba tomado con todo lo demás en cola detrás). El Task.Delay de acá
+                        // NO depende de cts.Token a propósito — tiene que dispararse SIEMPRE a los
+                        // timeoutSec, incluso si SendAsync ignora la cancelación por completo.
+                        var sendTask = _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                        var hardTimeoutTask = Task.Delay(TimeSpan.FromSeconds(timeoutSec));
+                        var winner = await Task.WhenAny(sendTask, hardTimeoutTask);
+                        if (winner == hardTimeoutTask)
+                        {
+                            timeoutCts.Cancel(); // best-effort: si SendAsync sí llega a mirar el token más tarde, corta
+                            throw new OperationCanceledException($"Timeout duro tras {timeoutSec}s — SendAsync no respondió ni se canceló.");
+                        }
+                        response = await sendTask;
                         long sendMs = sendSw.ElapsedMilliseconds;
 
                         if (!response.IsSuccessStatusCode)
@@ -184,9 +208,10 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             return s.Substring(0, max) + "...";
         }
 
-        private string PostJson(string url, string jsonBody, CancellationToken externalToken, string tag = null)
+        private string PostJson(string url, string jsonBody, CancellationToken externalToken, string tag = null,
+            int? timeoutSecondsOverride = null)
         {
-            return PostJsonAsync(url, jsonBody, externalToken, tag).GetAwaiter().GetResult();
+            return PostJsonAsync(url, jsonBody, externalToken, tag, timeoutSecondsOverride).GetAwaiter().GetResult();
         }
 
         // GET simple (sin retry/streaming): usado para consultas de metadata locales a opencode

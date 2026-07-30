@@ -25,7 +25,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                     string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) ||
                     x.Name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
                 if (c == null)
-                    return ToolResult.Fail($"Control '{name}' no encontrado. Usá list_controls.");
+                    return ToolResult.Fail($"Control '{name}' no encontrado. Usa list_controls.");
                 return ToolResult.Ok(new
                 {
                     c.Name, c.FormElement, c.KeyAttributes,

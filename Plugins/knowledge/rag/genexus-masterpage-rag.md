@@ -1,4 +1,4 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # MasterPage RAG — GeneXus
 
 ## Definición
@@ -36,5 +36,3 @@ WebPanel ListarClientes
 - `RulesPart`: reglas de negocio globales
 - `VariablesPart`: variables compartidas del layout
 
-## Referencias
-- Standard: `knowledge/standards/masterpage_standard.md`

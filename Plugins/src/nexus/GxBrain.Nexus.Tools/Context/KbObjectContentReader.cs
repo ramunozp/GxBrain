@@ -108,7 +108,16 @@ namespace GxBrain.Nexus.Tools.Context
                     if (hit != null) return hit;
                 }
             }
-            return all.FirstOrDefault(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
+            // Sin match tipado: preferir el objeto no derivado (ej. Transaction) por sobre la
+            // Table física homónima; la Table solo se devuelve si es el único match por nombre.
+            KBObject fallback = null;
+            foreach (var o in all)
+            {
+                if (!string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!DerivedObjectTypes.IsDerived(o)) return o;
+                if (fallback == null) fallback = o;
+            }
+            return fallback;
         }
 
         // ── Estructura (Transaction/BC) ───────────────────────────────────────

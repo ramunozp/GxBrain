@@ -33,9 +33,6 @@ Leer antes de actuar: `knowledge/rag/genexus-variable-rag.md`
 3. Si falta alguna: agregar con `add_variable` o `add_sdt_variable` según tipo
 4. Luego proceder con `set_part_content` o `add_event`
 
-## Validación obligatoria
-Aplicar `knowledge/standards/variable_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
-
 ## Restricciones críticas
 - Para `&Message` y `&Messages` → usar SIEMPRE `add_sdt_variable`, NUNCA `add_variable`
 - `&Message` requiere `&Messages` declarada en el mismo objeto para poder usar `.Add()`

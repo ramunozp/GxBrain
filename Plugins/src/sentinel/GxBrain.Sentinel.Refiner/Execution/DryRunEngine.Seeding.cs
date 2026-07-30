@@ -186,7 +186,7 @@ namespace GxBrain.Sentinel.Execution
 
                 var loJ = lr.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(lr.Data));
                 var levels = loJ["levels"] as JArray;
-                if (levels == null || levels.Count <= 1) return;   // solo raíz, nada que clonar
+                if (levels == null || levels.Count == 0) return;   // sin niveles, nada que clonar
 
                 for (int idx = 0; idx < levels.Count; idx++)
                 {

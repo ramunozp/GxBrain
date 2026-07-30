@@ -32,9 +32,6 @@ Leer antes de actuar: `knowledge/rag/genexus-formula-rag.md`
 3. Construir bloque `return Entidad group Entidad.Campo { Campo = Sum(...) }`
 4. `set_part_content` (part: "source")
 
-## Validación obligatoria
-Aplicar `knowledge/standards/formula_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
-
 ## Restricciones críticas
 - `Sum()` solo sobre campos numéricos — no sobre VARCHAR o Date
 - `Group` SIEMPRE con función de agregación (Sum/Count/Avg/Max/Min)

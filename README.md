@@ -16,6 +16,7 @@ El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa p
 - [Validación y auto-corrección](#validación-y-auto-corrección)
 - [División de pedidos en fases](#división-de-pedidos-en-fases)
 - [Herramientas (GxTools)](#herramientas-gxtools)
+- [Agentes autónomos de KB](#agentes-autónomos-de-kb)
 - [MCP: protocolo del servidor](#mcp-protocolo-del-servidor)
 - [Memoria y persistencia (GxMemory)](#memoria-y-persistencia-gxmemory)
 - [Caché de respuestas](#caché-de-respuestas)
@@ -249,6 +250,57 @@ El SDK de GeneXus no ofrece exportación selectiva por Part de forma nativa — 
 | Historial de sesión *(condicional)* | 3 | Buscar historial, historial reciente, estadísticas de uso |
 
 **71 tools fijas + hasta 6 condicionales = 77 máx.** Las condicionales solo se registran si el repositorio correspondiente (papelera / memoria) está disponible en esa sesión.
+
+## Agentes autónomos de KB
+
+Un agente es un archivo `.md` con front-matter YAML + instrucciones en texto libre. A diferencia de una escritura normal, un agente **nunca pide aprobación**: su autorización está en el hecho de que el archivo existe y está habilitado (`ON`). Vive en dos carpetas que se suman entre sí, sin reemplazarse:
+
+- `Plugins/knowledge/agents/` — agentes **globales**, disponibles en cualquier KB.
+- `{environment activo}/web/GxBrain/agents/` — agentes de **esta KB** puntual.
+
+### Cuándo se dispara (`trigger`)
+
+| Trigger | Cuándo corre |
+|---|---|
+| `on_open` | Al abrir el objeto en el editor (transición cerrado→abierto). |
+| `on_create` | Al crear un objeto nuevo vía GxBrain. |
+| `on_modify` | Al modificar y grabar un objeto existente (plan de GxBrain o edición manual + save). |
+| `on_manual` | Solo por `/agent run <nombre>` — nunca se dispara solo. |
+
+### Comandos de chat
+
+| Comando | Qué hace |
+|---|---|
+| `/agent` | Muestra la ayuda de uso, sin ejecutar nada. |
+| `/agent list` | Lista los agentes cargados en esta KB: índice, nombre, alcance (GLOBAL/KB), disparador y estado (ON/OFF, o `⚠ INVALID` con el motivo). |
+| `/agent on <índice>` | Habilita el/los agente(s) de ese índice. Acepta un índice, una lista separada por coma (`1,3,6`) o `all`. |
+| `/agent off <índice>` | Deshabilita el/los agente(s) — no vuelve a dispararse hasta reactivarlo. Mismos formatos de índice que `on`. |
+| `/agent run <nombre> [kb\|folder:<x>\|module:<y>]` | Ejecuta un agente `on_manual` sobre un alcance de objetos (default: `kb`, toda la KB). Sin `<nombre>`, muestra un selector numerado de los agentes manuales disponibles. |
+| `/agent new <descripción>` | Genera el `.md` completo del agente en una sola llamada al LLM, a partir de una descripción en lenguaje natural. Se guarda en `agents/` de la KB y se recarga automáticamente. |
+| `/agent new` (sin descripción) | Wizard paso a paso (7 pasos): nombre → alcance (`kb`/`global`) → triggers → tipos de objeto → dependencias (`depends_on`) → código comentado o activo → descripción final. Escribir cualquier otro `/comando` durante el wizard lo cancela. |
+
+El índice de `on`/`off` es la posición en la tabla de `/agent list` (no el nombre) — solo es válido mientras no cambie el set de archivos `.md` entre un `list` y el `on`/`off` siguiente; si cambia, un `/agent list` nuevo muestra los índices actualizados.
+
+### Front-matter de un agente
+
+```yaml
+---
+name: revisor-tenant
+trigger: on_create, on_modify
+objecttypes: [Transaction, Procedure]   # vacío = todos los tipos
+depends_on: [otro-agente]                # opcional, corre antes que este
+commented: true                          # true = inserta comentado; false = aplica directo en la KB
+tools: [gxbrain_get_transaction_attributes, gxbrain_add_transaction_attribute]
+---
+Instrucciones en texto libre para el LLM...
+```
+
+- **`depends_on`**: si el agente listado no existe o está deshabilitado, este agente corre igual (no se bloquea esperándolo).
+- **`commented`**: por defecto (`true`) el código/reglas se insertan COMENTADOS — el usuario decide si los activa a mano. En `false`, se aplican directo a la KB sin pasar por la tarjeta Aprobar/Rechazar.
+- Un agente con `tools: [read]`/`[write]` usa el modo legacy (acceso genérico); declarar tools concretas (`gxbrain_*`) es lo que genera `/agent new`.
+- **Validación al cargar** (`AgentDefinitionValidator`): tools `[write]` sin verbos de escritura, `depends_on` circular o inexistente, y trigger/tools incompatible. Un agente inválido se muestra como `⚠ INVALID` en `/agent list` y no se ejecuta.
+
+Cada cambio que un agente aplica queda documentado automáticamente en la pestaña Documentation del objeto (nombre del agente, fecha/hora, acciones realizadas, motivo — el bloque más reciente va primero). El código que un agente deja como sugerencia sin aplicar (comentado) incluye un timestamp: `// GxBrain Agente: X [fecha hora] — sugerencia automática, agregar:`.
 
 ## MCP: protocolo del servidor
 

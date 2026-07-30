@@ -25,7 +25,8 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             new Dictionary<string, bool>(StringComparer.Ordinal);
 
         // Inyecta contexto como UserMessage silencioso (sin respuesta del LLM).
-        private void SendNoReply(string opencodeSessionId, string content, string model, CancellationToken externalToken)
+        private void SendNoReply(string opencodeSessionId, string content, string model, CancellationToken externalToken,
+            int? timeoutSecondsOverride = null)
         {
             var (providerID, modelID) = SplitModel(model);
 
@@ -49,7 +50,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 ["parts"]   = new JArray { new JObject { ["type"] = "text", ["text"] = content } }
             };
             var url = $"{_serve.ServeUrl}session/{opencodeSessionId}/message";
-            PostJson(url, body.ToString(Formatting.None), externalToken);
+            PostJson(url, body.ToString(Formatting.None), externalToken, timeoutSecondsOverride: timeoutSecondsOverride);
         }
 
         private string PostMessage(string opencodeSessionId, LlmRunOptions options, string promptText,
@@ -92,7 +93,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             // (pasó de verdad, 2026-07-19: un timeout de una fase se atribuyó por error al modelo de
             // otra sesión de chat corriendo en paralelo).
             var tag = purposeTag + "|" + providerID + "/" + modelID;
-            return PostJson(url, bodyJson, externalToken, tag);
+            return PostJson(url, bodyJson, externalToken, tag, options.TimeoutSeconds);
         }
 
         // DIAG: estima el historial total acumulado de la sesión opencode

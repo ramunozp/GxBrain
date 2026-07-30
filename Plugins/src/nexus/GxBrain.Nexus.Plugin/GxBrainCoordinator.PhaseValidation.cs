@@ -174,6 +174,7 @@ namespace GxBrain.Nexus.Plugin
                 // el reload EXPLÍCITO acá, antes de reabrir, cubre ese caso sin tocar el flujo normal.
                 try
                 {
+                    SuppressNextOnOpen(objType, objName);
                     var model = UIServices.KB?.CurrentKB?.DesignModel;
                     var kbObj = model?.Objects.GetAll().FirstOrDefault(o =>
                         string.Equals(o.Name, objName, StringComparison.OrdinalIgnoreCase) &&
@@ -189,6 +190,12 @@ namespace GxBrain.Nexus.Plugin
 
                 try
                 {
+                    // Marcar ANTES de reabrir: esta reapertura es un refresco propio de GxBrain, no
+                    // una apertura del usuario — sin esto, el AfterOpenDocument que dispara re-lanza
+                    // on_open sobre el mismo objeto que recién se terminó de procesar (bug real,
+                    // reproducido 2026-07-22: un agente on_open+write se auto-disparaba en bucle cada
+                    // vez que escribía algo, compitiendo por el mismo proceso opencode consigo mismo).
+                    SuppressNextOnOpen(objType, objName);
                     _toolsWrapper.Invoke("open_kb_objects", new System.Collections.Generic.Dictionary<string, object>
                     {
                         { "nameFilter", objName },
@@ -220,7 +227,14 @@ namespace GxBrain.Nexus.Plugin
                 var reg = new ToolRegistry(_recycleBin, _memory);
                 var all = reg.GetAll();
                 _readTools  = all.Where(t => t.IsReadOnly).Select(t => t.Name).ToList();
-                _writeTools = all.Where(t => !t.IsReadOnly).Select(t => t.Name).ToList();
+                // suggest_code_hunks queda afuera del catálogo de chat a propósito: es exclusiva de
+                // agentes de fondo (ver GxBrainCoordinator.Agents.cs, AgentWriteTools) — el chat ya
+                // tiene su propio pipeline de diff/aprobación para ediciones reales, y esta tool
+                // SIEMPRE deja el resultado comentado/inerte, lo cual confundiría a un pedido de chat
+                // normal que espera un cambio activo.
+                _writeTools = all.Where(t => !t.IsReadOnly
+                    && !string.Equals(t.Name, "suggest_code_hunks", StringComparison.OrdinalIgnoreCase))
+                    .Select(t => t.Name).ToList();
                 Log.Info($"[GxBrain] Tools: {_readTools.Count} lectura, {_writeTools.Count} escritura.");
             }
             catch (Exception ex) { Log.Warn("[GxBrain] BuildToolLists: " + ex.Message); }

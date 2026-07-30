@@ -29,9 +29,6 @@ Leer antes de actuar: `knowledge/rag/genexus-image-rag.md`
 1. `check_object_exists` (objectName, objectType: "Image")
 2. `move_object_to_folder` (objectName, folderPath)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/image_standard.md` antes de confirmar la operación.
-
 ## Restricciones críticas
 - Debe tener al menos una variante — sin variantes el objeto no tiene contenido visual (R1)
 - Formatos válidos: jpg, png, svg — otros formatos no se renderizan (R2)

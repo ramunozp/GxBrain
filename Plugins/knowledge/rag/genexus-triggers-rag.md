@@ -5,6 +5,19 @@
 
 Los triggers en GeneXus son bloques de código que se ejecutan automáticamente en puntos específicos del ciclo de vida de un objeto, particularmente en las Transactions. Representan un mecanismo para encapsular lógica que debe ejecutarse en momentos precisos relacionados con las operaciones de persistencia (INSERT, UPDATE, DELETE), sin requerir invocación explícita por parte del desarrollador.
 
+> CORRECCION IMPORTANTE (verificada contra docs.genexus.com por el Researcher:
+> sufijo `on <evento>;` en "Before Action Triggering events",
+> https://docs.genexus.com/en/wiki?8283,Before+Action+Triggering+events ; lista de eventos
+> del sistema en "Events in Transactions",
+> https://docs.genexus.com/en/wiki?8042,Events+in+Transactions):
+> Este documento usa la palabra "trigger" en sentido conceptual (el MOMENTO del ciclo de
+> persistencia). En la sintaxis real de GeneXus NO existe un bloque `Trigger <Nombre>` ni un
+> `Event AfterInsert` / `Event BeforeInsert`. `BeforeInsert`, `AfterInsert`, `BeforeUpdate`,
+> `AfterUpdate`, `BeforeDelete`, `AfterDelete` son eventos de disparo que se agregan como
+> sufijo `on <evento>;` al FINAL de una **Rule**. Ejemplo: `msg("Registro creado") on AfterInsert;`.
+> Todo lo que sigue describe CUANDO se ejecuta cada disparador; para la SINTAXIS real ver
+> `genexus-transaction-rag.md`, seccion "Reglas de disparo (rule-triggering events) en Transactions".
+
 ## Paradigmas de Programación Reactiva
 
 Los triggers representan una forma de programación reactiva dentro del contexto de GeneXus:

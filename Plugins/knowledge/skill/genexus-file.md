@@ -38,12 +38,6 @@ Leer antes de actuar: `knowledge/rag/genexus-file-rag.md`
 6. Agregar lógica de carga del archivo (ver RAG para patrón de uso)
 7. `set_part_content` (objectName, partName: "SourcePart", content: código actualizado)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/file_standard.md`:
-- Fase Red antes de referenciar el File en código
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | El binario del archivo no es editable vía MCP — solo la referencia en KB |

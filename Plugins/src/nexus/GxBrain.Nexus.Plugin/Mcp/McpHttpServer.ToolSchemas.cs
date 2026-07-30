@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using GxBrain.Core.Models;
@@ -15,8 +16,25 @@ namespace GxBrain.Nexus.Plugin.Mcp
         private const string ProposePhasesToolName  = "propose_phases";
         private const string ConfirmPhasesToolName  = "confirm_phases";
         private const string GetPhaseStatusToolName = "get_phase_status";
+        private const string GetPlanStatusToolName  = "get_plan_status";
         private const string AbortPhasesToolName    = "abort_phases";
         private const string RunDocsToolName        = "generate_kb_report";
+
+        // Tools de escritura estructural que los agentes autónomos NO deben ver ni usar.
+        // Los agentes trabajan con validate_plan (plan completo validado) + suggest_code_hunks (código comentado).
+        // Si ven estas tools en la lista, el LLM puede llamarlas directamente — el runtime las bloquea
+        // pero el LLM no sabe cómo recuperarse y se cuelga (timeout 300s+90s+90s).
+        private static readonly HashSet<string> AgentForbiddenTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "create_object", "delete_object", "rename_object",
+            "add_transaction_attribute", "add_variable", "add_rule", "add_event", "set_part_content",
+            "add_sdt_item", "add_sdt_level", "add_transaction_level",
+            "remove_variable", "remove_transaction_attribute", "remove_sdt_item", "remove_transaction_level",
+            "update_transaction_attribute", "update_variable", "update_sdt_item",
+            "set_kb_property", "set_object_property", "set_attribute_property", "set_variable_property",
+            "add_kb_config", "remove_kb_config",
+            "apply_plan",
+        };
 
         private McpToolListResult BuildToolList()
         {
@@ -25,12 +43,25 @@ namespace GxBrain.Nexus.Plugin.Mcp
             // Tools sintéticas del flujo de escritura (Terminal): validar ANTES de mostrar, aplicar con diff.
             if (_validatePlan != null)
             {
+                var actionsDesc = "El plan como STRING de un array JSON: [{\"tool\":\"create_object\",\"parameters\":{...}}, {\"tool\":\"add_event\",\"parameters\":{...}}]. Cada item es una tool de escritura con sus parámetros.";
+                var agentRef = BuildWriteToolReferenceForAgents();
+                if (!string.IsNullOrEmpty(agentRef))
+                    actionsDesc += agentRef;
+
+                var isAgent = _isAgentCall?.Invoke() == true;
+                var validateDesc = isAgent
+                    ? "Valida y CORRIGE un plan de creación/modificación contra GeneXus (DryRun real + Sentinel). " +
+                      "ATENCIÓN: esta tool es ASÍNCRONA para agentes. Devuelve {\"status\":\"validating\",\"planId\":\"...\"}. " +
+                      "Después de llamarla, usá get_plan_status(planId) para esperar el resultado final. " +
+                      "Una vez que recibas las acciones validadas, devolvelas en tu respuesta JSON."
+                    : "Valida y CORRIGE un plan de creación/modificación contra GeneXus (DryRun real + Sentinel) ANTES de mostrárselo al usuario. " +
+                      "OBLIGATORIO: para CREAR o MODIFICAR objetos llama esta tool PRIMERO con tu plan; presenta al usuario el plan corregido que devuelve (con su planId) y pide su aprobación. " +
+                      "NO llames las tools de escritura una por una para crear/modificar: usa este flujo (validate_plan → apply_plan).";
+
                 definitions.Add(new McpToolDefinition
                 {
                     Name        = ValidatePlanToolName,
-                    Description = "Valida y CORRIGE un plan de creación/modificación contra GeneXus (DryRun real + Sentinel) ANTES de mostrárselo al usuario. " +
-                                  "OBLIGATORIO: para CREAR o MODIFICAR objetos llama esta tool PRIMERO con tu plan; presenta al usuario el plan corregido que devuelve (con su planId) y pide su aprobación. " +
-                                  "NO llames las tools de escritura una por una para crear/modificar: usa este flujo (validate_plan → apply_plan).",
+                    Description = validateDesc,
                     InputSchema = new McpInputSchema
                     {
                         Type       = "object",
@@ -39,7 +70,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                             ["actions"] = new McpProperty
                             {
                                 Type        = "string",
-                                Description = "El plan como STRING de un array JSON: [{\"tool\":\"create_object\",\"parameters\":{...}}, {\"tool\":\"add_event\",\"parameters\":{...}}]. Cada item es una tool de escritura con sus parámetros."
+                                Description = actionsDesc
                             }
                         },
                         Required = new List<string> { "actions" }
@@ -192,6 +223,31 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 });
             }
 
+            // Tool para agentes: consulta el resultado de una validación asíncrona iniciada con validate_plan.
+            // El agente llama validate_plan, recibe {"status":"validating","planId":"..."}, y consulta
+            // periódicamente con get_plan_status(planId) hasta que la validación termine.
+            if (_validatePlan != null)
+            {
+                definitions.Add(new McpToolDefinition
+                {
+                    Name        = GetPlanStatusToolName,
+                    Description = "Consulta el estado de una validación asíncrona iniciada con validate_plan. Usala después de validate_plan para esperar el resultado sin hacer timeout. Pasa el planId que devolvió validate_plan.",
+                    InputSchema = new McpInputSchema
+                    {
+                        Type       = "object",
+                        Properties = new Dictionary<string, McpProperty>
+                        {
+                            ["planId"] = new McpProperty
+                            {
+                                Type        = "string",
+                                Description = "El planId que devolvió validate_plan en su respuesta asíncrona."
+                            }
+                        },
+                        Required = new List<string> { "planId" }
+                    }
+                });
+            }
+
             // Tool sintética: entrega el contexto que arma cortex (mismo motor que el Chat).
             if (_promptContext != null)
             {
@@ -216,7 +272,12 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 });
             }
 
-            definitions.AddRange(_tools.GetToolSchemas().Select(schema => new McpToolDefinition
+            definitions.AddRange(_tools.GetToolSchemas()
+                .Where(schema => (_allowedTools == null || _allowedTools.Any(t =>
+                        string.Equals(t, schema.Name, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(t, "gxbrain_" + schema.Name, StringComparison.OrdinalIgnoreCase)))
+                              && (_isAgentCall?.Invoke() != true || !AgentForbiddenTools.Contains(schema.Name)))
+                .Select(schema => new McpToolDefinition
             {
                 Name        = schema.Name,
                 Description = schema.Description,
@@ -263,6 +324,26 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 case "array":   return "array";
                 default:        return "string";
             }
+        }
+
+        private string BuildWriteToolReferenceForAgents()
+        {
+            if (_isAgentCall?.Invoke() != true) return null;
+            var writeSchemas = _tools.GetToolSchemas()
+                .Where(s => AgentForbiddenTools.Contains(s.Name))
+                .OrderBy(s => s.Name)
+                .ToList();
+            if (writeSchemas.Count == 0) return null;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("\n\nPARÁMETROS DE LAS TOOLS DE ESCRITURA (úsalos EXACTAMENTE así en el JSON de 'actions'):\n");
+            foreach (var s in writeSchemas)
+            {
+                var reqParams = s.Parameters.Where(p => p.Required).Select(p => p.Name);
+                var optParams = s.Parameters.Where(p => !p.Required).Select(p => p.Name + "?");
+                var allParams = string.Join(", ", reqParams.Concat(optParams));
+                sb.Append($"  {s.Name}({allParams})\n");
+            }
+            return sb.ToString();
         }
     }
 }

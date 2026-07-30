@@ -29,9 +29,6 @@ Leer antes de actuar: `knowledge/rag/genexus-query-rag.md`
 1. `check_object_exists` (objectName, objectType: "Query")
 2. `move_object_to_folder` (objectName, folderPath)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/query_standard.md` antes de confirmar la operación.
-
 ## Restricciones críticas
 - La Query debe tener SELECT válido — sin consulta no es válida (R1)
 - Siempre incluir cláusula WHERE — sin filtro en tablas grandes genera timeout (R2)

@@ -39,6 +39,7 @@ namespace GxBrain.Nexus.Plugin
             var baseDir = !string.IsNullOrEmpty(_session.EnvironmentPath) ? _session.EnvironmentPath : _session.KbPath;
             var gxBrainDir = Path.Combine(baseDir, "web", "GxBrain");
             StartHttpServer(gxBrainDir);
+            InitAgentEngine(gxBrainDir);
             EnsureContextBuildStarted();
             WirePendingIePanel();
             IsRunning = true;
@@ -149,10 +150,15 @@ namespace GxBrain.Nexus.Plugin
         {
             IsRunning = false;
             _engineReady.Reset();
+            try { DisposeAgentEngine(); } catch (Exception ex) { Log.Warn("[GxBrain] Stop agents: " + ex.Message); }
             try { _ctxTimer?.Dispose(); _ctxTimer = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop timer: " + ex.Message); }
             try { _mcpServer?.Stop(); _mcpServer = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop mcp: " + ex.Message); }
             try { _llmClient?.Dispose(); _llmClient = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop llm: " + ex.Message); }
             try { _serveRunner?.Dispose(); _serveRunner = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop serve: " + ex.Message); }
+            try { _agentLlmClient?.Dispose(); _agentLlmClient = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop llm agentes: " + ex.Message); }
+            try { _agentServeRunner?.Dispose(); _agentServeRunner = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop serve agentes: " + ex.Message); }
+            try { _sentinelLlmClient?.Dispose(); _sentinelLlmClient = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop llm sentinel: " + ex.Message); }
+            try { _sentinelServeRunner?.Dispose(); _sentinelServeRunner = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop serve sentinel: " + ex.Message); }
             if (!string.IsNullOrEmpty(_mcpPortFile) && File.Exists(_mcpPortFile))
             {
                 try { File.Delete(_mcpPortFile); Log.Info("[GxBrain] mcp_port.txt borrado."); } catch { }

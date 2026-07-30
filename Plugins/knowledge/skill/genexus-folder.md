@@ -33,12 +33,6 @@ Leer antes de actuar: `knowledge/rag/genexus-folder-rag.md`
 2. `create_object` (name: "NombreSubcarpeta", type: "Folder", folder: "NombreCarpetaPadre")
 3. `move_object_to_folder` para cada objeto que corresponda
 
-## Validación obligatoria
-Aplicar `knowledge/standards/folder_standard.md`:
-- Fase Red antes de crear estructura de folders
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | Folder no brinda encapsulamiento — solo organización jerárquica (Module sí encapsula) |

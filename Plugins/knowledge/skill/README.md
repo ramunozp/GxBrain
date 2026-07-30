@@ -44,7 +44,6 @@ Este Skill se organiza en varios archivos Markdown, cada uno cubriendo un aspect
 *   `genexus-transactions.md`: Creación y manipulación de Transactions.
 *   `genexus-webcomponent.md`: Creación y manipulación de Web Components.
 *   `genexus-formula.md`: Lógica de fórmulas de agregación y filtros.
-*   `../structure/actions.md`: Vocabulario canónico de acciones y parámetros.
 *   `../templates/README.md`: Documentación de templates de acciones.
 
 ### ## Consideraciones Generales

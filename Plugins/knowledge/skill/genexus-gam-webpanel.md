@@ -23,7 +23,6 @@ Leer antes de actuar: `knowledge/rag/genexus-gam-webpanel-rag.md`
 3. `update_object_property` (property="SecurityLevel", value="Authentication" | "Authorization")
 4. Si Authorization: `update_object_property` (property="SecurityPermissions", value="<PERMISO>")
 5. `get_events_part` → verificar que el evento Start no asuma usuario anónimo
-6. Validar contra `knowledge/standards/security_standard.md`
 
 ### Caso: Agregar verificación de permisos en evento Start
 1. `check_object_exists` (objectName, objectType="WebPanel")
@@ -41,16 +40,12 @@ Leer antes de actuar: `knowledge/rag/genexus-gam-webpanel-rag.md`
 4. `add_variable` para `&Usuario` (VarChar(100)), `&Password` (VarChar(50))
 5. `add_event` (eventName="Start") → agregar verificación si ya está autenticado → redirigir
 6. `add_event` (eventName="Ingresar") → agregar lógica `&GAMSession.Login()`
-7. Validar contra `knowledge/standards/security_standard.md`
 
 ### Caso: Agregar Logout a WebPanel existente
 1. `check_object_exists` (objectName, objectType="WebPanel")
 2. `get_events_part` → verificar si ya existe evento de Salir/Logout
 3. `add_event` (eventName="Salir") → agregar `GAMRepository.Logout()` + redirección a Login
 4. Verificar que el botón de logout en el formulario referencie este evento
-
-## Validación obligatoria
-Aplicar `knowledge/standards/security_standard.md`.
 
 ## Restricciones críticas
 - El evento `Start` es el lugar correcto para verificaciones iniciales de seguridad — no en otros eventos

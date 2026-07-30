@@ -28,15 +28,6 @@ Activar cuando el usuario pide:
 3. `get_variables_part` — variables actuales
 4. `set_part_content` (SourcePart) — reescribir con cambios
 
-## Validación obligatoria
-`knowledge/standards/report_standard.md`
-
-### Checklist antes de confirmar
-- [ ] Al menos un PrintBlock con banda Detail (R1 — ERROR si falta)
-- [ ] Atributos referenciados en bandas existen en la KB (R3 — ERROR si no)
-- [ ] Bindings a DataSelectors/Queries existentes (R4 — ERROR si no)
-- [ ] Orden de bandas: Title → Header → Detail → Footer → Summary (R2 — WARNING)
-
 ## Restricciones críticas
 - Report NO tiene EventsPart ni WebFormPart — no intentar escribirlos
 - Parts válidas: SourcePart, RulesPart, VariablesPart

@@ -76,10 +76,7 @@ namespace GxBrain.Nexus.Plugin
             var assemblyDir = System.IO.Path.GetDirectoryName(typeof(GxBrainPackage).Assembly.Location) ?? string.Empty;
             var gxBrainDir  = System.IO.Path.Combine(assemblyDir, "GxBrain");
             GxBrain.Core.DiagnosticConfig.Load(gxBrainDir);
-            log.Info($"[Diagnostic] DisableWebView2={GxBrain.Core.DiagnosticConfig.DisableWebView2} " +
-                     $"DisableCoordinatorStart={GxBrain.Core.DiagnosticConfig.DisableCoordinatorStart} " +
-                     $"DisableMcpServer={GxBrain.Core.DiagnosticConfig.DisableMcpServer} " +
-                     $"DisableServeRunner={GxBrain.Core.DiagnosticConfig.DisableServeRunner}");
+            log.Info($"[Diagnostic] DisableCoordinatorStart={GxBrain.Core.DiagnosticConfig.DisableCoordinatorStart}");
 
             // DevExpress llama Form.Close() directo desde el botón X — WM_CLOSE nunca se postea
             // en la queue, así que AddMessageFilter no intercepta. FormClosing sí dispara en

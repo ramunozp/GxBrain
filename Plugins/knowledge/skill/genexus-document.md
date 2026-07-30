@@ -32,11 +32,6 @@ Leer antes de actuar: `knowledge/rag/genexus-document-rag.md`
 1. `check_object_exists` → confirmar existencia
 2. `get_object_properties` (objectName) → leer Template, OutputFormat, y otras propiedades configuradas
 
-## Validación obligatoria
-Aplicar `knowledge/standards/document_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | Plantilla y formato de salida se configuran en el IDE — no editables vía MCP |

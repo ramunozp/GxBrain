@@ -34,9 +34,6 @@ Leer antes de actuar: `knowledge/rag/genexus-sintaxis-rag.md`
 2. Corregir en memoria antes de llamar `set_part_content` o `add_event`
 3. No es necesario leer/escribir si el código aún no existe
 
-## Validación obligatoria
-Aplicar `knowledge/standards/syntax_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
-
 ## Restricciones críticas
 - Keywords en PascalCase: `For Each`, `EndFor`, `If`, `EndIf`, `Try`, `EndTry`, `Do Case`, `EndCase`
 - Variables con prefijo `&` obligatorio: `&resultado` no `resultado`

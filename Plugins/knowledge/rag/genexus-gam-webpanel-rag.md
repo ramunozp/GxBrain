@@ -1,4 +1,4 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # GAM WebPanel RAG — GeneXus
 
 ## Definición
@@ -61,5 +61,4 @@ EndIf
 - El evento `Start` es el lugar correcto para verificaciones de seguridad al iniciar el panel
 
 ## Referencias
-- Standard: `knowledge/standards/security_standard.md`
 - Skill: `knowledge/skill/genexus-gam-webpanel.md`

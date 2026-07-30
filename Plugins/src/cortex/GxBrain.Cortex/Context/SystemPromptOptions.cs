@@ -23,5 +23,10 @@ namespace GxBrain.Cortex.Context
         public int MessageCount { get; set; } = 0;
         /// <summary>Idioma de respuesta visible al usuario ("es" o "en"). Cualquier otro valor (incluido "auto") se trata como "es".</summary>
         public string Language { get; set; } = "es";
+        /// <summary>
+        /// true: agente autónomo de KB (on_open/on_create/on_modify) — no pide aprobación,
+        /// aplica directo. false (default): chat o terminal interactivo — pide aprobación.
+        /// </summary>
+        public bool IsAgent { get; set; }
     }
 }

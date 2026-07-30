@@ -14,7 +14,7 @@ namespace GxBrain.Nexus.Plugin
         private void CachePromptResult(string prompt, string cleanText, bool? applied)
         {
             if (_cache == null || string.IsNullOrEmpty(prompt)) return;
-            var key = CacheRepository.ComputeHash((_session.KbPath ?? "") + "|" + (_session.EnvironmentPath ?? "") + "|" + (_session.SessionId ?? "") + "|" + (_model ?? "") + "|" + (prompt ?? ""));
+            var key = CacheRepository.ComputeHash((_session.KbPath ?? "") + "|" + (_session.EnvironmentPath ?? "") + "|" + (_chatSessionId ?? _session.SessionId ?? "") + "|" + (_model ?? "") + "|" + (prompt ?? ""));
             try { _cache.Set(key, PackCache(cleanText ?? "", applied)); }
             catch (Exception ex) { Log.Warn("[GxBrain] CachePromptResult: " + ex.Message); }
         }

@@ -27,7 +27,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             Required("tokensJson", "string",
                 "JSON de tokens: {primary, secondary, accent, success, warning, danger, info, neutrals[], fontFamily, radius, shadow, spacingBase}"),
             Optional("baseLibrary", "string",
-                "DSO base a importar (debe existir en la KB). Default: GeneXusUnanimo.UnanimoWeb. Usá list_dsos para ver los disponibles.",
+                "DSO base a importar (debe existir en la KB). Default: GeneXusUnanimo.UnanimoWeb. Usa list_dsos para ver los disponibles.",
                 "GeneXusUnanimo.UnanimoWeb")
         );
 

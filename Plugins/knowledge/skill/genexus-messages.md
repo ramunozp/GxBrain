@@ -61,13 +61,6 @@ Leer antes de actuar: `knowledge/rag/genexus-messages-rag.md`
 4. Verificar variables declaradas → `add_sdt_variable` si faltan
 5. `set_part_content` → escribir código actualizado
 
-## Validación obligatoria
-Aplicar `knowledge/standards/message_standard.md`:
-- **Fase Red** antes de escribir código (reglas R1-R6)
-- **Fase Green** si GeneXus rechaza el `Save()` (correcciones C1-C4)
-
-## Restricciones críticas (del standard)
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | `msg('texto')` muestra mensaje temporal — NO agrega a colección `&Messages` |
