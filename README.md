@@ -1,5 +1,7 @@
 # GxBrain
 
+![GxBrain — IA + GeneXus](GxBrain.png)
+
 GxBrain es un plugin DLL para **GeneXus 18** (MEF/AbstractPackageUI, .NET Framework 4.8, x86) que conecta el IDE con un modelo de lenguaje (LLM) para crear y modificar objetos de una Knowledge Base (KB) de GeneXus a partir de instrucciones en lenguaje natural.
 
 El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa por un conjunto de herramientas (tools) expuestas vía el protocolo MCP (Model Context Protocol), con un paso de validación y aprobación antes de aplicar cualquier cambio.
