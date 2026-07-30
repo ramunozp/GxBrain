@@ -63,7 +63,8 @@ namespace GxBrain.Nexus.Plugin
                 var server = new McpHttpServer(_toolsWrapper, BuildEnvelopeFor, ExecuteWriteAction,
                     ValidatePlanForTerminal, ApplyPlanForTerminal, FlushPendingBatch,
                     ProposePhasesForTerminal, ConfirmPhasesForTerminal, GetPhaseStatusForTerminal, AbortPhasesForTerminal,
-                    RunDocsPipelineForTerminal);
+                    RunDocsPipelineForTerminal,
+                    isAgentCall: () => !_chatTurnActive && _activeBackgroundAgentByObject != null && _activeBackgroundAgentByObject.Count > 0);
                 server.Start(_session, mcpPort);
                 _mcpServer = server; // solo si Start no tiró (bind OK)
             }
@@ -75,6 +76,19 @@ namespace GxBrain.Nexus.Plugin
             {
                 if (_llmClient == null)
                 {
+                    // Crear el serve del Sentinel PRIMERO: el SentinelSvc lo necesita y debe
+                    // recibir un cliente LLM no-nulo. La creación es lazy (solo arranca al usarse).
+                    if (_sentinelLlmClient == null)
+                    {
+                        int sentinelServePort = ComputeSentinelServePort(gxBrainDir);
+                        var runner = new Mcp.Runner.OpenCodeServeRunner();
+                        runner.SetPort(sentinelServePort);
+                        var client = new Mcp.Runner.OpenCodeHttpClient(runner, null, gxBrainDir);
+                        Log.Info($"[GxBrain] Motor LLM del Sentinel listo (serve puerto {sentinelServePort}, CWD {gxBrainDir}).");
+                        _sentinelLlmClient = client;
+                        _sentinelServeRunner = runner;
+                    }
+
                     EnsureOpencodeConfig(gxBrainDir, mcpPort);
                     int servePort = ComputeServePort(gxBrainDir);
                     _serveRunner = new Mcp.Runner.OpenCodeServeRunner();
@@ -88,12 +102,36 @@ namespace GxBrain.Nexus.Plugin
                     if (_dryRun != null)
                         // customPath = gxBrainDir ({environment}/web/GxBrain): conocimiento custom del usuario
                         // en rag/ y skill/, se suma al rag/skill base del plugin (KnowledgeLoader.LoadCustomKnowledge).
-                        _sentinel = new SentinelSvc(_llmClient, _dryRun, new KnowledgeLoader(ComputeKnowledgePath(), gxBrainDir),
+                        _sentinel = new SentinelSvc(_sentinelLlmClient, _dryRun, new KnowledgeLoader(ComputeKnowledgePath(), gxBrainDir),
                             new KbMemoryAccessor(() => _ctxSvc));
                     Log.Info($"[GxBrain] Motor LLM listo (serve puerto {servePort}, CWD {gxBrainDir}). Arranca al primer prompt.");
                 }
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM): " + ex.Message); }
+
+            // Motor LLM DEDICADO a los agentes autónomos de KB (D1/C1): segundo proceso 'opencode
+            // serve' + su propio cliente HTTP, sobre un puerto propio (banda 6100-6999) derivado del
+            // MISMO hash de KB. Apunta a la MISMA carpeta de config (mismo opencode.json, mismo MCP
+            // 5100+hash) que el runner del Chat — solo difiere el --port. El chat conserva su proceso
+            // y su cliente actuales sin cambios; este es exclusivo del camino de RunAgentCore.
+            try
+            {
+                if (_agentLlmClient == null)
+                {
+                    // EnsureOpencodeConfig ya corrió arriba (misma config sirve para ambos procesos).
+                    int agentServePort = ComputeAgentServePort(gxBrainDir);
+                    _agentServeRunner = new Mcp.Runner.OpenCodeServeRunner();
+                    _agentServeRunner.SetPort(agentServePort);
+                    _agentLlmClient = new Mcp.Runner.OpenCodeHttpClient(_agentServeRunner, null, gxBrainDir);
+                    Log.Info($"[GxBrain] Motor LLM de agentes listo (serve puerto {agentServePort}, CWD {gxBrainDir}). Arranca en la primera corrida de agente.");
+                }
+
+                if (_agentServePool == null)
+                {
+                    _agentServePool = new AgentServePool(gxBrainDir, 6400, 3);
+                }
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM agentes): " + ex.Message); }
         }
 
         // Puerto del opencode serve: 4100-4999 con el MISMO hash que el MCP (alineados por KB).
@@ -107,6 +145,32 @@ namespace GxBrain.Nexus.Plugin
             }
         }
 
+        // Puerto del opencode serve DEDICADO a agentes autónomos: 6100-6999 con el MISMO hash que el
+        // Chat (4100-4999) y el MCP (5100-5999) — banda propia, no colisiona con ninguna de las dos
+        // (verificación_backend: 4100+899=4999, 5100+899=5999, 6100+899=6999 — bandas disjuntas para
+        // cualquier valor de hash % 900).
+        private static int ComputeAgentServePort(string path)
+        {
+            unchecked
+            {
+                int h = 23;
+                foreach (char c in path ?? string.Empty) h = h * 31 + c;
+                return 6100 + Math.Abs(h % 900);
+            }
+        }
+
+        // Puerto del opencode serve DEDICADO al Sentinel: 7100-7999 con el MISMO hash.
+        // Banda disjunta: 4100+899=4999, 5100+899=5999, 6100+899=6999, 7100+899=7999.
+        private static int ComputeSentinelServePort(string path)
+        {
+            unchecked
+            {
+                int h = 23;
+                foreach (char c in path ?? string.Empty) h = h * 31 + c;
+                return 7100 + Math.Abs(h % 900);
+            }
+        }
+
         // Escribe/mergea opencode.json en el CWD del serve con la entrada MCP de GxBrain.
         // Mismo formato que GxBrain.Connect (Terminal), pero automático para el Chat.
         private void EnsureOpencodeConfig(string gxBrainDir, int mcpPort)
@@ -117,6 +181,11 @@ namespace GxBrain.Nexus.Plugin
                 // Carpetas rag/skill del conocimiento custom del usuario + README explicando la convención
                 // <tipo>_<contexto>.md. Ver KnowledgeLoader.LoadCustomKnowledge para cómo se consumen.
                 KnowledgeLoader.EnsureCustomKnowledgeScaffold(gxBrainDir);
+                // Carpeta agents/ del usuario (agentes autónomos específicos de esta KB, alcance
+                // PARTICULAR) + README con la convención. Se suma a Plugins/knowledge/agents/ (alcance
+                // GLOBAL, todas las KB) — ver AgentLoader. Ambos README se regeneran siempre.
+                AgentLoader.EnsureAgentsScaffold(gxBrainDir);
+                AgentLoader.EnsurePluginAgentsScaffold(ComputeKnowledgePath());
                 var path = Path.Combine(gxBrainDir, "opencode.json");
                 Newtonsoft.Json.Linq.JObject config;
                 if (File.Exists(path))
@@ -205,6 +274,44 @@ namespace GxBrain.Nexus.Plugin
                     // para la calidad del resultado. Configurable por el usuario (combo al lado del
                     // selector de modelo principal — ver setReasoningEffort en PanelWiring.cs).
                     ["reasoningEffort"] = string.IsNullOrWhiteSpace(_reasoningEffort) ? "medium" : _reasoningEffort
+                };
+
+                // Agente de fondo para los Agentes/Subagentes autónomos de KB (GxBrainCoordinator.Agents.cs,
+                // trigger on_open/on_create/on_modify — el usuario NO está esperando esta llamada de
+                // forma interactiva, así que el techo de razonamiento puede ser más bajo que "build"
+                // sin que se note como una demora molesta). Pedido explícito del usuario (2026-07-21,
+                // probado en vivo): una corrida tardó varios minutos por ciclos de corrección de
+                // Sentinel sobre el modelo "pro" con razonamiento medio — "esto tiene que ser super
+                // rápido". Mismas tools que 'build' (necesita leer/escribir la KB), pero "low" en vez
+                // de medium/config del usuario — un escalón más rápido, sin llegar a "none" (rompe
+                // respuestas vacías en algunos modelos, ver bug documentado arriba en phase-decompose).
+                ((Newtonsoft.Json.Linq.JObject)config["agent"])[KbAgentBackgroundAgent] = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["description"] = "Agentes autónomos de KB en segundo plano (revisión/propuesta acotada a un objeto puntual)",
+                    ["tools"] = new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["question"] = false,
+                        ["write"]    = false,
+                        ["edit"]     = false,
+                        ["bash"]     = false
+                    },
+                    ["reasoningEffort"] = "low"
+                };
+
+                // Agente "wizard" para la creación de agentes (/agent new): genera archivos .md.
+                // Ve las tools gxbrain_* solo como REFERENCIA (para elegir nombres reales en el YAML),
+                // pero NO las ejecuta ni inspecciona la KB. question/write/edit/bash siguen deshabilitadas.
+                ((Newtonsoft.Json.Linq.JObject)config["agent"])["wizard"] = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["description"] = "Wizard de creación de agentes GxBrain (genera archivos .md, tools gxbrain_* visibles como referencia de nombres, no para ejecutar)",
+                    ["tools"] = new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["question"]  = false,
+                        ["write"]     = false,
+                        ["edit"]      = false,
+                        ["bash"]      = false
+                    },
+                    ["reasoningEffort"] = "low"
                 };
 
                 // instructions: opencode carga estos archivos como reglas en cada sesión.
@@ -351,6 +458,7 @@ namespace GxBrain.Nexus.Plugin
         private const string AgentInstructionsFile = "GXBRAIN_AGENT.md";
         private const string CommonInstructionsFile  = "GXBRAIN_COMMON.md";
         private const string PhaseDecomposeAgent     = "phase-decompose";
+        private const string KbAgentBackgroundAgent  = "kb-agent";
 
         // Escribe GXBRAIN_COMMON.md con reglas compartidas (flujo validate_plan, get_context,
         // preservación de código, leyes). Las reglas de formato por modo (Chat/JSON/HTML vs
@@ -384,15 +492,7 @@ namespace GxBrain.Nexus.Plugin
                 common.AppendLine("2. Para consultas de lectura simples (contar/listar/buscar objetos, ver propiedades, parts, historial): llama la tool de lectura directa — ej `gxbrain_list_objects_by_type`, `gxbrain_get_kb_info`, `gxbrain_search_kb_objects`, `gxbrain_get_object_context`.");
                 common.AppendLine("3. Sigue SIEMPRE el formato de respuesta que te indica el contexto del pedido (las INSTRUCCIONES OBLIGATORIAS). No mezcles formatos.");
                 common.AppendLine();
-                common.AppendLine("## Flujo de ESCRITURA (crear/modificar) — OBLIGATORIO, sin excepción");
-                common.AppendLine("Para CREAR o MODIFICAR objetos NO llames las tools de escritura (`create_object`, `add_event`, `set_part_content`, etc.) una por una. Usa SIEMPRE estos dos pasos:");
-                common.AppendLine("1. Arma el plan como array JSON `[{\"tool\":\"...\",\"parameters\":{...}}]` y llama `gxbrain_validate_plan` con ese plan en el parámetro `actions`. GxBrain lo valida y CORRIGE contra GeneXus (DryRun real + Sentinel) y te devuelve el plan ya correcto con un `planId`.");
-                common.AppendLine("2. Preséntale al usuario EL PLAN QUE DEVOLVIÓ validate_plan (el corregido, no el tuyo original) y pide su aprobación explícita.");
-                common.AppendLine("3. Recién cuando el usuario apruebe, llama `gxbrain_apply_plan` con el `planId`. Si es una MODIFICACIÓN, GxBrain abre una ventana de diferencias (diff) en GeneXus y aplica solo si el usuario aprueba el diff. Si es una CREACIÓN, aplica directo.");
-                common.AppendLine("4. Nunca apliques nada antes de la aprobación. Una sola llamada a apply_plan por plan.");
-                common.AppendLine();
                 common.AppendLine("## Reglas (leyes GxBrain)");
-                common.AppendLine("- ANTES de crear/modificar: valida el plan con `gxbrain_validate_plan`, presenta el plan corregido y espera la aprobación explícita. Recién ahí `gxbrain_apply_plan`. Las de lectura van directo, sin pedir permiso.");
                 common.AppendLine("- Verifica contra la KB antes de modificar (usa las tools, no supongas). Si el nombre de objeto ya existe, avisa.");
                 common.AppendLine("- El resultado real de una tool (`gxbrain_get_transaction_attributes`, `gxbrain_get_variables_part`, `gxbrain_get_sdt_items`, etc.) manda SIEMPRE sobre tu memoria o suposición. Nunca escribas en código un atributo/variable/campo que no figure tal cual en la última respuesta de esa tool para ese objeto — si no está en la lista devuelta, no existe. Si GeneXus rechaza el guardado por 'Invalid attribute' u otro nombre desconocido, NO reintentes con el mismo nombre ni una variante: volvé a llamar a la tool de lectura correspondiente y usa exclusivamente lo que devuelve.");
                 common.AppendLine("- Sigue las definiciones reales de la KB, no ejemplos genéricos.");
@@ -462,6 +562,13 @@ namespace GxBrain.Nexus.Plugin
                 return new ContextEnvelope(null, 0, 0, new List<ContextSection>(), Msg.GenericDenialResponse(_language));
             }
             FlushPendingBatch();
+
+            // Mismo fix que Chat.cs: refrescar contra la KB real antes de detectar el objeto en
+            // foco (Terminal es otro camino iniciado por el usuario, sujeto al mismo bug de
+            // contexto stale).
+            try { _ctxSvc?.EnsureFresh(_language); }
+            catch (Exception ex) { Log.Warn("[GxBrain] EnsureFresh (Terminal) falló: " + ex.Message); }
+
             var t = string.IsNullOrEmpty(tone) ? _tone : tone;
             _messageCount++;
             return _ctxSvc?.BuildPromptContext(prompt, t, _readTools, _writeTools, jsonActions: jsonActions, recentHistory: BuildRecentHistoryBlock(), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language);

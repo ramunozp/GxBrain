@@ -630,9 +630,13 @@ namespace GxBrain.Sentinel.Execution
                         var r = _tools.Invoke(tool, pars, session);
                         if (!r.Success)
                         {
-                            result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(r.Error, tempName, objName)}");
+                            var errMsg = SanitizeTempName(r.Error, tempName, objName);
+                            if (!IsDerivedFromPriorError(errMsg, result.Errores))
+                                result.Errores.Add($"{objType}:{objName}: {errMsg}");
+                            else
+                                Log.Debug($"[DryRun] Error derivado (omitiendo) en '{objName}' accion {tool}: {errMsg}");
                             state.SkipPassB = true;
-                            break;
+                            continue;
                         }
                         // Atributo global creado de verdad (no uno que ya existía) — anotarlo para
                         // borrarlo en la limpieza final. Solo si 'attributeCreated'=true: uno preexistente
@@ -705,11 +709,23 @@ namespace GxBrain.Sentinel.Execution
                         var pars = RemapName(a.Parameters, objName, tempName);
                         pars = RemapAttributeReferences(pars, globalAttrRenameMap);
                         pars = RemapObjectReferences(pars, objectRenameMap);
+                        // Remapea attributeName con prefijo GxBTmp_ para remove_transaction_attribute,
+                        // igual que ya se hace para add en Pasada 1. Sin esto, el DryRun busca el
+                        // nombre sin prefijo en el temporal, no lo encuentra, y da falso positivo.
+                        if (string.Equals(tool, "remove_transaction_attribute", StringComparison.OrdinalIgnoreCase)
+                            && pars.TryGetValue("attributeName", out var remAn) && remAn != null && !string.IsNullOrWhiteSpace(remAn.ToString()))
+                        {
+                            pars["attributeName"] = TempPrefix + remAn.ToString();
+                        }
                         var r = _tools.Invoke(tool, pars, session);
                         if (!r.Success)
                         {
-                            result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(r.Error, tempName, objName)}");
-                            break;
+                            var errMsg = SanitizeTempName(r.Error, tempName, objName);
+                            if (!IsDerivedFromPriorError(errMsg, result.Errores))
+                                result.Errores.Add($"{objType}:{objName}: {errMsg}");
+                            else
+                                Log.Debug($"[DryRun] Error derivado (omitiendo) en '{objName}' accion {tool}: {errMsg}");
+                            continue;
                         }
                     }
                 }
@@ -774,6 +790,27 @@ namespace GxBrain.Sentinel.Execution
                         { "skipRecycleBin", true }
                     }, session);
                     bool deleted = delResult != null && delResult.Success;
+                    if (deleted)
+                    {
+                        var check = _tools.Invoke("check_object_exists", new Dictionary<string, object>
+                        {
+                            { "objectName", tempName },
+                            { "objectType", objType }
+                        }, session);
+                        if (check?.Success == true && check.Data != null)
+                        {
+                            try
+                            {
+                                var jo = check.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(check.Data));
+                                if (jo.Value<bool?>("exists") == true)
+                                {
+                                    deleted = false;
+                                    Log.Warn($"[DryRun] delete_object reportó éxito pero check_object_exists confirma que '{tempName}' ({objType}) sigue existiendo — el SDK no persistió el borrado.");
+                                }
+                            }
+                            catch { /* best-effort verification */ }
+                        }
+                    }
                     if (!deleted)
                     {
                         // Puede fallar porque OTRO temporal de este mismo plan todavía lo referencia
@@ -1014,6 +1051,26 @@ namespace GxBrain.Sentinel.Execution
         {
             if (a == null || a.Parameters == null) return null;
             return a.Parameters.TryGetValue(key, out var v) ? v?.ToString() : null;
+        }
+
+        // Detecta si un error es derivado de uno ya registrado (ej. "objeto no encontrado" después
+        // de que la creación falló). Evita que el Sentinel reciba errores en cascada que no son
+        // independientes y gaste ciclos corrigiendo síntomas en vez de causas.
+        private static bool IsDerivedFromPriorError(string newError, List<string> priorErrors)
+        {
+            if (string.IsNullOrWhiteSpace(newError) || priorErrors == null || priorErrors.Count == 0)
+                return false;
+            foreach (var prev in priorErrors)
+            {
+                if (string.IsNullOrWhiteSpace(prev)) continue;
+                if (newError.IndexOf("no encontrado", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    prev.IndexOf("no encontrado", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+                if (newError.IndexOf("no existe", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    prev.IndexOf("no existe", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
         }
     }
 }

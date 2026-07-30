@@ -39,11 +39,19 @@ namespace GxBrain.Nexus.Plugin
                 if (actions.Count == 0)
                     return Msg.NoActionsToValidate(_language);
 
+                // Detecta si quien llamó validate_plan es un agente autónomo de KB (no chat ni terminal).
+                // _chatTurnActive solo se prende en ProcessPrompt (chat); el agente corre en background
+                // y deja su huella en _activeBackgroundAgentByObject durante toda su ejecución.
+                bool isAgentCall = !_chatTurnActive
+                    && _activeBackgroundAgentByObject != null
+                    && _activeBackgroundAgentByObject.Count > 0;
+
                 // Auto-detección de fases (Terminal): mismo criterio que el Chat (2+ objetos → fases),
                 // pero SIN depender de que el modelo llame propose_phases por su cuenta. Solo aplica si no
                 // hay ya una fase en curso — con una activa, el plan que llega ya debería venir escopeado
-                // (y si no, el filtro de más abajo lo recorta).
-                if ((_phaseOrch == null || !_phaseOrch.IsActive))
+                // (y si no, el filtro de más abajo lo recorta). No aplica para agentes: el agente aplica
+                // directo, sin fases.
+                if (!isAgentCall && (_phaseOrch == null || !_phaseOrch.IsActive))
                 {
                     var byObject = GroupActionsByObject(actions);
                     if (byObject.Count >= 2)
@@ -56,7 +64,7 @@ namespace GxBrain.Nexus.Plugin
                         // final del modelo lo relaye bien — bug real, verificado en log: el modelo agregó
                         // una acción inventada ("question") en su respuesta y el plan validado se perdió
                         // porque este camino (a diferencia de propose_phases) no llenaba _pendingChatPhasePlan.
-                        if (string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase))
+                        if (_chatTurnActive && string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase))
                             _pendingChatPhasePlan = autoPhases;
                         _proposedPhasePlans[autoPlanId] = autoPhases;
                         Log.Info($"[GxBrain/Phase] Terminal: auto-detectadas {autoPhases.Count} fase(s) ({byObject.Count} objetos) en validate_plan. planId={autoPlanId}.");
@@ -69,11 +77,15 @@ namespace GxBrain.Nexus.Plugin
 
                 // Con una fase activa (iniciada desde Chat o desde Terminal), solo se valida lo que
                 // corresponde a la fase actual — mismo criterio que usa ProcessPrompt en Chat.
+                // Para agentes, el plan completo se valida sin filtrar: el agente no participa en fases.
                 string scopeNote = "";
-                actions = FilterActionsToCurrentPhase(actions, ref scopeNote);
-                if (actions.Count == 0)
-                    return Msg.ActionsNotInCurrentPhase(_language, _phaseOrch?.CurrentPhaseIndex, _phaseOrch?.TotalPhases,
-                        string.Join(", ", _phaseOrch?.CurrentPhase?.ObjectNames ?? new System.Collections.Generic.List<string>()));
+                if (!isAgentCall)
+                {
+                    actions = FilterActionsToCurrentPhase(actions, ref scopeNote);
+                    if (actions.Count == 0)
+                        return Msg.ActionsNotInCurrentPhase(_language, _phaseOrch?.CurrentPhaseIndex, _phaseOrch?.TotalPhases,
+                            string.Join(", ", _phaseOrch?.CurrentPhase?.ObjectNames ?? new System.Collections.Generic.List<string>()));
+                }
 
                 var vc        = ValidateAndCorrect(actions, "");
                 var corrected = vc.Item1;
@@ -96,7 +108,22 @@ namespace GxBrain.Nexus.Plugin
                 InvalidateSupersededPlans(corrected);
 
                 var planId = Guid.NewGuid().ToString("N");
-                _validatedPlans[planId] = corrected;
+                if (!isAgentCall)
+                    _validatedPlans[planId] = corrected;
+
+                if (isAgentCall)
+                {
+                    var agentActionsJson = JsonConvert.SerializeObject(corrected.Select(a => new
+                    {
+                        tool       = a.Tool,
+                        parameters = (object)a.Parameters
+                    }));
+                    return "Acciones validadas y corregidas (agente automático).\n" +
+                           "planId: " + planId + "\n\n" +
+                           "Incluí este JSON EXACTO en tu respuesta final, sin modificarlo:\n" +
+                           "{\"actions\":" + agentActionsJson + ",\"explanation\":\"...descripción breve de los cambios...\"}\n\n" +
+                           "NO preguntes, NO esperes aprobación — las acciones se aplican directo.";
+                }
 
                 var sb = new System.Text.StringBuilder();
                 sb.AppendLine("=== PARA EL USUARIO (mostrar tal cual) ===");
@@ -424,11 +451,24 @@ namespace GxBrain.Nexus.Plugin
                 for (int i = 0; i < names.Count; i += maxObjPerPhase)
                 {
                     var chunk = names.GetRange(i, Math.Min(maxObjPerPhase, names.Count - i));
+                    // Bug real: acá no se copiaba ObjectTypes, así que una fase con objetos NUEVOS que
+                    // excedía el límite del tier perdía el tipo GeneXus declarado para cada uno al
+                    // partirse — ContextService no podía cargar el RAG del tipo correcto antes de crearlo.
+                    var chunkTypes = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    if (p.ObjectTypes != null)
+                        foreach (var name in chunk)
+                            if (p.ObjectTypes.TryGetValue(name, out var t))
+                                chunkTypes[name] = t;
                     result.Add(new PhaseDefinition
                     {
                         Description = p.Description + " (" + string.Join(", ", chunk) + ")",
                         ObjectNames = chunk,
-                        Scope       = p.Scope
+                        ObjectTypes = chunkTypes,
+                        Scope       = p.Scope,
+                        // Mismo detalle verbatim para todos los sub-chunks: partir una fase por límite de
+                        // objetos-por-fase no debe perder el fragmento del pedido original (ver comentario
+                        // en PhaseDefinition.RequestedDetails).
+                        RequestedDetails = p.RequestedDetails
                     });
                 }
             }
@@ -462,7 +502,20 @@ namespace GxBrain.Nexus.Plugin
                 var origin = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase)
                     ? "chat" : "terminal";
                 _phaseOrch.StartPhases(phases, origin: origin);
+
+                var planObjKeys = phases
+                    .Where(p => p?.ObjectNames != null)
+                    .SelectMany(p => p.ObjectNames.Select(n => AgentKeyOf(
+                        p.ObjectTypes != null && p.ObjectTypes.TryGetValue(n, out var t) ? t : null, n)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var toCancel = _coord.OnPlanStarted(planObjKeys);
+                CancelRunningAgentsForPlan(toCancel);
+
                 Log.Info($"[GxBrain/Phase] {phases.Count} fase(s) iniciadas vía confirm_phases (origin={origin}).");
+
+                if (origin == "chat")
+                    System.Threading.Tasks.Task.Run(() => ExecuteNextPhase());
 
                 var phase = _phaseOrch.CurrentPhase;
                 return Msg.PhaseStarted(_language, _phaseOrch.CurrentPhaseIndex, _phaseOrch.TotalPhases, phase?.Description,
@@ -498,8 +551,16 @@ namespace GxBrain.Nexus.Plugin
         {
             try
             {
+                if (_chatTurnActive)
+                    return "abort_phases solo puede ejecutarse desde el panel (el LLM no debe llamarla).";
                 if (_phaseOrch == null || !_phaseOrch.IsActive) return Msg.NoPhasePlanToCancel(_language);
+                // Capturar ANTES de RollbackAllPhases (que vacía el estado interno): fix 2026-07-24, este
+                // punto no liberaba NINGÚN agente pospuesto — quedaban encolados para siempre tras
+                // cancelar el plan desde Terminal.
+                var allPhasesSnapshot = _phaseOrch.AllPhases;
                 var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper);
+                ReleaseAgentsForAllPhases(allPhasesSnapshot);
+                DispatchDeferredAgentsFromCoordinator();
                 return Msg.PhasesReverted(_language, reverted);
             }
             catch (Exception ex)

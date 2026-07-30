@@ -56,29 +56,6 @@ Leer antes de actuar: `knowledge/rag/genexus-webpanel-rag.md`
 3. `add_rule` si se agrega una regla nueva (no borra existentes)
 4. O `set_part_content` (partName: "RulesPart") si se reemplaza todo
 
-## Validación obligatoria
-Aplicar `knowledge/standards/webpanel_standard.md`:
-- **Fase Red** antes de escribir código (reglas R1-R7)
-- **Fase Green** si GeneXus rechaza el Save() (correcciones C1-C3)
-
-## Restricciones críticas (del standard)
-
-| Regla | Descripción |
-|-------|-------------|
-| R1 | Form debe tener controles HTML o Abstract definidos |
-| R2 | Variables usadas en pantalla DEBEN estar declaradas |
-| R3 | Debe existir al menos el evento `Start` para inicialización |
-| R7 | Botones DEBEN tener evento asignado — sin handler, click no hace nada |
-| SDK | **SourcePart NO disponible** en WebPanel — NUNCA usar `get_source_part` / `set_part_content` con part=Source para WebPanel |
-| SDK | **WebFormPart NO se edita con `set_part_content`** — esa tool solo soporta SourcePart/RulesPart/EventsPart/ServiceGroupSourcePart. Para el layout/grilla usar la tool dedicada `set_webform_content` |
-
-### Parts válidos para WebPanel
-- `get_events_part` / `set_part_content` (EventsPart) — SI disponible
-- `get_rules_part` / `add_rule` — SI disponible
-- `get_variables_part` / `add_variable` / `add_sdt_variable` — SI disponible
-- `get_source_part` — NO disponible en WebPanel (SDK limitation)
-- Layout/grilla (WebFormPart) — usar `set_webform_content` (objectName, content: GxMultiForm XML), NUNCA `set_part_content`
-
 ### Orden de ejecución de eventos
 1. `Start`
 2. `Refresh` → `<grid>.Refresh`

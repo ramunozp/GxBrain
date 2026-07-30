@@ -7,11 +7,15 @@
 ## Sintaxis (formato multilínea obligatorio)
 ```genexus
 parm(
-    in:  &pNombre     (Numeric(10)),    // descripción del parámetro
-    out: &oResultado  (VarChar(100)),   // descripción del resultado
+    in: &pNombre       (Numeric(10)),   // descripción del parámetro
+    out: &oResultado   (VarChar(100)),  // descripción del resultado
     inout: &ioContador (Numeric(5))     // entrada y salida
     );
 ```
+
+Un solo espacio después de `in:`/`out:`/`inout:`, siempre — NUNCA rellenar ahí para alinear los
+nombres de variable. Lo que se alinea en columna son los **comentarios**, agregando el relleno
+después de la variable/tipo (antes de `//` o `/* */`).
 
 ## Direcciones de parámetros
 
@@ -35,6 +39,8 @@ parm(
 | Tipo explícito | `(Numeric(10))` | sin tipo → error de compilación |
 | `);` en línea propia | ✓ | `...&oTotal (Numeric(12,2)));` |
 | Prefijos convencionales | `&pNombre`, `&oResultado` | `&nombre`, `&resultado` |
+| Un solo espacio después de `in:`/`out:`/`inout:` | `in: &pId`, `out: &oTotal` | `in:  &pId` (relleno para alinear el nombre con `out:`) |
+| Comentarios alineados en columna (relleno DESPUÉS de la variable/tipo, no después de la dirección) | `in: &pId    (Numeric(10)), // ...` | relleno pegado a `in:`/`out:` en vez de al comentario |
 
 ## Convenio de cantidad
 Máximo 7 parámetros por legibilidad. Si se necesitan más, agrupar en un SDT. No es límite del compilador.
@@ -42,11 +48,11 @@ Máximo 7 parámetros por legibilidad. Si se necesitan más, agrupar en un SDT. 
 ## Ejemplo completo
 ```genexus
 parm(
-    in:  &pPedidoId   (Numeric(10)),     // ID del pedido a procesar
-    in:  &pUsuarioId  (Numeric(10)),     // Usuario que procesa
-    out: &oExito      Boolean,           // True si se procesó correctamente
-    out: &oMensaje    (Character(200)),  // Mensaje para el usuario
-    out: &oTotal      (Numeric(12,2))    // Total procesado
+    in: &pPedidoId   (Numeric(10)),     // ID del pedido a procesar
+    in: &pUsuarioId  (Numeric(10)),     // Usuario que procesa
+    out: &oExito     Boolean,           // True si se procesó correctamente
+    out: &oMensaje   (Character(200)),  // Mensaje para el usuario
+    out: &oTotal     (Numeric(12,2))    // Total procesado
     );
 ```
 

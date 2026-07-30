@@ -1,46 +1,50 @@
 <!-- skill -->
-# Triggers — Skill de Acción
+# Reglas de disparo (rule-triggering events) en Transactions — Skill de Accion
 
-## Triggers
-Activar cuando el usuario pide:
-- "agrega un trigger BeforeInsert/BeforeUpdate/BeforeDelete a..."
-- "quiero ejecutar código antes/después de guardar en la Transaction"
-- "la Transaction necesita auditoría automática al insertar/actualizar"
-- "agrega fecha de creación/modificación automáticamente"
+> CORRECCION IMPORTANTE (verificada contra docs.genexus.com por el Researcher:
+> sufijo `on <evento>;` en "Before Action Triggering events",
+> https://docs.genexus.com/en/wiki?8283,Before+Action+Triggering+events ; lista de eventos
+> del sistema en "Events in Transactions", https://docs.genexus.com/en/wiki?8042,Events+in+Transactions
+> y "After Trn Event", https://docs.genexus.com/en/wiki?8045,After+Trn+Event):
+> En GeneXus NO existe `Event AfterInsert` / `Event BeforeInsert` ni un bloque `Trigger <Nombre>`.
+> `BeforeInsert`, `AfterInsert`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`
+> son eventos de disparo que se agregan como sufijo `on <evento>;` al final de una **Rule**.
+> Se escriben en la seccion Rules (part "rules"), NUNCA con `add_event` ni envueltos en
+> `Event ... EndEvent`.
+
+## Activar cuando el usuario pide
+- "ejecuta codigo antes/despues de guardar en la Transaction"
+- "auditoria automatica al insertar/actualizar"
+- "agrega fecha de creacion/modificacion automaticamente"
 - "valida integridad referencial antes de eliminar"
-- "el AfterInsert debe notificar/actualizar contadores"
 
 ## RAG de referencia
-Leer antes de actuar: `knowledge/rag/genexus-triggers-rag.md`
+Leer antes de actuar: `knowledge/rag/genexus-triggers-rag.md` y
+`knowledge/rag/genexus-transaction-rag.md` (seccion "Reglas de disparo ... en Transactions").
 
 ## Secuencia de herramientas
 
-### Caso: Agregar trigger a una Transaction existente
-1. `check_object_exists` (objectName, objectType: "Transaction") → verificar existencia
-2. `get_events_part` (objectName, "Transaction") → leer triggers/eventos actuales
-3. `add_event` (objectName, "Transaction", eventName, eventCode)
-   - eventName: "BeforeInsert", "AfterInsert", "BeforeUpdate", "AfterUpdate", "BeforeDelete", "AfterDelete"
-   - Agrega SIN borrar triggers existentes
+### Caso: agregar una regla con disparador a una Transaction existente
+1. `check_object_exists` (objectName, objectType: "Transaction") -> verificar existencia
+2. `get_rules_part` (objectName, "Transaction") -> leer reglas actuales
+3. `set_part_content` (part: "rules") con la(s) regla(s) nueva(s), cada una con su sufijo
+   `on <evento>;`, SIN borrar las reglas existentes. Ejemplos:
+   - `msg("Registro creado") on AfterInsert;`
+    - `PAuditar.call(ClienteId) on AfterUpdate;`
+   - `error("No se puede eliminar") if Estado = 'Bloqueado' on BeforeDelete;`
 
-### Caso: Reemplazar o reorganizar todos los triggers
-1. `check_object_exists` (objectName, "Transaction")
-2. `get_events_part` → leer contenido completo actual
-3. Construir nuevo contenido con TODOS los triggers (existentes + nuevos)
-4. `set_part_content` (part: "events") → contenido envuelto en `Event <nombre>\n  <código>\nEndEvent`
-
-### Caso: Agregar variables auxiliares que el trigger necesita
-1. `get_variables_part` → verificar variables requeridas
+### Caso: agregar variables auxiliares que la regla necesita
+1. `get_variables_part` -> verificar variables requeridas
 2. `add_variable` o `add_sdt_variable` por cada variable faltante
-3. Luego proceder con `add_event`
+3. Luego agregar la regla con `set_part_content` (part: "rules")
 
-## Validación obligatoria
-Aplicar `knowledge/standards/trigger_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
-
-## Restricciones críticas
-- Triggers solo en Transactions — WebPanels y Panels usan Events normales
-- BeforeInsert: lugar correcto para valores por defecto (`&FechaCreacion = now()`, estado inicial)
-- BeforeUpdate: lugar correcto para auditoría (`&FechaModificacion = now()`)
-- AfterInsert / AfterUpdate: NO modificar el mismo registro (riesgo de recursión infinita)
-- BeforeDelete: lugar correcto para validar integridad referencial con `stop`
-- Lógica pesada en triggers → delegar a `Call 'NombreProcedure'`
-- `stop` en trigger Before cancela la operación; en trigger After NO tiene efecto
+## Restricciones criticas
+- Las reglas con disparador van en la seccion Rules (part "rules"), no en Events.
+- No usar `add_event` ni `Event AfterInsert ... EndEvent` — no existe en GeneXus.
+- No escribir `New` ni `For each` (acceso a datos) en la Transaction — delegar en un
+  Procedure/BC con `Procedure.call()`.
+- `error(...)`/condicion en un disparador `Before*` cancela la operacion; en un `After*` no
+  la detiene (ya se persistio).
+- Eventos del sistema validos en la seccion Events de una Transaction: Start, After Trn, Exit,
+  TrackContext, OnMessage (e Insert/Update/Delete solo en Dynamic Transactions). Los eventos
+  propios se declaran con el nombre entre comillas: `Event 'MiEvento'`.

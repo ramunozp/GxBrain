@@ -127,7 +127,7 @@ namespace GxBrain.Nexus.Plugin.Notices
                 {
                     notices.Add(new NoticeInfo
                     {
-                        Text = "Hay una actualización de GxBrain",
+                        Text = $"Hay una actualización de GxBrain ({releaseVersion})",
                         Url  = RepoUrl
                     });
                 }

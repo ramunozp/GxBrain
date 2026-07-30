@@ -24,7 +24,11 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName",   "string",  "Nombre del objeto"),
             Optional("objectType",   "string",  "Tipo del objeto. Si se omite, se auto-detecta.", null),
-            Required("variableName", "string",  "Nombre de la variable (sin prefijo &)"),
+            Required("variableName", "string",
+                $"Nombre de la variable (sin prefijo &). LIMITE ESTRICTO en ESTA KB: " +
+                $"{GetMaxAttributeNameLength()} caracteres (verificado contra el modelo activo ahora mismo, " +
+                $"puede cambiar). Usa SIEMPRE el nombre MAS CORTO que describa la variable, nunca te acerques " +
+                $"a proposito al limite."),
             Required("sdtName",      "string",
                 "Nombre del SDT. Acepta: nombre simple ('Messages'), sub-tipo ('Messages.Message'), SDT custom ('MiSDT'), sub-tipo custom ('MiSDT.MiItem')."),
             Optional("isCollection", "boolean",

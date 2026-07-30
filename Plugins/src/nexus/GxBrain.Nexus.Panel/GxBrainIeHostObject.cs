@@ -29,6 +29,8 @@ namespace GxBrain.Nexus.Panel
                         break;
                     case "sendPrompt":
                     case "setModel":
+                    case "setReasoningEffort":
+                    case "stopPrompt":
                     case "confirmPlan":
                     case "confirmPhasePlan":
                     case "confirmDocsSections":
@@ -39,6 +41,9 @@ namespace GxBrain.Nexus.Panel
                     case "newSession":
                     case "getModel":
                     case "getServeAuth":
+                    case "openExternalUrl":
+                    case "chatStarted":
+                    case "chatReset":
                         OnProcessMessage?.Invoke(json);
                         break;
                     default:

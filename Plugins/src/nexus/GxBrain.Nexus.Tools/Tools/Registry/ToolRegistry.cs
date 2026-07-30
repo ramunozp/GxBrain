@@ -70,6 +70,7 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
 
             // Escritura de Parts
             Register(new SetPartContentTool());
+            Register(new SuggestCodeHunksTool());
             Register(new AddVariableTool());
             Register(new AddSdtVariableTool());
             Register(new UpdateVariableTool());

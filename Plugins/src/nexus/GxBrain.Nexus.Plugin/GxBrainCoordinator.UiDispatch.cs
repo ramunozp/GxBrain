@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GxBrain.Core.Models;
+using GxBrain.Core.Validation;
 using GxBrain.Logging;
 using GxBrain.Nexus.Panel;
 using GxBrain.Nexus.Tools.Context;
@@ -84,6 +85,52 @@ namespace GxBrain.Nexus.Plugin
         {
             _lastValidateAndCorrectDryRun = null;
             if (_dryRun == null) return (actions, explanation, null);
+
+            // Pre-validación en frío: corta errores obvios (PK auto-generada, falta dataType,
+            // objeto ya existe, atributo duplicado, referencias a símbolos inexistentes en código)
+            // sin tocar la KB real — evita el ciclo caro DryRun → Sentinel → LLM.
+            if (_toolsWrapper != null)
+            {
+                var preCheck = PlanPreValidator.Validate(actions, _toolsWrapper, _session);
+
+                // Descarte silencioso de acciones con patrón 100% determinístico (ej. PK
+                // auto-generada) — pedido explícito del usuario (2026-07-29): en vez de rechazar
+                // todo el plan y esperar que el LLM "aprenda" a corregir algo que nunca tiene una
+                // variante válida, se saca esa acción puntual y el resto del plan sigue su curso
+                // normal (DryRun real). Orden descendente: sacar de atrás para adelante para que
+                // los índices de las acciones que quedan por sacar no se corran.
+                if (preCheck.ActionsToStrip.Count > 0)
+                {
+                    foreach (var stripIdx in preCheck.ActionsToStrip.Distinct().OrderByDescending(i => i))
+                    {
+                        if (stripIdx < 0 || stripIdx >= actions.Count) continue;
+                        var stripped = actions[stripIdx];
+                        var reason = preCheck.Errors.FirstOrDefault(e => e.ActionIndex == stripIdx)?.Issue;
+                        Log.Info($"[GxBrain] PlanPreValidator: acción {stripIdx + 1} ({stripped?.Tool}) descartada automáticamente del plan. {reason}");
+                        actions.RemoveAt(stripIdx);
+                    }
+                    // Si el plan solo contenía esa acción (ej. un intento de agregar/quitar SOLO la
+                    // PK auto-generada), no queda nada que validar — cortar acá en vez de mandar un
+                    // DryRun vacío a la KB real.
+                    if (actions.Count == 0)
+                    {
+                        Log.Info("[GxBrain] ValidateAndCorrect: el plan quedó vacío tras descartar acciones automáticas — nada que aplicar.");
+                        return (new System.Collections.Generic.List<ToolCallEntry>(),
+                                explanation + "\n\nEl plan no tenía ninguna acción real una vez descartada la clave primaria automática — no hay nada que aplicar.",
+                                null);
+                    }
+                }
+
+                if (preCheck.HasBlockingErrors)
+                {
+                    var detail = string.Join(" | ", preCheck.Errors.Where(e => e.IsBlocking).Take(3).Select(e => $"[{e.ToolName}] {e.Issue}"));
+                    Log.Warn($"[GxBrain] PlanPreValidator: {preCheck.Errors.Count(e => e.IsBlocking)} error(es) bloqueante(s) antes del DryRun. {detail}");
+                    return (new System.Collections.Generic.List<ToolCallEntry>(),
+                            explanation + "\n\n⚠️ Errores detectados antes de validar contra GeneXus:\n" + preCheck.FormatForLlm(),
+                            null);
+                }
+            }
+
             var dry = _dryRun.ValidateStrong(_session, actions, cancellationToken: cancellationToken);   // crea objeto temporal y valida el plan completo
             if (dry.Executable) { _lastValidateAndCorrectDryRun = dry; return (actions, explanation, null); }
 

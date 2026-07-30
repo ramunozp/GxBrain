@@ -1,4 +1,4 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # Logging RAG — GeneXus
 
 ## Definición
@@ -35,5 +35,3 @@ Sistema de trazabilidad de la aplicación usando el objeto externo `GeneXus.Log`
 - Usar nivel `Error` o `Fatal` para excepciones de negocio y técnicas
 - En los `catch` o manejo de errores: **siempre** loguear antes de continuar
 
-## Referencias
-- Standard: `knowledge/standards/logging_standard.md`

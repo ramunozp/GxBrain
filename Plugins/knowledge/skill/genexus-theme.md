@@ -33,9 +33,6 @@ Activar cuando el usuario pide:
 ## Nota sobre partes del Theme
 El objeto Theme **no tiene EventsPart, RulesPart ni VariablesPart modificables vía MCP**. Toda su configuración (colores, fuentes, clases de controles, breakpoints) se gestiona mediante `get_object_properties` y `update_object_property`.
 
-## Validación obligatoria
-`knowledge/standards/theme_standard.md`
-
 ## Restricciones críticas
 - R1: Debe tener clases CSS definidas para controles base (Button, Edit, Grid) — sin ellos los controles aparecen sin formato
 - R2: Variables de diseño deben tener valores por defecto — sin fallback el diseño se rompe

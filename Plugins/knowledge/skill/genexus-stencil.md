@@ -26,9 +26,6 @@ Activar cuando el usuario pide:
 ## Nota sobre partes del Stencil
 El objeto Stencil **no tiene EventsPart, RulesPart ni VariablesPart modificables vía MCP**. Su interfaz visual, propiedades expuestas (`Properties`) y layout se configuran en el IDE de GeneXus. Las herramientas MCP disponibles son `get_object_properties` y `update_object_property`.
 
-## Validación obligatoria
-`knowledge/standards/stencil_standard.md`
-
 ## Restricciones críticas
 - R1: Debe ser un control visual reutilizable — sin UI definida en el IDE no es un Stencil funcional
 - R2: El diseño debe ser responsivo — advertir si el usuario no incluye media queries

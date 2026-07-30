@@ -44,4 +44,12 @@ Loop
 docs
 
 # Bitácora local de planes aprobados/implementados (no forma parte del código)
-PLANES_IMPLEMENTADOS.md
+doc/PLANES_IMPLEMENTADOS.md
+
+# Spec de trabajo en curso (SDD), se sobrescribe por tarea — no forma parte del código
+Plugins/CURRENT_TASK_SPEC.md
+
+# Contexto local para agentes (reglas del proyecto en esta máquina) — no forma parte del código
+doc/AGENTS.md
+
+GxBrain-Flujo-Interactivo.html

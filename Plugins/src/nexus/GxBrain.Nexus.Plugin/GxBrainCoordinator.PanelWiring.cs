@@ -143,7 +143,47 @@ namespace GxBrain.Nexus.Plugin
                             // real contra la KB (ver DryRunEngine), revertirla — un plan rechazado no debe
                             // dejar nada real a medias (pedido explícito del usuario, 2026-07-19).
                             RollbackPendingRealDependencyCommits();
+                            // Punto de resolución de plan (D2/C7): el usuario canceló — capturar los
+                            // objetos afectados ANTES de limpiar, para poder re-despachar cualquier
+                            // agente pospuesto que esperaba a este plan puntual.
+                            var cancelledPending = GetPendingPlan();
                             ClearPendingPlan();
+                            if (cancelledPending?.AffectedObjectKeys != null)
+                            {
+                                foreach (var key in cancelledPending.AffectedObjectKeys)
+                                {
+                                    var parts = (key ?? "").Split(new[] { "::" }, StringSplitOptions.None);
+                                    if (parts.Length == 2 && !string.IsNullOrEmpty(parts[1]))
+                                        ReleaseAgentsWaitingForObject(parts[0], parts[1]);
+                                }
+                            }
+                            // Bug real, reproducido (2026-07-23): el botón "Cancelar" es el mismo
+                            // componente tanto para la tarjeta inicial de "plan de fases" (antes de
+                            // confirmarla) como para la tarjeta de "acciones" que se muestra DURANTE una
+                            // fase ya en curso (ver FinishTurnWithPlanActions/SetPendingPlan en Chat.cs).
+                            // Antes, cancelar la tarjeta de acciones de una fase en curso solo limpiaba
+                            // _pendingPlan — _phaseOrch quedaba activo para siempre (nadie lo cerraba), y
+                            // FilterActionsToCurrentPhase descartaba en silencio TODAS las acciones de
+                            // cualquier prompt siguiente que no fuera de esa misma fase: el usuario veía
+                            // solo texto, sin tarjeta, indistinguible en la práctica de "el chat no
+                            // responde". Mismo criterio que ya usa HandleApprove al rechazar un diff
+                            // dentro de una fase (Approve.cs, línea ~127): Abort() (sin revertir la KB) —
+                            // las fases anteriores ya aplicadas permanecen. Si la tarjeta cancelada era la
+                            // inicial de "plan de fases" (todavía sin confirmar), _phaseOrch.IsActive es
+                            // false acá y este bloque no hace nada — comportamiento sin cambios para ese caso.
+                            if (_phaseOrch != null && _phaseOrch.IsActive)
+                            {
+                                var phNum = _phaseOrch.CurrentPhase?.Number ?? 0;
+                                // Capturar ANTES de Abort() (que vacía el estado interno): fix 2026-07-24,
+                                // este punto no liberaba NINGÚN agente pospuesto de fases anteriores —
+                                // quedaban encolados para siempre tras cancelar la tarjeta.
+                                var allPhasesSnapshot = _phaseOrch.AllPhases;
+                                _phaseOrch.Abort();
+                                ReleaseAgentsForAllPhases(allPhasesSnapshot);
+                                DispatchDeferredAgentsFromCoordinator();
+                                Log.Warn($"[GxBrain/Phase] cancelPlan con fase {phNum} activa — plan de fases abortado (sin reversión automática).");
+                                PostFirst($"Fase {phNum} cancelada. Plan de fases abortado. Las fases anteriores ya aplicadas permanecen (sin reversión automática).");
+                            }
                             panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = true }) });
                             break;
                         case "stopPrompt":
@@ -235,15 +275,47 @@ namespace GxBrain.Nexus.Plugin
                             // había una fase activa (ej. colgada, la razón más probable de que alguien
                             // busque escapar con este botón), seguía corriendo en segundo plano aunque la
                             // sesión visual fuera "nueva". La aborta con rollback antes de arrancar de cero.
+                            // Fix 2026-07-24: antes solo capturaba CurrentPhase.ObjectNames (la fase en
+                            // curso), dejando encolados para siempre los agentes pospuestos de fases
+                            // YA APLICADAS de este mismo plan (RollbackAllPhases las revierte igual, pero
+                            // el bloqueo por objeto seguía "activo" hasta liberarlas explícitamente).
+                            var newSessionAllPhases = _phaseOrch?.AllPhases;
                             if (_phaseOrch != null && _phaseOrch.IsActive)
                             {
                                 var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper);
                                 Log.Warn($"[GxBrain] Nueva sesión pedida con fase activa — abortada. Revertidas {reverted} fase(s).");
                             }
                             RollbackPendingRealDependencyCommits();
+                            // Punto de resolución de plan (D2/C7): "Nueva sesión" abandona cualquier plan
+                            // pendiente y cualquier fase activa — capturar objetos ANTES de limpiar.
+                            var newSessionPending = GetPendingPlan();
                             ClearPendingPlan();
+                            if (newSessionPending?.AffectedObjectKeys != null)
+                                foreach (var key in newSessionPending.AffectedObjectKeys)
+                                {
+                                    var parts = (key ?? "").Split(new[] { "::" }, StringSplitOptions.None);
+                                    if (parts.Length == 2 && !string.IsNullOrEmpty(parts[1]))
+                                        ReleaseAgentsWaitingForObject(parts[0], parts[1]);
+                                }
+                            ReleaseAgentsForAllPhases(newSessionAllPhases);
+                            DispatchDeferredAgentsFromCoordinator();
                             try { if (_memory != null) _chatSessionId = _memory.NewSessionWithEnv(_session.KbPath, _session.EnvironmentPath); }
                             catch (Exception ex) { Log.Warn("[GxBrain] IeNewSession: " + ex.Message); }
+                            // Vuelve al gate de "Iniciar chat" (ver newSess() en IeChatHtmlBuilder) — los
+                            // agentes de fondo no deben correr de nuevo hasta que se confirme ese clic.
+                            _chatStartedForAgents = false;
+                            break;
+                        case "chatStarted":
+                            // Pedido explícito del usuario (2026-07-29): recién acá el motor de agentes
+                            // (TriggerAgents) empieza a disparar de verdad — antes solo estaba oculta la
+                            // parte visual (ver _chatStarted en IeChatHtmlBuilder), pero el motor corría
+                            // igual por atrás desde que arrancaba el coordinator.
+                            _chatStartedForAgents = true;
+                            break;
+                        case "chatReset":
+                            // Cambio de KB/environment con el panel ya abierto (ver gxResetChat() en
+                            // IeChatHtmlBuilder) — vuelve al gate hasta el próximo "Iniciar chat".
+                            _chatStartedForAgents = false;
                             break;
                         case "getModel":
                             EnsureSettings();
@@ -251,6 +323,25 @@ namespace GxBrain.Nexus.Plugin
                             break;
                         case "getServeAuth":
                             panel.SendToJs(new { type = "response", id, json = "{\"password\":\"\"}" });
+                            break;
+                        case "openExternalUrl":
+                            // El control WebBrowser (IE embebido) no tiene ventana propia para abrir un
+                            // link con target='_blank' — el click no hacía nada (bug real, reportado con
+                            // el aviso de actualización de GitHub). Se abre acá con el navegador real del
+                            // sistema. Solo http/https — nunca un esquema arbitrario que Process.Start
+                            // pudiera interpretar como ejecutable u otra acción del sistema.
+                            var extUrl = (string)prms?["url"];
+                            if (!string.IsNullOrWhiteSpace(extUrl)
+                                && Uri.TryCreate(extUrl, UriKind.Absolute, out var extUri)
+                                && (extUri.Scheme == Uri.UriSchemeHttp || extUri.Scheme == Uri.UriSchemeHttps))
+                            {
+                                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(extUri.AbsoluteUri) { UseShellExecute = true }); }
+                                catch (Exception ex) { Log.Warn("[GxBrain] openExternalUrl('" + extUrl + "'): " + ex.Message); }
+                            }
+                            else
+                            {
+                                Log.Warn("[GxBrain] openExternalUrl: URL inválida o esquema no permitido: '" + extUrl + "'.");
+                            }
                             break;
                     }
                 }
@@ -288,7 +379,7 @@ namespace GxBrain.Nexus.Plugin
                     else
                     {
                         var entries = _memory.GetRecentHistory(_chatSessionId, 20)?.ToList();
-                        Log.Info($"[GxBrain] IeHistory: sesión={_chatSessionId} GetRecentHistory devolvió {entries?.Count ?? 0} entrada(s).");
+                        Log.Info($"[GxBrain] IeHistory: kb={_session.KbPath} env={_session.EnvironmentPath} sesión={_chatSessionId} GetRecentHistory devolvió {entries?.Count ?? 0} entrada(s).");
                         var histJson = BuildHistoryJson(entries);
                         if (!string.IsNullOrEmpty(histJson))
                         {
@@ -398,7 +489,11 @@ namespace GxBrain.Nexus.Plugin
         private void PushHistoryToActive()
         {
             if (_historySentToIe) return;
-            if (_memory == null || string.IsNullOrEmpty(_chatSessionId)) return;
+            if (_memory == null || string.IsNullOrEmpty(_chatSessionId))
+            {
+                Log.Warn($"[GxBrain] PushHistory: _memory={(_memory!=null?"ok":"null")} _chatSessionId={(_chatSessionId??"null")} kb={_session.KbPath} env={_session.EnvironmentPath} — no se puede enviar historial.");
+                return;
+            }
             string json;
             try { json = BuildHistoryJson(_memory.GetRecentHistory(_chatSessionId, 20)); }
             catch (Exception ex) { Log.Warn("[GxBrain] PushHistory build: " + ex.Message); return; }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using GxBrain.Cortex.Context;
 
@@ -24,6 +26,33 @@ namespace GxBrain.Cortex.Test.Context
             private readonly IReadOnlyList<KbObjectInfo> _objs;
             public FakeKbReader(IReadOnlyList<KbObjectInfo> objs) => _objs = objs;
             public IReadOnlyList<KbObjectInfo> ReadAll() => _objs;
+        }
+
+        // Fake del lector de KB mutable: permite cambiar los objetos que devuelve ReadAll() entre
+        // llamadas, para simular un restore/borrado externo detectado en un Refresh() posterior sobre
+        // la MISMA instancia de ContextService (no una instancia nueva).
+        private sealed class MutableFakeKbReader : IKbReader
+        {
+            public IReadOnlyList<KbObjectInfo> Objs { get; set; }
+            public IReadOnlyList<KbObjectInfo> ReadAll() => Objs;
+        }
+
+        // Fake del lector de contenido que simula "consultado pero sin resultado" (objeto ausente por
+        // borrado/restore, o no verificable) — siempre devuelve null.
+        private sealed class NullContentReader : IObjectContentReader
+        {
+            public FocusObjectContent Read(string name, string type) => null;
+            public string ReadSdtStructure(string name) => null;
+        }
+
+        // Fake del lector de KB con demora artificial en ReadAll(), para forzar que dos Refresh()
+        // lanzados en paralelo se solapen en el tiempo (stress del lock).
+        private sealed class SlowFakeKbReader : IKbReader
+        {
+            private readonly IReadOnlyList<KbObjectInfo> _objs;
+            private readonly int _delayMs;
+            public SlowFakeKbReader(IReadOnlyList<KbObjectInfo> objs, int delayMs) { _objs = objs; _delayMs = delayMs; }
+            public IReadOnlyList<KbObjectInfo> ReadAll() { Thread.Sleep(_delayMs); return _objs; }
         }
 
         // Fake del progreso: junta los eventos para verificarlos.
@@ -226,6 +255,166 @@ namespace GxBrain.Cortex.Test.Context
 
             var sinHist = svc.BuildPromptContext("contá los objetos", "", null, null, jsonActions: true, recentHistory: null);
             Assert.That(sinHist.Sections.Any(s => s.Name == "history" && s.Present), Is.False, "sin historial, sección ausente");
+        }
+
+        // FIX-1: Refresh() debe reconstruir y REASIGNAR _last (no solo el snapshot en disco). Antes del
+        // fix, BuildPromptContext seguía detectando contra el inventario congelado de Build().
+        [Test]
+        public void Refresh_ReasignaLast_ObjetoBorradoDejaDeDetectarse_ObjetoNuevoSeDetecta()
+        {
+            var store = new ContextStore(_dir);
+            var reader = new MutableFakeKbReader
+            {
+                Objs = new[]
+                {
+                    new KbObjectInfo("Customer", "Transaction", "Sales"),
+                    new KbObjectInfo("OldProc",  "Procedure",   "Sales")
+                }
+            };
+            var svc = new ContextService(reader, store);
+            svc.Build();
+
+            // Antes del refresh: OldProc se detecta, NewWeb no (todavía no existe en el inventario).
+            Assert.That(svc.BuildPromptContext("modificá OldProc", "", null, null).DetectedObject, Is.EqualTo("OldProc"));
+            Assert.That(svc.BuildPromptContext("modificá NewWeb", "", null, null).DetectedObject, Is.Null);
+
+            // Simula un restore: OldProc ya no existe en la KB, NewWeb aparece.
+            reader.Objs = new[]
+            {
+                new KbObjectInfo("Customer", "Transaction", "Sales"),
+                new KbObjectInfo("NewWeb",   "WebPanel",    "Web")
+            };
+            svc.Refresh();
+
+            Assert.That(svc.BuildPromptContext("modificá OldProc", "", null, null).DetectedObject, Is.Null,
+                "OldProc fue borrado (restore); no debe seguir detectándose como objeto en foco");
+            Assert.That(svc.BuildPromptContext("modificá NewWeb", "", null, null).DetectedObject, Is.EqualTo("NewWeb"),
+                "NewWeb es nuevo tras el refresh; debe detectarse");
+        }
+
+        // FIX-2: si el content reader FUE consultado (objeto detectado en el inventario, con tipo) y
+        // devolvió null (borrado/restore, o no verificable), NO se debe afirmar "Objeto en foco: X".
+        // La detección también se anula para no arrastrar RAG/skill del tipo de un objeto no confirmado.
+        [Test]
+        public void BuildPromptContext_ContentReaderConsultadoYNull_SuprimeFoco()
+        {
+            var store = new ContextStore(_dir);
+            var svc = new ContextService(new FakeKbReader(new[]
+            {
+                new KbObjectInfo("AuditoriaSeguridad", "Transaction", "Seguridad")
+            }), store, null, new NullContentReader());
+            svc.Build();
+
+            var ctx = svc.BuildPromptContext("modificá AuditoriaSeguridad", "", null, null);
+
+            Assert.That(ctx.DetectedObject, Is.Null,
+                "el lector fue consultado y no devolvió contenido: la detección se anula");
+            Assert.That(ctx.Markdown, Does.Not.Contain("Objeto en foco: AuditoriaSeguridad"),
+                "no debe afirmar el foco de un objeto que el lector en vivo no pudo confirmar");
+        }
+
+        // FIX-2 (caso contrario): sin content reader, el respaldo plano de siempre se mantiene intacto
+        // (el lector NUNCA fue consultado, no hay señal sobre existencia real).
+        [Test]
+        public void BuildPromptContext_SinContentReader_MantieneRespaldoPlano()
+        {
+            var store = new ContextStore(_dir);
+            var svc = new ContextService(new FakeKbReader(new[]
+            {
+                new KbObjectInfo("Cliente", "Transaction", "Ventas", new[] { "Pais" }),
+                new KbObjectInfo("Pais",    "Transaction", "Ventas")
+            }), store);
+            svc.Build();
+
+            var ctx = svc.BuildPromptContext("modificá Cliente", "", null, null);
+
+            Assert.That(ctx.DetectedObject, Is.EqualTo("Cliente"));
+            Assert.That(ctx.Markdown, Does.Contain("Objeto en foco: Cliente"));
+        }
+
+        // FIX-1 (concurrencia): dos Refresh() lanzados en paralelo sobre la MISMA instancia no deben
+        // corromper los 4 archivos del store. Uno ejecuta ReadAll+Save; el otro (lock ya tomado)
+        // retorna un diff vacío sin escribir. _last siempre queda completo (nunca a medias).
+        [Test]
+        public void Refresh_Concurrente_NoCorrompeElStore_YDejaLastCompleto()
+        {
+            var store = new ContextStore(_dir);
+            new ContextService(new FakeKbReader(new[]
+            {
+                new KbObjectInfo("Customer", "Transaction", "Sales")
+            }), store).Build();
+
+            var reader = new SlowFakeKbReader(new[]
+            {
+                new KbObjectInfo("Customer", "Transaction", "Sales"),
+                new KbObjectInfo("NewWeb",   "WebPanel",    "Web")
+            }, delayMs: 200);
+            var svc = new ContextService(reader, store);
+
+            ContextDiffResult diffA = null, diffB = null;
+            var tA = Task.Run(() => diffA = svc.Refresh());
+            var tB = Task.Run(() => diffB = svc.Refresh());
+            Task.WaitAll(tA, tB);
+
+            // Uno de los dos hizo el trabajo real (HasChanges); el otro, con el lock ya tomado, debe
+            // haber devuelto el diff vacío (HasChanges == false). Nunca los dos con cambios reales
+            // (eso indicaría que ambos ejecutaron ReadAll+Save sin exclusión mutua).
+            var conCambios = new[] { diffA, diffB }.Count(d => d.HasChanges);
+            Assert.That(conCambios, Is.LessThanOrEqualTo(1),
+                "a lo sumo un Refresh concurrente debe ejecutar el trabajo real; el otro debe saltearse");
+
+            // Los 4 archivos deben ser JSON válido y legible tras la carrera (sin sharing violation ni
+            // truncamiento). LoadSnapshot no debe tirar excepción.
+            Assert.That(store.HasSnapshot(),  Is.True);
+            Assert.That(store.HasManifest(),  Is.True);
+            Assert.That(store.HasInventory(), Is.True);
+            Assert.That(store.HasRelations(), Is.True);
+            Assert.DoesNotThrow(() => store.LoadSnapshot());
+
+            // _last (referencia expuesta vía BuildPromptContext) debe quedar completo: el objeto nuevo
+            // detectable, nunca un estado a medias.
+            var ctx = svc.BuildPromptContext("modificá NewWeb", "", null, null);
+            Assert.That(ctx.DetectedObject, Is.EqualTo("NewWeb"));
+        }
+
+        // FIX-3: EnsureFresh dentro del throttle no debe releer la KB (dedup del mismo mensaje, ej.
+        // "/refresh" seguido de más texto en el mismo turno).
+        [Test]
+        public void EnsureFresh_DentroDelThrottle_NoReleeLaKb()
+        {
+            var store = new ContextStore(_dir);
+            var reader = new MutableFakeKbReader
+            {
+                Objs = new[] { new KbObjectInfo("Customer", "Transaction", "Sales") }
+            };
+            var svc = new ContextService(reader, store);
+            svc.Build(); // fija _lastRefreshUtc = ahora
+
+            reader.Objs = new[] { new KbObjectInfo("NewWeb", "WebPanel", "Web") }; // cambia la KB "real"
+            var result = svc.EnsureFresh(throttleSeconds: 60); // throttle amplio: no debe pasar
+
+            Assert.That(result, Is.Null, "dentro del throttle, EnsureFresh no debe ejecutar Refresh");
+            Assert.That(svc.BuildPromptContext("modificá NewWeb", "", null, null).DetectedObject, Is.Null,
+                "no se refrescó: el inventario sigue siendo el de Build()");
+        }
+
+        // FIX-3: EnsureFresh fuera del throttle sí debe refrescar (y por lo tanto reasignar _last, FIX-1).
+        [Test]
+        public void EnsureFresh_FueraDelThrottle_Refresca()
+        {
+            var store = new ContextStore(_dir);
+            var reader = new MutableFakeKbReader
+            {
+                Objs = new[] { new KbObjectInfo("Customer", "Transaction", "Sales") }
+            };
+            var svc = new ContextService(reader, store);
+            svc.Build();
+
+            reader.Objs = new[] { new KbObjectInfo("NewWeb", "WebPanel", "Web") };
+            var result = svc.EnsureFresh(throttleSeconds: 0); // throttle 0: siempre pasa
+
+            Assert.That(result, Is.Not.Null);
+            Assert.That(svc.BuildPromptContext("modificá NewWeb", "", null, null).DetectedObject, Is.EqualTo("NewWeb"));
         }
     }
 }

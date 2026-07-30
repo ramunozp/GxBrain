@@ -32,9 +32,10 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                 new List<string> { "Transaction", "BC" }),
             Required("levelName", "string", "Nombre del sub-nivel a crear"),
             Required("keyAttributeName", "string",
-                "Atributo clave del sub-nivel (se crea si no existe y se provee dataType). El limite de " +
-                "caracteres depende de la configuracion de ESTA KB (SignificantAttributeNameLength, puede " +
-                "cambiar en cualquier momento) — si se supera al crearlo, la tool devuelve el maximo exacto en el error."),
+                $"Atributo clave del sub-nivel (se crea si no existe y se provee dataType). LIMITE ESTRICTO " +
+                $"en ESTA KB: {GetMaxAttributeNameLength()} caracteres (SignificantAttributeNameLength, verificado " +
+                $"contra el modelo activo ahora mismo). Usa SIEMPRE el nombre MAS CORTO que describa el atributo, " +
+                $"nunca te acerques a proposito al limite."),
             Optional("dataType", "string",
                 "Tipo del atributo clave al crearlo: VarChar, Numeric, Date, DateTime, Boolean, GUID", "Numeric"),
             Optional("length", "integer", "Longitud total. Para Numeric(12,2) usar length=12", 4),

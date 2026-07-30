@@ -32,11 +32,6 @@ Leer antes de actuar: `knowledge/rag/genexus-bpd-rag.md`
 1. `check_object_exists` (objectName, objectType: "BPD")
 2. `get_object_context` (objectName) → leer propiedades y descripción
 
-## Validación obligatoria
-Aplicar `knowledge/standards/bpd_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | La estructura interna (nodos, transiciones) no es editable vía MCP — requiere IDE visual |

@@ -21,7 +21,6 @@ Leer antes de actuar: `knowledge/rag/genexus-serialization-rag.md`
 3. Si falta la variable SDT: `add_sdt_variable` (name, sdtType)
 4. `get_source_part` → leer código actual
 5. `set_part_content` → insertar `&json = &sdt.ToJson()` en el punto correcto
-6. Validar contra `knowledge/standards/serialization_standard.md` antes de escribir
 
 ### Caso: Deserializar JSON de entrada (FromJson)
 1. `check_object_exists` (objectName, objectType)
@@ -36,9 +35,6 @@ Leer antes de actuar: `knowledge/rag/genexus-serialization-rag.md`
 3. Si falta: `add_sdt_variable` (collectionType)
 4. `get_source_part` → leer código actual
 5. `set_part_content` → insertar `&coleccion = SdtType.FromJsonList(&jsonArray)`
-
-## Validación obligatoria
-Aplicar `knowledge/standards/serialization_standard.md`.
 
 ## Restricciones críticas
 - `FromJson()` siempre debe ir seguido de verificación `If &sdt.Success()` — nunca asumir que el JSON es válido

@@ -44,12 +44,6 @@ Los bloques WWP son generados automáticamente por DVelop WorkWith Plus Pattern.
 
 **Al usar `set_part_content`:** Asegurarse de preservar ÍNTEGRAMENTE todos los bloques WWP del contenido leído. Solo agregar código ANTES del primer bloque WWP o DESPUÉS del último.
 
-## Validación obligatoria
-Aplicar `knowledge/standards/workwith_standard.md`:
-- Fase Red antes de modificar cualquier evento del WorkWith
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | ❌ NUNCA modificar código entre delimitadores WWP |

@@ -22,7 +22,6 @@ Leer antes de actuar: `knowledge/rag/genexus-api-rag.md`
 3. `add_variable` → agregar `&RestCode` (Numeric)
 4. Según la operación: `add_variable` para parámetros de entrada/salida; `add_sdt_variable` si hay SDTs
 5. `set_part_content` (part="SourcePart") → escribir código con `[RestPath]`, `[Description]`, `[SecurityLevel]`, lógica y `&RestCode`
-6. Validar contra `knowledge/standards/rest_standard.md`
 
 ### Caso: Exponer un Procedure existente como REST
 1. `check_object_exists` (objectName, objectType="Procedure")
@@ -37,10 +36,6 @@ Leer antes de actuar: `knowledge/rag/genexus-api-rag.md`
 2. `create_object` (name, type="API", folder)
 3. `set_part_content` (part="ServiceGroupSourcePart") → escribir definición de métodos con rutas y verbos HTTP
 4. Validar que cada método declare `&RestCode` y `[Description]`
-5. Validar contra `knowledge/standards/rest_standard.md` y `knowledge/standards/apiobject_standard.md`
-
-## Validación obligatoria
-Aplicar `knowledge/standards/rest_standard.md`.
 
 ## Restricciones críticas
 - `&RestCode` debe asignarse en TODOS los caminos de ejecución — un camino sin `&RestCode` retorna código 0

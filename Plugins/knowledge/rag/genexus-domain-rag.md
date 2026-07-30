@@ -1,4 +1,4 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # Domain RAG — GeneXus
 
 ## Definición
@@ -36,5 +36,3 @@ Domain CodigoProducto NombreCliente
 - Los `EnumValues` se validan en tiempo de ejecución; valores inválidos generan error de negocio
 - Un Domain no tiene SourcePart ni código ejecutable; es solo una definición de tipo
 
-## Referencias
-- Standard: `knowledge/standards/domain_standard.md`

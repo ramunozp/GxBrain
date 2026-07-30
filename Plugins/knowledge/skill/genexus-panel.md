@@ -36,9 +36,6 @@ Activar cuando el usuario pide:
 2. `get_rules_part`
 3. `set_part_content` (rules)
 
-## Validación obligatoria
-`knowledge/standards/panel_standard.md`
-
 ## Restricciones críticas
 - R1: El layout debe tener componentes UI definidos — Panel sin layout no tiene utilidad
 - R3: Debe existir evento `ClientStart` — no usar `Start` (es WebPanel); agregarlo si falta

@@ -1,13 +1,17 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using System.Threading;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
+using GxBrain.Cortex.Context;
 using GxBrain.Logging;
+using Newtonsoft.Json.Linq;
 
 namespace GxBrain.Nexus.Plugin.Mcp.Runner
 {
@@ -22,6 +26,13 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         private readonly HttpClient          _http;
         private readonly object              _sessionLock = new object();
         private readonly string             _serveAuthHeader;
+
+        // Lock por objeto de KB: clave = "Transaction:TarjetaCliente" o "__global__".
+        // SemaphoreSlim(1,1) por clave — solo 1 agente a la vez por objeto. Agentes sobre
+        // objetos distintos corren en paralelo. WaitAsync sin timeout: el agente espera su
+        // turno sin quemar el timeout HTTP (que solo corre después de adquirir el lock).
+        private readonly ConcurrentDictionary<string, SemaphoreSlim> _objectLocks =
+            new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.OrdinalIgnoreCase);
 
         // GxBrain sessionId → CancellationTokenSource del Run() en vuelo para esa sesión. Permite que
         // el botón "Detener" del panel corte una llamada al LLM que está corriendo, sin esperar a que
@@ -114,6 +125,26 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             _serve            = serve ?? throw new ArgumentNullException(nameof(serve));
             _workingDirectory = workingDirectory;
             _http             = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+
+            // .NET Framework 4.8 limita a 2 conexiones simultáneas por host por defecto (app de
+            // escritorio, no ASP.NET) — este cliente ÚNICO habla con opencode serve (localhost) para
+            // TODO: chat, inyecciones de contexto (noReply), cada agente de fondo, cada corrección de
+            // Sentinel. Con 2+ agentes disparados casi juntos más el chat corriendo su propia
+            // corrección, se agotan las 2 conexiones y las llamadas siguientes quedan en cola
+            // esperando una conexión libre — esa espera puntual NO respeta el CancellationToken/timeout
+            // configurado por request (limitación conocida de .NET Framework), así que el timeout de
+            // 300s nunca se disparaba: la llamada ni siquiera había llegado a mandarse. Bug real,
+            // reproducido en vivo (2026-07-22): 3 agentes quedaron "esperando turno" sin avanzar más
+            // de 10 minutos, mientras el proceso opencode serve en sí respondía normal (confirmado con
+            // curl directo). Subir el límite acá, antes de cualquier request, resuelve la cola de raíz.
+            // Global (no por ServicePoint puntual): el puerto real de opencode serve se calcula
+            // dinámicamente más tarde (4100 + hash) y variar la URL entre KBs volvería frágil buscar
+            // el ServicePoint exacto acá. Setearlo global, ANTES de la primera request de esta
+            // instancia (que es la única que le habla a opencode), alcanza — afecta a cualquier
+            // ServicePoint que se cree de acá en adelante, sin tocar conexiones ya existentes de otra
+            // parte del proceso.
+            try { System.Net.ServicePointManager.DefaultConnectionLimit = 20; }
+            catch (Exception ex) { Log.Warn("[HttpClient] No se pudo subir DefaultConnectionLimit — queda el default (2). " + ex.Message); }
             if (!string.IsNullOrWhiteSpace(workingDirectory))
                 _sessionMapFile = Path.Combine(workingDirectory, "opencode_sessions.json");
             if (!string.IsNullOrEmpty(servePassword))
@@ -169,44 +200,64 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 }
             }
 
+            List<SemaphoreSlim> objectLocks = null;
             try
             {
                 // 1. Garantizar que el serve está corriendo (lazy start)
+                PatchMcpPortInConfig(options.AgentMcpPort);
                 _serve.EnsureRunning(_workingDirectory);
                 Log.Info($"[HttpClient] Run: ensureRunning T+{runSw.ElapsedMilliseconds}ms");
+
+                // 1b. Adquirir lock por objeto ANTES de cualquier HTTP. Espera sin timeout:
+                // el agente hace cola sin que el reloj del timeout HTTP corra.
+                // "Detener" o shutdown cancelan la espera vía runCts.Token.
+                objectLocks = AcquireObjectLocks(options.TargetObjects, runCts.Token).GetAwaiter().GetResult();
+                Log.Info($"[HttpClient] Run: locksAcquired T+{runSw.ElapsedMilliseconds}ms");
 
                 // 2. Obtener o crear sesión opencode para esta sesión GxBrain
                 var opencodeSessionId = GetOrCreateSession(options, runCts.Token);
                 Log.Info($"[HttpClient] Run: getOrCreateSession={opencodeSessionId} T+{runSw.ElapsedMilliseconds}ms");
 
                 // 2b. Reset adaptativo: si la sesión excedió el límite de noReply o tuvo respuesta vacía
+                // Bug real, reproducido en vivo (2026-07-22, causa raíz de varios cuelgues de esta
+                // sesión que el fix de ConnectionLimit NO explicaba del todo): GetOrCreateSession
+                // (línea de abajo) termina en CreateOpenCodeSession, un POST HTTP BLOQUEANTE
+                // (.GetAwaiter().GetResult()). Antes ese llamado se hacía DENTRO de este mismo
+                // lock(_sessionLock) — mientras ese POST estuviera en vuelo (lento, o directamente
+                // colgado), _sessionLock quedaba tomado, y CUALQUIER otro hilo del proceso que
+                // necesitara ese mismo lock (prácticamente todo Run() concurrente: cada agente de
+                // fondo, cada clasificación, cada corrección de Sentinel) se bloqueaba sin límite —
+                // un lock C# plano no es cancelable, así que ni el timeout de la request de arriba
+                // llegaba a dispararse para los que esperaban el lock. Ahora el lock solo protege el
+                // estado en memoria (diccionarios); el POST de red queda SIEMPRE fuera del lock.
                 var gxSessionKey = options.SessionId ?? "__default__";
                 bool didReset = false;
                 lock (_sessionLock)
                 {
                     long noReplyLimit = GetNoReplyLimit(options.Model);
-                    bool needReset = false;
                     if (_noReplyStats.TryGetValue(opencodeSessionId, out var nrStats) && nrStats.totalChars >= noReplyLimit)
                     {
                         Log.Warn($"[HttpClient] Sesión '{opencodeSessionId}' acumuló {nrStats.totalChars} chars noReply (límite {noReplyLimit} para {options.Model}). Reseteando.");
-                        needReset = true;
+                        didReset = true;
                     }
                     if (_previousEmptyResponse.TryGetValue(opencodeSessionId, out var wasEmpty) && wasEmpty)
                     {
                         Log.Warn($"[HttpClient] Sesión '{opencodeSessionId}' tuvo respuesta vacía en turno anterior. Reseteando por seguridad.");
-                        needReset = true;
+                        didReset = true;
                     }
-                    if (needReset)
+                    if (didReset)
                     {
                         _sessionMap.Remove(gxSessionKey);
                         _staticInjectedSessions.RemoveWhere(k => k.StartsWith(gxSessionKey + "::", StringComparison.Ordinal));
                         _noReplyStats.Remove(opencodeSessionId);
                         _postMessageCount.Remove(opencodeSessionId);
                         _previousEmptyResponse.Remove(opencodeSessionId);
-                        opencodeSessionId = GetOrCreateSession(options, runCts.Token);
-                        didReset = true;
-                        Log.Warn($"[HttpClient] Nueva sesión opencode creada tras reset: {opencodeSessionId}.");
                     }
+                }
+                if (didReset)
+                {
+                    opencodeSessionId = GetOrCreateSession(options, runCts.Token);
+                    Log.Warn($"[HttpClient] Nueva sesión opencode creada tras reset: {opencodeSessionId}.");
                 }
 
                 // 2c. Tras un reset, inyectar el resumen acumulado de la sesión (si hay) en vez de
@@ -224,7 +275,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                             SendNoReply(opencodeSessionId,
                                 "Resumen de la conversación previa a este punto (el historial completo se " +
                                 "reinició por tamaño, esto es lo relevante que ya se hizo/habló):\n" + summary,
-                                options.Model, runCts.Token);
+                                options.Model, runCts.Token, options.TimeoutSeconds);
                             Log.Info($"[HttpClient] Resumen de sesión previa inyectado tras reset ({summary.Length} chars).");
                         }
                         catch (Exception ex) { Log.Warn("[HttpClient] No se pudo inyectar resumen tras reset: " + ex.Message); }
@@ -259,7 +310,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                             Log.Warn($"[HttpClient] StaticContext truncado de {options.StaticContext.Length} a {maxStaticContextChars} chars.");
                         }
                         Log.Info("[HttpClient] Inyectando contexto ESTÁTICO via noReply. Key=" + staticKey + " Len=" + staticContext.Length);
-                        SendNoReply(opencodeSessionId, staticContext, options.Model, runCts.Token);
+                        SendNoReply(opencodeSessionId, staticContext, options.Model, runCts.Token, options.TimeoutSeconds);
                         Log.Info($"[HttpClient] Run: staticContextInject T+{runSw.ElapsedMilliseconds}ms");
                     }
                 }
@@ -279,7 +330,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                         ? dynamicContext.Substring(0, 500) + "..."
                         : dynamicContext;
                     Log.Info("[HttpClient] Inyectando contexto DINÁMICO via noReply. Len=" + dynamicContext.Length + " Preview=" + ctxPreview);
-                    SendNoReply(opencodeSessionId, dynamicContext, options.Model, runCts.Token);
+                    SendNoReply(opencodeSessionId, dynamicContext, options.Model, runCts.Token, options.TimeoutSeconds);
                     Log.Info($"[HttpClient] Run: dynamicContextInject T+{runSw.ElapsedMilliseconds}ms");
                 }
                 else if (!string.IsNullOrWhiteSpace(options.ContextFilePath))
@@ -294,7 +345,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                             Log.Warn($"[HttpClient] ContextFile truncado de {fileContext.Length} a {maxContextChars} chars.");
                         }
                         Log.Info("[HttpClient] Inyectando contexto desde archivo (fallback) via noReply. Len=" + fileContext.Length);
-                        SendNoReply(opencodeSessionId, fileContext, options.Model, runCts.Token);
+                        SendNoReply(opencodeSessionId, fileContext, options.Model, runCts.Token, options.TimeoutSeconds);
                         Log.Info($"[HttpClient] Run: fileContextInject T+{runSw.ElapsedMilliseconds}ms");
                     }
                 }
@@ -311,7 +362,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                         "PROHIBIDO responder con actions:[] vacío. PROHIBIDO re-preguntar si quiere el plan. " +
                         "PROHIBIDO recapitular la solicitud. El usuario YA aprobó. ACTUÁ.";
                     Log.Info("[HttpClient] Inyectando instrucción anti-loop (prompt corto: '" + trimmedPrompt + "').");
-                    SendNoReply(opencodeSessionId, antiLoop, options.Model, runCts.Token);
+                    SendNoReply(opencodeSessionId, antiLoop, options.Model, runCts.Token, options.TimeoutSeconds);
                 }
 
                 // 5. POST /session/{id}/message — bloqueante, solo el prompt del usuario.
@@ -334,20 +385,28 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                     _previousEmptyResponse[opencodeSessionId] = !hasActions;
                 }
 
+                RecordObservability(options, runSw.ElapsedMilliseconds, success: true);
                 return llmResponse;
             }
             catch (OperationCanceledException)
             {
+                // Cancelación pedida por el usuario (botón "Detener"), no un fallo del modelo — no
+                // cuenta para las estadísticas de éxito/fallo por modelo (contaminaría la tasa de
+                // éxito y el drift con cancelaciones que no dicen nada sobre la calidad del modelo).
                 Log.Info($"[HttpClient] Run cancelado por el usuario. T+{runSw.ElapsedMilliseconds}ms");
                 throw;
             }
             catch (Exception ex)
             {
                 Log.Error($"[HttpClient] Error en Run. T+{runSw.ElapsedMilliseconds}ms", ex);
+                RecordObservability(options, runSw.ElapsedMilliseconds, success: false);
                 throw;
             }
             finally
             {
+                RestoreMcpPortInConfig(options.AgentMcpPort);
+                ReleaseObjectLocks(objectLocks);
+
                 // Solo se limpia acá si este Run() fue quien lo creó (llamada huérfana, fuera de un
                 // BeginTurn()/EndTurn() — ej. el resumen de turno en segundo plano). El CTS de un turno
                 // registrado por BeginTurn() debe seguir vivo después de que ESTE Run() termine: todavía
@@ -402,6 +461,132 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         public void Dispose()
         {
             try { _http?.Dispose(); } catch { /* best-effort */ }
+        }
+
+        // Resuelve las claves de lock a partir de TargetObjects. Sin objetos = "__global__".
+        // Ordena alfabéticamente para evitar deadlocks con adquisición múltiple.
+        // Cada clave recibe un SemaphoreSlim(1,1) creado on-demand y reutilizado.
+        private static string[] ResolveLockKeys(List<string> targetObjects)
+        {
+            if (targetObjects == null || targetObjects.Count == 0)
+                return new[] { "__global__" };
+
+            var keys = targetObjects
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            return keys.Length > 0 ? keys : new[] { "__global__" };
+        }
+
+        // Adquiere los locks para todos los objetos declarados (o __global__). Espera sin timeout:
+        // el agente hace cola sin que el reloj del timeout HTTP corra. El token permite que
+        // "Detener" o shutdown cancelen la espera.
+        private async Task<List<SemaphoreSlim>> AcquireObjectLocks(List<string> targetObjects, CancellationToken token)
+        {
+            var keys = ResolveLockKeys(targetObjects);
+            var acquired = new List<SemaphoreSlim>(keys.Length);
+
+            foreach (var key in keys)
+            {
+                var sem = _objectLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+                Log.Info($"[HttpClient:Lock] Esperando lock '{key}'...");
+                await sem.WaitAsync(token);
+                Log.Info($"[HttpClient:Lock] Lock '{key}' adquirido.");
+                acquired.Add(sem);
+            }
+
+            return acquired;
+        }
+
+        private void ReleaseObjectLocks(List<SemaphoreSlim> acquired)
+        {
+            if (acquired == null) return;
+            for (int i = acquired.Count - 1; i >= 0; i--)
+            {
+                try { acquired[i].Release(); }
+                catch (ObjectDisposedException) { }
+                catch (SemaphoreFullException) { }
+            }
+        }
+
+        // Observabilidad de IA (log-only, sin dashboard): cubre TODA llamada al LLM que pasa por
+        // Run(), no solo el flujo de corrección de Sentinel (que ya loguea su propio detalle en
+        // SentinelSvc.LogObservability). ModelStatsStore agrega por modelo (éxito/ciclos) y avisa si
+        // la tasa de éxito reciente se degradó vs. el histórico — eso es lo que dispara [DRIFT:WARN].
+        // Best-effort: un fallo acá NUNCA debe tumbar la llamada real al LLM.
+        private static void RecordObservability(LlmRunOptions options, long latenciaMs, bool success)
+        {
+            try
+            {
+                var purpose = string.IsNullOrWhiteSpace(options?.Purpose) ? "(sin-purpose)" : options.Purpose;
+                var model = string.IsNullOrWhiteSpace(options?.Model) ? "(sin-modelo)" : options.Model;
+                Log.Info($"[LLM:OBS] {{ purpose={purpose}, model={model}, latenciaMs={latenciaMs}, success={success} }}");
+
+                var driftMsg = ModelStatsStore.Record(model, success);
+                if (driftMsg != null)
+                    Log.Warn($"[DRIFT:WARN] {driftMsg}");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[HttpClient] RecordObservability falló (no afecta la llamada real): {ex.Message}");
+            }
+        }
+
+        private string _restoreMcpUrl;
+        private static readonly object _configLock = new object();
+
+        private void PatchMcpPortInConfig(int? agentMcpPort)
+        {
+            if (agentMcpPort == null) return;
+            var configPath = Path.Combine(_workingDirectory ?? "", "opencode.json");
+            if (!File.Exists(configPath)) return;
+
+            lock (_configLock)
+            {
+                _restoreMcpUrl = null;
+                try
+                {
+                    var json = File.ReadAllText(configPath, Encoding.UTF8);
+                    var config = Newtonsoft.Json.Linq.JObject.Parse(json);
+                    var mcp = config["mcp"] as Newtonsoft.Json.Linq.JObject;
+                    if (mcp == null) return;
+                    var gxbrain = mcp["gxbrain"] as Newtonsoft.Json.Linq.JObject;
+                    if (gxbrain == null) return;
+                    _restoreMcpUrl = (string)gxbrain["url"];
+                    gxbrain["url"] = $"http://localhost:{agentMcpPort.Value}";
+                    File.WriteAllText(configPath, config.ToString(), Encoding.UTF8);
+                    Log.Info($"[HttpClient] PatchMcpPortInConfig: opencode.json → puerto {agentMcpPort.Value} (restore={_restoreMcpUrl}).");
+                }
+                catch (Exception ex) { Log.Warn($"[HttpClient] PatchMcpPortInConfig: {ex.Message}"); }
+            }
+        }
+
+        private void RestoreMcpPortInConfig(int? agentMcpPort)
+        {
+            if (agentMcpPort == null || _restoreMcpUrl == null) return;
+            var configPath = Path.Combine(_workingDirectory ?? "", "opencode.json");
+            if (!File.Exists(configPath)) { _restoreMcpUrl = null; return; }
+
+            lock (_configLock)
+            {
+                try
+                {
+                    var json = File.ReadAllText(configPath, Encoding.UTF8);
+                    var config = Newtonsoft.Json.Linq.JObject.Parse(json);
+                    var mcp = config["mcp"] as Newtonsoft.Json.Linq.JObject;
+                    if (mcp == null) return;
+                    var gxbrain = mcp["gxbrain"] as Newtonsoft.Json.Linq.JObject;
+                    if (gxbrain == null) return;
+                    gxbrain["url"] = _restoreMcpUrl;
+                    File.WriteAllText(configPath, config.ToString(), Encoding.UTF8);
+                    Log.Info($"[HttpClient] RestoreMcpPortInConfig: opencode.json → {_restoreMcpUrl}.");
+                    _restoreMcpUrl = null;
+                }
+                catch (Exception ex) { Log.Warn($"[HttpClient] RestoreMcpPortInConfig: {ex.Message}"); }
+            }
         }
     }
 }

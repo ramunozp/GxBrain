@@ -85,8 +85,13 @@ namespace GxBrain.Cortex.Context
             }
         }
 
-        /// <summary>Lee las lecciones guardadas para inyectar como contexto adicional. Null si no hay nada.</summary>
-        public static string LoadForContext(int maxChars = 8000)
+        /// <summary>Lee las lecciones guardadas para inyectar como contexto adicional. Null si no hay nada.
+        /// Si se pasa 'objectType', filtra a solo las líneas de ese tipo + las genéricas (ver AppendLine) —
+        /// pedido explícito del usuario (2026-07-29): antes se mandaban SIEMPRE los últimos N caracteres
+        /// de TODO el archivo mezclado (reglas de Transaction, Procedure, WebPanel, etc. juntas), aunque
+        /// la corrida actual solo tocara un tipo puntual — cada línea ya viene etiquetada con su tipo
+        /// real desde que se guarda, esa etiqueta simplemente se ignoraba al leer.</summary>
+        public static string LoadForContext(int maxChars = 8000, string objectType = null)
         {
             var path = ResolvePath();
             if (path == null || !File.Exists(path)) return null;
@@ -95,9 +100,34 @@ namespace GxBrain.Cortex.Context
             {
                 var content = File.ReadAllText(path, Encoding.UTF8);
                 if (string.IsNullOrWhiteSpace(content)) return null;
+
+                if (!string.IsNullOrWhiteSpace(objectType))
+                {
+                    var lines = content.Replace("\r\n", "\n").Split('\n')
+                        .Where(l => !string.IsNullOrWhiteSpace(l))
+                        .Where(l => LineMatchesType(l, objectType))
+                        .ToList();
+                    if (lines.Count == 0) return null;
+                    content = string.Join("\n", lines);
+                }
+
                 return content.Length > maxChars ? content.Substring(content.Length - maxChars) : content;
             }
             catch (Exception ex) { Log.Warn($"[LoadForContext] no se pudieron leer las lecciones aprendidas: {ex.Message}."); return null; }
+        }
+
+        // Formato guardado por AppendLine: "- [kind][Tipo] texto...". Si el formato no matchea lo
+        // esperado (línea corrupta o de una versión vieja del archivo), no se descarta por las dudas.
+        private static bool LineMatchesType(string line, string objectType)
+        {
+            var closeFirst = line.IndexOf(']');
+            if (closeFirst < 0) return true;
+            var openSecond = line.IndexOf('[', closeFirst);
+            var closeSecond = openSecond >= 0 ? line.IndexOf(']', openSecond) : -1;
+            if (openSecond < 0 || closeSecond < 0) return true;
+            var lineType = line.Substring(openSecond + 1, closeSecond - openSecond - 1);
+            return string.Equals(lineType, objectType, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(lineType, "generic", StringComparison.OrdinalIgnoreCase);
         }
 
         private static string Truncate(string s, int max) =>

@@ -80,5 +80,33 @@ namespace GxBrain.Cortex.Test.Context
             var r = SystemPromptBuilder.Build(new SystemPromptOptions { MessageCount = 0 });
             Assert.That(r, Does.Not.Contain("RECORDATORIO"), "msg 0 no debe tener recordatorio");
         }
+
+        [Test]
+        public void Build_Agente_NuncaPideAprobacion()
+        {
+            var agent = SystemPromptBuilder.Build(new SystemPromptOptions
+                { JsonActions = true, IsAgent = true });
+
+            Assert.That(agent, Does.Contain("NUNCA pidas"), "agente debe prohibir pedir aprobación");
+            Assert.That(agent, Does.Contain("AGENTE AUTOMÁTICO"), "debe identificarse como agente");
+            Assert.That(agent, Does.Contain("DIRECTAMENTE"), "debe instruir aplicar directo");
+            Assert.That(agent, Does.Contain("validate_plan"), "debe instruir validar el plan");
+
+            Assert.That(agent, Does.Not.Contain("pide su aprobación"), "agente no debe pedir aprobación explícita");
+            Assert.That(agent, Does.Not.Contain("espera la aprobación"), "agente no debe esperar aprobación");
+            Assert.That(agent, Does.Not.Contain("botones Aprobar"), "agente no menciona botones");
+            Assert.That(agent, Does.Not.Contain("GXBRAIN_CHAT.md"), "agente no referencia CHAT");
+        }
+
+        [Test]
+        public void Build_Chat_SiPideAprobacion()
+        {
+            var chat = SystemPromptBuilder.Build(new SystemPromptOptions
+                { JsonActions = true, IsAgent = false });
+
+            Assert.That(chat, Does.Contain("pedí su aprobación"), "chat debe pedir aprobación");
+            Assert.That(chat, Does.Contain("GXBRAIN_CHAT.md"), "chat referencia CHAT");
+            Assert.That(chat, Does.Not.Contain("NUNCA pidas"), "chat no debe contener directiva de agente");
+        }
     }
 }

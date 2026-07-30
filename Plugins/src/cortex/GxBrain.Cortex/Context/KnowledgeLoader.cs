@@ -10,8 +10,12 @@ namespace GxBrain.Cortex.Context
 {
     public interface IKnowledgeLoader
     {
-        string GetUniversalRag();
-        string GetUniversalSkills();
+        // 'prompt' opcional (2026-07-29): si se pasa, el par universal (rag+skill) solo se incluye
+        // cuando alguna de sus palabras clave aparece en el prompt — ver UniversalPairs. Si se omite
+        // (null), se mantiene el comportamiento histórico: TODO el contenido universal, sin filtrar
+        // (lo sigue necesitando Sentinel — ver BuildKnowledgeBlock — y los tests existentes).
+        string GetUniversalRag(string prompt = null);
+        string GetUniversalSkills(string prompt = null);
         string GetTypeRag(string objectType);
         string GetTypeSkill(string objectType);
         string GetMentionedRag(string prompt, string excludeType);
@@ -26,8 +30,17 @@ namespace GxBrain.Cortex.Context
         private readonly string _knowledgePath;
         private readonly Dictionary<string, (string rag, string skill)> _typeMap = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
 
+        // Contenido custom del usuario SOLAMENTE (ver LoadCustomKnowledge) — siempre incluido, sin
+        // filtrar. El contenido de los UniversalPairs de abajo vive aparte (_universalPairContent),
+        // porque ese sí se filtra por palabras clave cuando el llamador pasa un prompt.
         private string _universalRag;
         private string _universalSkill;
+
+        // Contenido de cada par universal (variables, buenas prácticas) + sus palabras clave, cargado
+        // una vez. Separado de _universalRag/_universalSkill para poder filtrar por mención (ver
+        // GetUniversalRag/GetUniversalSkills) sin perder el comportamiento histórico "siempre todo".
+        private readonly List<(string rag, string skill, string[] keywords)> _universalPairContent =
+            new List<(string, string, string[])>();
 
         // Conocimiento custom del usuario: {environment activo}/web/GxBrain/rag|skill/<tipo>_<contexto>.md.
         // Se SUMA al rag/skill base del tipo (nunca lo reemplaza). Si el prefijo de tipo no matchea
@@ -48,10 +61,16 @@ namespace GxBrain.Cortex.Context
 
         public bool HasKnowledge => !string.IsNullOrEmpty(_knowledgePath) && Directory.Exists(_knowledgePath);
 
-        private static readonly (string rag, string skill)[] UniversalPairs = new[]
+        // Palabras clave por par (2026-07-29): mismo criterio que el catálogo de RAG por mención
+        // (ver GetMentionedRag) — si ninguna aparece en el prompt, ese par universal no se manda.
+        private static readonly (string rag, string skill, string[] keywords)[] UniversalPairs = new[]
         {
-            ("genexus-variable-rag.md", "genexus-variable.md"),
-            ("genexus-best-practices-rag.md", "genexus-best-practices.md")
+            ("genexus-variable-rag.md", "genexus-variable.md",
+                new[] { "variable", "&", "dominio", "domain", "based on", "basado en" }),
+            ("genexus-best-practices-rag.md", "genexus-best-practices.md",
+                new[] { "buena practica", "buenas practicas", "best practice", "convencion", "estandar",
+                        "performance", "rendimiento", "seguridad", "naming", "nombrado", "recomendacion",
+                        "antipatron", "optimizacion", "calidad" })
         };
 
         private static readonly (string type, string rag, string skill)[] TypePairs = new[]
@@ -105,8 +124,12 @@ namespace GxBrain.Cortex.Context
                 return;
             }
 
-            _universalRag = LoadFiles("rag", UniversalPairs.Select(x => x.rag));
-            _universalSkill = LoadFiles("skill", UniversalPairs.Select(x => x.skill));
+            foreach (var pair in UniversalPairs)
+            {
+                var ragContent = ReadFile("rag", pair.rag);
+                var skillContent = ReadFile("skill", pair.skill);
+                _universalPairContent.Add((ragContent, skillContent, pair.keywords));
+            }
 
             foreach (var pair in TypePairs)
             {
@@ -206,8 +229,35 @@ namespace GxBrain.Cortex.Context
             catch (Exception ex) { Log.Warn($"[LoadCatalog] catálogo opcional no cargó, se pierde el RAG por mención: {ex.Message}."); }
         }
 
-        public string GetUniversalRag() => _universalRag;
-        public string GetUniversalSkills() => _universalSkill;
+        public string GetUniversalRag(string prompt = null) =>
+            BuildUniversal(p => p.rag, _universalRag, prompt);
+
+        public string GetUniversalSkills(string prompt = null) =>
+            BuildUniversal(p => p.skill, _universalSkill, prompt);
+
+        // 'prompt' null → comportamiento histórico: todos los pares universales + el custom, sin
+        // filtrar (Sentinel y los tests existentes dependen de esto). 'prompt' no vacío → cada par
+        // universal solo entra si alguna de sus keywords aparece en el prompt; el custom del usuario
+        // siempre entra (no tiene keywords propias, es contenido explícito del usuario).
+        private string BuildUniversal(Func<(string rag, string skill, string[] keywords), string> pick,
+            string customContent, string prompt)
+        {
+            var sb = new StringBuilder();
+            var lower = string.IsNullOrWhiteSpace(prompt) ? null : prompt.ToLowerInvariant();
+
+            foreach (var p in _universalPairContent)
+            {
+                var content = pick(p);
+                if (string.IsNullOrEmpty(content)) continue;
+                if (lower != null && (p.keywords == null || !p.keywords.Any(k => lower.Contains(k.ToLowerInvariant()))))
+                    continue;
+                sb.AppendLine(content);
+                sb.AppendLine();
+            }
+
+            if (!string.IsNullOrEmpty(customContent)) sb.Append(customContent);
+            return sb.Length == 0 ? null : sb.ToString();
+        }
 
         // Trae documentos RAG cuyas keywords aparecen en el prompt (selección por MENCIÓN), además del
         // RAG del tipo en foco (excludeFile, ya cargado). Ordena por keywords-coincidentes y prioridad.
@@ -258,9 +308,7 @@ namespace GxBrain.Cortex.Context
 
         public string GetTypeRag(string objectType)
         {
-            if (string.IsNullOrWhiteSpace(objectType)) return null;
-            if (!_typeMap.TryGetValue(objectType, out var pair)) return null;
-            return Combine(ReadFile("rag", pair.rag), _customTypeRag.TryGetValue(objectType, out var custom) ? custom : null);
+            return GetTypeRagWithDeps(objectType, null);
         }
 
         public string GetTypeSkill(string objectType)
@@ -275,6 +323,94 @@ namespace GxBrain.Cortex.Context
             if (string.IsNullOrEmpty(extra)) return baseContent;
             if (string.IsNullOrEmpty(baseContent)) return extra;
             return baseContent + Environment.NewLine + extra;
+        }
+
+        // Resuelve dependencias declaradas en frontmatter YAML de los RAGs.
+        // Si un RAG declara `depends_on: [genexus-events-rag.md]`, el loader carga
+        // automáticamente el RAG dependido y lo antepone al contenido principal.
+        // La carga es recursiva: si la dependencia a su vez declara otras dependencias,
+        // también se cargan transitivamente. Usa un HashSet para evitar ciclos infinitos.
+        private string GetTypeRagWithDeps(string objectType, HashSet<string> visited)
+        {
+            if (string.IsNullOrWhiteSpace(objectType)) return null;
+            if (!_typeMap.TryGetValue(objectType, out var pair)) return null;
+            if (visited == null) visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!visited.Add(pair.rag)) return null; // ciclo detectado
+
+            var content = ReadFile("rag", pair.rag);
+            if (string.IsNullOrEmpty(content)) return null;
+
+            var (body, deps) = ParseFrontMatter(content);
+            var sb = new StringBuilder();
+
+            // Cargar dependencias recursivamente (se anteponen al contenido principal)
+            if (deps != null && deps.Length > 0)
+            {
+                foreach (var depFile in deps)
+                    LoadDepFileRecursive(depFile, visited, sb);
+            }
+
+            sb.Append(body);
+            return Combine(sb.ToString(), _customTypeRag.TryGetValue(objectType, out var custom) ? custom : null);
+        }
+
+        // Carga un archivo de dependencia y, recursivamente, las dependencias que este declare.
+        private void LoadDepFileRecursive(string fileName, HashSet<string> visited, StringBuilder sb)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return;
+            if (!visited.Add(fileName)) return; // ciclo o ya cargado
+
+            var depContent = ReadFile("rag", fileName);
+            if (string.IsNullOrEmpty(depContent))
+            {
+                Log.Warn($"[GxBrain] Dependencia RAG '{fileName}' no encontrada o vacía — se omite.");
+                return;
+            }
+
+            var (depBody, depDeps) = ParseFrontMatter(depContent);
+
+            // Cargar sub-dependencias primero (profundidad primero, orden correcto)
+            if (depDeps != null && depDeps.Length > 0)
+            {
+                foreach (var subDep in depDeps)
+                    LoadDepFileRecursive(subDep, visited, sb);
+            }
+
+            sb.AppendLine(depBody);
+            sb.AppendLine();
+        }
+
+        // Parsea frontmatter YAML entre líneas `---`. Extrae `depends_on` como array de strings.
+        // Retorna (cuerpo sin frontmatter, array de dependencias).
+        private static (string body, string[] deps) ParseFrontMatter(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return (content, null);
+            var trimmed = content.TrimStart();
+            if (!trimmed.StartsWith("---")) return (content, null);
+
+            var endIdx = trimmed.IndexOf("---", 3);
+            if (endIdx < 0) return (content, null);
+
+            var yamlBlock = trimmed.Substring(3, endIdx - 3).Trim();
+            var body = trimmed.Substring(endIdx + 3).TrimStart();
+
+            string[] deps = null;
+            foreach (var line in yamlBlock.Split('\n'))
+            {
+                var l = line.Trim();
+                if (l.StartsWith("depends_on:"))
+                {
+                    var val = l.Substring("depends_on:".Length).Trim();
+                    // Formato: [a.md, b.md] o a.md
+                    val = val.Trim('[', ']');
+                    deps = val.Split(',')
+                        .Select(s => s.Trim().Trim('"', '\''))
+                        .Where(s => !string.IsNullOrEmpty(s))
+                        .ToArray();
+                    break;
+                }
+            }
+            return (body, deps);
         }
 
         public IReadOnlyList<string> GetAvailableTypes()

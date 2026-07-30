@@ -58,30 +58,6 @@ Leer antes de actuar: `knowledge/rag/genexus-sdt-rag.md`
    </ul></details>
    ```
 
-## Validación obligatoria
-Aplicar `knowledge/standards/sdt_standard.md`:
-- **Fase Red** antes de escribir código (reglas R1-R7)
-- **Fase Green** si GeneXus rechaza el Save() (correcciones C1-C3)
-
-## Restricciones críticas (del standard)
-
-| Regla | Descripción |
-|-------|-------------|
-| R2 | Un SDT DEBE tener al menos un ítem — SDT sin miembros no tiene utilidad funcional |
-| R3 | Tipos de datos SIEMPRE explícitos — nunca implícitos |
-| R4 | Nombres de items en PascalCase sin prefijos (`NombreCliente`, no `&nombreCliente`) |
-| R7 | Items de tipo `Collection` DEBEN tener SDT hijo definido — sin tipo no puede serializarse |
-| SDK | Un SDT NO puede guardarse sin al menos un ítem — SDK rechaza `Save()` si `SDTStructure` está vacío |
-
-### Tipos de datos válidos para items SDT
-- `VarChar(n)` — cadena variable
-- `Numeric(n.d)` — numérico con decimales
-- `Date` — fecha
-- `DateTime` — fecha y hora
-- `Boolean` — booleano
-- `Image` — imagen
-- `Nombre de otro SDT` (vía `basedOnSdt`) — para items anidados
-
 ### Para agregar variables SDT en otros objetos
 Cuando un Procedure/WebPanel/Transaction necesita usar este SDT como variable:
 ```

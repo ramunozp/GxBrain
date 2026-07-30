@@ -23,7 +23,6 @@ Leer antes de actuar: `knowledge/rag/genexus-form-rag.md`
 3. Si falta: `add_variable` (name, dataType)
 4. `get_events_part` → revisar si ya hay lógica que use esa variable
 5. `set_part_content` (part="EventsPart") → agregar o modificar lógica del evento si es necesario
-6. Validar contra `knowledge/standards/form_standard.md`
 
 ### Caso: Agregar Grid con datos dinámicos
 1. `check_object_exists` (objectName, objectType="WebPanel")
@@ -46,9 +45,6 @@ Leer antes de actuar: `knowledge/rag/genexus-form-rag.md`
 3. Si falta: `add_variable` (name, dataType)
 4. `get_events_part` → revisar si el evento Start inicializa el valor por defecto
 5. `set_part_content` → completar lógica de inicialización si aplica
-
-## Validación obligatoria
-Aplicar `knowledge/standards/form_standard.md`.
 
 ## Restricciones críticas
 - Todo control Edit DEBE tener variable vinculada — sin variable no captura ni muestra datos (error R1)

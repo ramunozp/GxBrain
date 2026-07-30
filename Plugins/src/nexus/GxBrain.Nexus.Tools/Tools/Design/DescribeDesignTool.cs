@@ -18,7 +18,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             try
             {
                 var m = DesignStore.Load(name);
-                if (m == null) return ToolResult.Fail($"Diseño '{name}' no encontrado. Usá list_designs.");
+                if (m == null) return ToolResult.Fail($"Diseño '{name}' no encontrado. Usa list_designs.");
                 return ToolResult.Ok(new { m.Name, m.Source, m.BaseStyle, m.Tokens, m.Classes });
             }
             catch (Exception ex) { Log.Error($"Error en describe_design '{name}'.", ex); throw; }

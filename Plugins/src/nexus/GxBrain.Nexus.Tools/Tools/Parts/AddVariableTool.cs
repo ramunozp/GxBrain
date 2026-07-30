@@ -26,7 +26,11 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName",       "string",  "Nombre del objeto"),
             Optional("objectType",       "string",  "Tipo del objeto. Si se omite, se auto-detecta.", null),
-            Required("variableName",     "string",  "Nombre de la variable (sin prefijo &)"),
+            Required("variableName",     "string",
+                $"Nombre de la variable (sin prefijo &). LIMITE ESTRICTO en ESTA KB: " +
+                $"{GetMaxAttributeNameLength()} caracteres (verificado contra el modelo activo ahora mismo, " +
+                $"puede cambiar). Usa SIEMPRE el nombre MAS CORTO que describa la variable, nunca te acerques " +
+                $"a proposito al limite."),
             Optional("dataType",         "string",  "Tipo de dato: VarChar, Numeric, Date, DateTime, Boolean, GUID"),
             Optional("length",           "integer", "Longitud total. Para Numeric(12,2) usar length=12", 0),
             Optional("decimals",         "integer", "Decimales (solo para Numeric). Para Numeric(12,2) usar decimals=2", 0),

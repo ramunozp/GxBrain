@@ -38,9 +38,6 @@ Activar cuando el usuario pide:
 2. `get_rules_part` — leer RulesPart actual
 3. `set_part_content` (rules) — reescribir con nuevas definiciones Parm
 
-## Validación obligatoria
-`knowledge/standards/webcomponent_standard.md`
-
 ## Restricciones críticas
 - R1: Todo WebComponent debe tener parámetros `in:` o `out:` — sin parámetros no tiene interfaz
 - R2: Parámetros `out:` deben tener tipo explícito: `out:&variable (Tipo)`

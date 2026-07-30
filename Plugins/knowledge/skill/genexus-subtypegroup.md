@@ -27,15 +27,6 @@ Activar cuando el usuario pide:
 2. `get_object_properties` — leer subtipos actuales para detectar duplicados
 3. `update_object_property` — agregar cada nuevo subtipo
 
-## Validación obligatoria
-`knowledge/standards/subtypegroup_standard.md`
-
-Antes de guardar, verificar:
-- **R1 (ERROR)**: al menos un subtipo definido
-- **R2 (ERROR)**: atributos base existen en el objeto padre (`check_object_exists`)
-- **R3 (ERROR)**: nombres de subtipos únicos — no duplicar
-- **R4 (WARNING)**: atributo discriminante definido — si falta, sugerir agregar campo `Tipo` (C1)
-
 ## Restricciones críticas
 - Los subtipos deben tener nombres únicos dentro del SubTypeGroup
 - El atributo base debe existir en la entidad antes de crear el SubTypeGroup

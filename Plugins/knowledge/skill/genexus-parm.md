@@ -31,8 +31,8 @@ Leer antes de actuar: `knowledge/rag/genexus-parm-rag.md`
 ## Formato obligatorio del parm()
 ```
 parm(
-    in:  &pNombre  (Numeric(10)),   // descripción
-    out: &oResultado (VarChar(100)) // descripción
+    in: &pNombre      (Numeric(10)),  // descripción
+    out: &oResultado  (VarChar(100))  // descripción
     );
 ```
 - Un parámetro por línea con tab
@@ -40,9 +40,9 @@ parm(
 - Prefijos convencionales: `&p` (in), `&o` (out), `&io` (inout)
 - Tipo explícito en cada parámetro
 - `);` en línea propia
-
-## Validación obligatoria
-Aplicar `knowledge/standards/parm_standard.md` — Fase Red antes de escribir, Fase Green si GeneXus rechaza.
+- Un solo espacio después de `in:`/`out:`/`inout:`, SIEMPRE — nunca rellenar ahí para alinear los
+  nombres de variable. Lo que se alinea en columna son los comentarios (relleno después de la
+  variable/tipo, no después de la dirección).
 
 ## Restricciones críticas
 - `parm()` va en `part="rules"`, NO en source ni events

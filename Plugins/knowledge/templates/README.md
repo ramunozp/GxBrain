@@ -6,7 +6,7 @@ Estos archivos JSON son ejemplos de como estructurar las acciones que el LLM deb
 
 ## Formato
 
-Cada template contiene un bloque JSON con `"actions"` array. Las acciones deben seguir el vocabulario canonico definido en `structure/actions.md`.
+Cada template contiene un bloque JSON con `"actions"` array.
 
 ## Placeholders
 

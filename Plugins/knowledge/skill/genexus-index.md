@@ -29,9 +29,6 @@ Leer antes de actuar: `knowledge/rag/genexus-index-rag.md`
 1. `check_object_exists` (objectName, objectType: "Transaction")
 2. `table_manage_index` (transactionName, action: "delete", indexName)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/index_standard.md` antes de confirmar la operación.
-
 ## Restricciones críticas
 - Nombre siempre con prefijo `idx_` — ej. `idx_cliente_email` (R1)
 - FK deben tener índice — sin él los joins degradan performance (R2)

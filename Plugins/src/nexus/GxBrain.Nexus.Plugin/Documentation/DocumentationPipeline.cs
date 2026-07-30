@@ -51,7 +51,6 @@ namespace GxBrain.Nexus.Plugin.Documentation
         private readonly string _language;   // "es"/"en"/"pt" — idioma en que se redacta el reporte
         private readonly Action<string> _post;                 // mensaje/tarjeta al panel
         private readonly Action<int, int, string> _thinking;   // indicador "pensando" (n, total, texto)
-        private readonly Action<int> _applyTimeout;             // aplica el timeout configurado al runner del LLM
         private readonly int _timeoutSeconds;
 
         // Nombres de objetos (además de GAM/Control/Logs_Save/Logs_Session, siempre excluidos)
@@ -78,7 +77,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
 
         public DocumentationPipeline(ILlmRunner llm, SessionContext session, string model,
             string chatSessionId, Action<string> post, Action<int, int, string> thinking = null,
-            Action<int> applyTimeout = null, int timeoutSeconds = 300,
+            int timeoutSeconds = 300,
             IEnumerable<string> excludedObjectNames = null, bool sketch = false, bool animate = true,
             bool shadow = false, string language = "es")
         {
@@ -89,11 +88,11 @@ namespace GxBrain.Nexus.Plugin.Documentation
             _chatSessionId = chatSessionId ?? session.SessionId;
             _post = post ?? (_ => { });
             _thinking = thinking ?? ((n, t, msg) => { });
-            // Sin este delegado, ILlmRunner (interfaz) no expone TimeoutSeconds y el pipeline
-            // corre con lo que sea que haya quedado seteado en la instancia compartida del
-            // cliente HTTP — el default de la clase es 300s, no el timeout configurado por el
-            // usuario (bug real: reportó timeout a 300s con 520s configurado en Ajustes).
-            _applyTimeout = applyTimeout ?? (_ => { });
+            // El timeout viaja por-llamada en LlmRunOptions.TimeoutSeconds (ver RunSectionBlock más
+            // abajo) — antes había que mutar una propiedad compartida en la instancia del cliente HTTP
+            // vía un delegado (Action<int> applyTimeout), con el riesgo de que otra llamada en paralelo
+            // (chat, agente de fondo) la pisara mientras esta corría (bug real: reportó timeout a 300s
+            // con 520s configurado en Ajustes).
             _timeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : 300;
             _excludedObjectNames = new HashSet<string>(
                 (excludedObjectNames ?? Enumerable.Empty<string>())
@@ -148,11 +147,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
         // consistente con la misma estrategia usada en SystemPromptBuilder para el chat.
         private static string LanguageDirective(string language)
         {
-            if (string.Equals(language, "en", StringComparison.OrdinalIgnoreCase))
-                return "LANGUAGE: write the ENTIRE report (headings, prose, table contents, diagram labels/actors) IN ENGLISH. Keep GeneXus object/attribute/module names exactly as they are in the KB — never translate those.";
-            if (string.Equals(language, "pt", StringComparison.OrdinalIgnoreCase))
-                return "IDIOMA: escreva TODO o relatório (títulos, texto, conteúdo de tabelas, rótulos/atores de diagramas) EM PORTUGUÊS. Mantenha os nomes de objetos/atributos/módulos GeneXus exatamente como estão na KB — nunca traduza esses nomes.";
-            return "IDIOMA: escribe TODO el reporte (títulos, texto, contenido de tablas, etiquetas/actores de diagramas) EN ESPAÑOL. Mantén los nombres de objetos/atributos/módulos GeneXus tal cual están en la KB — nunca traduzcas esos nombres.";
+            return GxBrainCoordinator.LanguageDirective(language);
         }
 
         private const string D2Rules =
@@ -544,6 +539,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
                 AgentType = null,
                 Model     = _model,
                 Purpose   = "docs",
+                TimeoutSeconds = _timeoutSeconds,
             };
 
             // UN solo intento acá: OpenCodeHttpClient.PostJsonAsync ya reintenta 3 veces con
@@ -554,11 +550,6 @@ namespace GxBrain.Nexus.Plugin.Documentation
             // real 2026-07-14, confirmado en el log: 16 min/bloque en KB HubContable2).
             try
             {
-                // Reaplicado en cada llamada (no solo una vez al iniciar el pipeline): una
-                // sección puede correr varios minutos después del inicio, y un mensaje de
-                // chat concurrente puede haber pisado el timeout del cliente compartido
-                // mientras tanto.
-                _applyTimeout(_timeoutSeconds);
                 var resp = _llm.Run(opts, prompt);
                 var text = resp?.Explanation;
                 if (!string.IsNullOrWhiteSpace(text))

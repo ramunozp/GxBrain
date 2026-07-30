@@ -69,8 +69,8 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
         private sealed class FakeKnowledge : IKnowledgeLoader
         {
             public bool HasKnowledge => true;
-            public string GetUniversalRag() => null;
-            public string GetUniversalSkills() => null;
+            public string GetUniversalRag(string prompt = null) => null;
+            public string GetUniversalSkills(string prompt = null) => null;
             public string GetTypeRag(string objectType) => "RAG_TIPO_MARKER para " + objectType;
             public string GetTypeSkill(string objectType) => "SKILL_TIPO_MARKER para " + objectType;
             public string GetMentionedRag(string prompt, string excludeType) => null;

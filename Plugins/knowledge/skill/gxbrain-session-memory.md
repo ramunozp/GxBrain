@@ -35,11 +35,6 @@ Leer antes de actuar: `knowledge/rag/gxbrain-session-memory-rag.md`
 - Si el historial ya está visible en el contexto actual de la conversación: usar lo que ya se tiene
 - Si el usuario hace una pregunta nueva sin referencia al pasado
 
-## Validación obligatoria
-Aplicar `knowledge/standards/memory_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | Nunca inventar historial — solo datos que retornen las tools |

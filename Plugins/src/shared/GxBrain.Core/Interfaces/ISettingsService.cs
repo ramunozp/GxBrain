@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using GxBrain.Core.Models;
 
 namespace GxBrain.Core.Interfaces
@@ -12,5 +13,11 @@ namespace GxBrain.Core.Interfaces
         string GetApiKey(string provider);
         void SaveGlobalStat(string key, string value);
         string ReadGlobalStat(string key);
+        void SaveStat(string kbPath, string key, string value);
+        void SaveStatWithEnv(string kbPath, string envPath, string key, string value);
+        string ReadStat(string kbPath, string key);
+        string ReadStatWithEnv(string kbPath, string envPath, string key);
+        void DeleteStatWithEnv(string kbPath, string envPath, string key);
+        IReadOnlyList<string> ReadStatKeysWithPrefixWithEnv(string kbPath, string envPath, string keyPrefix);
     }
 }

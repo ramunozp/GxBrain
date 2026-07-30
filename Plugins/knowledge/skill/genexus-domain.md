@@ -30,9 +30,6 @@ Leer antes de actuar: `knowledge/rag/genexus-domain-rag.md`
 ### Caso: Consultar valores de dominio enumerado
 1. `get_domain_values` (domainName) → retorna lista de valores Id:Descripción
 
-## Validación obligatoria
-Aplicar `knowledge/standards/domain_standard.md` antes de confirmar la operación.
-
 ## Restricciones críticas
 - Formato obligatorio para EnumValues: `"Id:Descripcion, Id:Descripcion"` — sin este formato falla la validación (R1)
 - DataType es obligatorio — sin él el dominio no es válido (R1/R2)

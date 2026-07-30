@@ -42,6 +42,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
         {
             var actionList       = actions as IList<ToolCallEntry> ?? new List<ToolCallEntry>(actions ?? new List<ToolCallEntry>());
             var executed         = new List<string>();
+            var resultData       = new List<object>();
             var localCheckpoint  = _rollback.SaveCheckpoint();
 
             // Objetos que este MISMO plan crea (tienen su propio create_object en la lista). Para una
@@ -99,6 +100,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
                     }
 
                     executed.Add(action.Tool);
+                    resultData.Add(result.Data);
                 }
                 catch (Exception ex)
                 {
@@ -118,7 +120,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
             }
 
             Log.Info($"[ExecutionEngine] Ejecución exitosa: {executed.Count} tool(s).");
-            return new ExecuteResult { Success = true, ExecutedTools = executed };
+            return new ExecuteResult { Success = true, ExecutedTools = executed, ResultData = resultData };
         }
 
         // ── Construcción de entradas de rollback ──────────────────────────────
@@ -163,6 +165,24 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
                             { "partName",   partName },
                             // before puede venir null (part recién creada, todavía vacía) — la tool real
                             // exige 'content' no nulo, así que null se normaliza a "" (restaura a vacío).
+                            { "content",    before ?? string.Empty }
+                        }
+                    };
+                }
+
+                case "suggest_code_hunks":
+                {
+                    var partName = GetParam(action, "partName");
+                    var before   = isFreshObject ? string.Empty : ReadPartContent(partName, objName, objType, session);
+                    return new RollbackEntry
+                    {
+                        Tool        = "set_part_content",
+                        Description = $"undo suggest_code_hunks {objType}:{objName}/{partName}",
+                        Parameters  = new Dictionary<string, object>
+                        {
+                            { "objectName", objName },
+                            { "objectType", objType },
+                            { "partName",   partName },
                             { "content",    before ?? string.Empty }
                         }
                     };

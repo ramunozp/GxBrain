@@ -28,15 +28,6 @@ Activar cuando el usuario pide:
 ### Caso: Listar objetos de una DPU
 1. `get_object_properties` — obtener propiedades y objetos asignados
 
-## Validación obligatoria
-`knowledge/standards/deploymentunit_standard.md`
-
-Antes de guardar, verificar:
-- **R1 (ERROR)**: al menos un objeto asignado
-- **R2 (ERROR)**: todos los objetos referenciados existen en la KB (`check_object_exists` para cada uno)
-- **R3 (WARNING)**: categoría definida — si falta, asignar `backend` por defecto (C1)
-- **R4 (WARNING)**: ningún objeto asignado a múltiples DPU
-
 ## Restricciones críticas
 - Un objeto solo puede pertenecer a una DeploymentUnit — verificar antes de asignar
 - La categoría debe ser uno de: `frontend`, `backend`, `services`

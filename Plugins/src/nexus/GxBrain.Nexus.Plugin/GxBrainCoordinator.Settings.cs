@@ -89,8 +89,9 @@ namespace GxBrain.Nexus.Plugin
             _agentModel = _gxSettings.AgentModel ?? string.Empty;
             if (string.IsNullOrWhiteSpace(_agentModel))
             {
-                _agentModel = _model;
-                _gxSettings.AgentModel = _model;
+                var fastModel = GetFirstFlashModel() ?? _model;
+                _agentModel = fastModel;
+                _gxSettings.AgentModel = _agentModel;
                 _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
             }
             _reasoningEffort = string.IsNullOrWhiteSpace(_gxSettings.ReasoningEffort) ? "medium" : _gxSettings.ReasoningEffort;
@@ -192,27 +193,25 @@ namespace GxBrain.Nexus.Plugin
                             AgentType = null,
                             Model = _model,
                             Purpose = "thinking-phrases",
+                            // Por-llamada (no mutando _llmClient.TimeoutSeconds compartido — ver
+                            // comentario en LlmRunOptions.TimeoutSeconds): generación chica en background,
+                            // no debe contaminar el timeout de otra llamada corriendo en paralelo.
+                            TimeoutSeconds = 15,
                         };
-                        var oldTimeout = _llmClient.TimeoutSeconds;
-                        _llmClient.TimeoutSeconds = 15;
-                        try
+                        var resp = _llmClient.Run(opts, prompt);
+                        if (resp != null && !string.IsNullOrWhiteSpace(resp.Explanation))
                         {
-                            var resp = _llmClient.Run(opts, prompt);
-                            if (resp != null && !string.IsNullOrWhiteSpace(resp.Explanation))
+                            var arr = JsonConvert.DeserializeObject<List<string>>(resp.Explanation);
+                            if (arr != null && arr.Count > 0)
                             {
-                                var arr = JsonConvert.DeserializeObject<List<string>>(resp.Explanation);
-                                if (arr != null && arr.Count > 0)
+                                captureDef.ThinkingPhrases = arr;
+                                if (_settingsSvc != null)
                                 {
-                                    captureDef.ThinkingPhrases = arr;
-                                    if (_settingsSvc != null)
-                                    {
-                                        try { _settingsSvc.SaveGlobalStat(cacheKey, JsonConvert.SerializeObject(arr)); }
-                                        catch (Exception ex) { Log.Warn("[GxBrain] SaveThinkingPhrases: " + ex.Message); }
-                                    }
+                                    try { _settingsSvc.SaveGlobalStat(cacheKey, JsonConvert.SerializeObject(arr)); }
+                                    catch (Exception ex) { Log.Warn("[GxBrain] SaveThinkingPhrases: " + ex.Message); }
                                 }
                             }
                         }
-                        finally { _llmClient.TimeoutSeconds = oldTimeout; }
                     }
                     catch (Exception ex) { Log.Warn("[GxBrain] LLM thinking phrases fall\u00f3: " + ex.Message); }
                 });
@@ -256,6 +255,33 @@ namespace GxBrain.Nexus.Plugin
             catch (Exception ex)
             {
                 Log.Warn("[GxBanner] GetFirstFreeModel error: " + ex.Message);
+            }
+            return null;
+        }
+
+        private string GetFirstFlashModel()
+        {
+            try
+            {
+                var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
+                if (!string.IsNullOrEmpty(modelsJson) && modelsJson != "[]")
+                {
+                    var modelsArray = JArray.Parse(modelsJson);
+                    foreach (var modelObj in modelsArray)
+                    {
+                        var modelId = (string)modelObj["id"];
+                        if (!string.IsNullOrWhiteSpace(modelId) &&
+                            (modelId.Contains("flash") || modelId.Contains("Flash") ||
+                             modelId.Contains("mini") || modelId.Contains("Mini")))
+                        {
+                            return modelId;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("[GxBanner] GetFirstFlashModel error: " + ex.Message);
             }
             return null;
         }

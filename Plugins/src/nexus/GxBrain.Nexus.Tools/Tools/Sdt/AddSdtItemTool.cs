@@ -23,7 +23,11 @@ namespace GxBrain.Nexus.Tools.Tools.Sdt
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName",    "string",  "Nombre del SDT"),
-            Required("itemName",      "string",  "Nombre del nuevo item (PascalCase)"),
+            Required("itemName",      "string",
+                $"Nombre del nuevo item (PascalCase). LIMITE ESTRICTO en ESTA KB: " +
+                $"{GetMaxAttributeNameLength()} caracteres (verificado contra el modelo activo ahora mismo, " +
+                $"puede cambiar). Usa SIEMPRE el nombre MAS CORTO que describa el item, nunca te acerques " +
+                $"a proposito al limite."),
             Optional("dataType",      "string",  "Tipo de dato primitivo: VarChar, Numeric, Date, DateTime, Boolean, GUID. Mutuamente excluyente con basedOnDomain y basedOnSdt"),
             Optional("length",        "integer", "Longitud (solo para tipos primitivos)", 0),
             Optional("basedOnDomain", "string",  "Nombre de Domain en que se basa. Mutuamente excluyente con dataType y basedOnSdt"),

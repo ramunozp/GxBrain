@@ -47,6 +47,17 @@ namespace GxBrain.Nexus.Plugin
             if (_execEngine == null)
                 return ApproveJson(false, "Pipeline de escritura no inicializado.");
 
+            // Punto de resolución de plan (D2/C7): el usuario ya decidió (aprobó) — los objetos de este
+            // plan dejan de estar bloqueados por _pendingPlan (ya se limpió arriba). Re-despachar acá
+            // cualquier corrida de agente que hubiera quedado pospuesta esperando este objeto puntual.
+            // Best-effort, nunca debe interrumpir la aplicación real del plan.
+            try
+            {
+                foreach (var kv in GroupActionsByObject(actions).Keys)
+                    if (!string.IsNullOrEmpty(kv.objName)) ReleaseAgentsWaitingForObject(kv.objType, kv.objName);
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] HandleApprove: ReleaseAgentsWaitingForObject falló: " + ex.Message); }
+
             // Defensa: si llegaron lecturas, ejecutarlas directo y dejar solo escrituras (sin diff por lecturas).
             actions = ExecuteReadsKeepWrites(actions);
             Log.Info("[GxBrain/Approve] Tras ExecuteReadsKeepWrites: " + actions.Count + " acción(es): " +
@@ -79,11 +90,35 @@ namespace GxBrain.Nexus.Plugin
                 var exec = _execEngine.Execute(_session, actions);
                 if (!exec.Success)
                     return ApproveJson(false, (exec.Error ?? "error") + (exec.RolledBack ? " — se revirtió todo." : ""));
+                // Registrar qué objetos fueron creados o modificados en este plan para que los agentes
+                // on_create sepan distinguir objetos nuevos de preexistentes.
+                foreach (var a in actions)
+                {
+                    if (a?.Parameters == null) continue;
+                    var objName = a.Parameters.TryGetValue("objectName", out var n) ? n?.ToString() : null;
+                    var objType = a.Parameters.TryGetValue("objectType", out var t) ? t?.ToString() : null;
+                    if (string.IsNullOrWhiteSpace(objName)) continue;
+                    var actionType = string.Equals(a.Tool, "create_object", StringComparison.OrdinalIgnoreCase) ? "create"
+                        : string.Equals(a.Tool, "delete_object", StringComparison.OrdinalIgnoreCase) ? "delete"
+                        : "modify";
+                    var key = AgentKeyOf(objType, objName);
+                    PlanObjectActions[key] = actionType;
+                }
                 var okMsg = isCreate
                     ? "Creado: " + string.Join(", ", exec.ExecutedTools)
                     : "Eliminado: " + string.Join(", ", exec.ExecutedTools);
                 MarkPlanApplied(actions, okMsg);
+                // Bug real (2026-07-23, TarjetaCliente/AuditoriaSeguridad): este plan ya se aplicó con
+                // éxito, pero si el modelo lo había validado antes con validate_plan (tool MCP durante
+                // su propio turno de Chat), su entrada seguía viva en _validatedPlans — la condición (c)
+                // de IsObjectLockedByActivePlan la interpreta como "plan validado, pendiente de aplicar" y
+                // sigue bloqueando agentes autónomos sobre estos objetos aunque ya no haya nada pendiente.
+                // Mismo patrón que InvalidateSupersededPlans (EngineHelpers.cs), reusado acá para limpiar
+                // por objeto en vez de por planId (HandleApprove no tiene el planId a mano en este punto).
+                InvalidateSupersededPlans(actions);
+                InvalidateAgentPlanHashes(actions);
                 TryOpenAffectedObjects(actions);
+                TriggerAgentsForAppliedActions(actions);
                 PostActionSummary(actions);
                 TryAdvancePhaseAfterApply(actions, okMsg);
                 return ApproveJson(true, okMsg);
@@ -116,6 +151,10 @@ namespace GxBrain.Nexus.Plugin
                     // otro), dando la impresión de que algo se había aprobado solo sin intervención.
                     var okMsg = "Cambios aplicados a " + objName + ".";
                     MarkPlanApplied(objActions, okMsg);
+                    // Mismo fix que en la rama CREATE/directOnly de arriba: limpiar _validatedPlans por
+                    // objeto tras la aplicación exitosa de este diff, para no dejar bloqueado el objeto
+                    // por la condición (c) de IsObjectLockedByActivePlan.
+                    InvalidateSupersededPlans(objActions);
                     PostActionSummary(objActions);
                     TryOpenAffectedObjects(objActions);
                     TryAdvancePhaseAfterApply(objActions, okMsg);
@@ -131,7 +170,13 @@ namespace GxBrain.Nexus.Plugin
                         // hacía nada. Ahora Abort() (sin revertir la KB) es coherente con lo que el
                         // mensaje siempre dijo.
                         var phNum = _phaseOrch.CurrentPhase?.Number ?? 0;
+                        // Capturar ANTES de Abort() (que vacía el estado interno): fix 2026-07-24, este
+                        // punto no liberaba NINGÚN agente pospuesto de fases anteriores — quedaban
+                        // encolados para siempre tras rechazar el diff.
+                        var allPhasesSnapshot = _phaseOrch.AllPhases;
                         _phaseOrch.Abort();
+                        ReleaseAgentsForAllPhases(allPhasesSnapshot);
+                        DispatchDeferredAgentsFromCoordinator();
                         PostFirst($"Fase {phNum} rechazada. Plan de fases abortado. Las fases anteriores ya aplicadas permanecen (sin reversión automática).");
                     }
                     else

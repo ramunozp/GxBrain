@@ -1,4 +1,4 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # Query RAG — GeneXus
 
 ## Definición
@@ -29,5 +29,3 @@ Query VentasPorMes
 - **Query**: cuando se necesita SQL declarativo puro, sin lógica de negocio
 - **DataProvider**: cuando se necesita lógica (If/Else, llamadas a Procedures, transformaciones)
 
-## Referencias
-- Standard: `knowledge/standards/query_standard.md`

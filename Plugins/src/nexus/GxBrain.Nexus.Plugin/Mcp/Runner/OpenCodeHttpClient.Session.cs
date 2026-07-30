@@ -116,7 +116,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 body["agent"] = options.AgentType;
 
             var url  = $"{_serve.ServeUrl}session";
-            var json = PostJson(url, body.ToString(Formatting.None), externalToken);
+            var json = PostJson(url, body.ToString(Formatting.None), externalToken, timeoutSecondsOverride: options.TimeoutSeconds);
 
             var obj = JObject.Parse(json);
             var id  = obj["id"]?.ToString();

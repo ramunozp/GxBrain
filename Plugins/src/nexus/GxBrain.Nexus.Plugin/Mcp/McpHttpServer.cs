@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
 using GxBrain.Cortex.Context;
@@ -53,6 +54,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
         private readonly Func<string, string> _abortPhases;
         private readonly Func<string, string> _runDocs;
         private readonly Action _preReadAction;
+        private readonly Func<bool> _isAgentCall;
+        private readonly List<string> _allowedTools;
         private SessionContext _session;
         private HttpListener _listener;
         private Thread _thread;
@@ -64,6 +67,15 @@ namespace GxBrain.Nexus.Plugin.Mcp
         // ningún comportamiento); clave = request.Id de la llamada original (string, tal como llega).
         private readonly ConcurrentDictionary<string, (string tool, int bytes, DateTime at)> _recentToolResponses =
             new ConcurrentDictionary<string, (string, int, DateTime)>();
+
+        private readonly ConcurrentDictionary<string, DateTime> _recentRequestIds =
+            new ConcurrentDictionary<string, DateTime>();
+
+        private readonly ConcurrentDictionary<string, string> _pendingAsyncPlanResults =
+            new ConcurrentDictionary<string, string>();
+
+        private readonly ConcurrentDictionary<string, DateTime> _pendingAsyncPlanTimes =
+            new ConcurrentDictionary<string, DateTime>();
 
         public int Port { get; private set; }
         public string Url => $"http://localhost:{Port}/";
@@ -78,7 +90,9 @@ namespace GxBrain.Nexus.Plugin.Mcp
             Func<string, string, string> confirmPhases = null,
             Func<string, string> phaseStatus = null,
             Func<string, string> abortPhases = null,
-            Func<string, string> runDocs = null)
+            Func<string, string> runDocs = null,
+            Func<bool> isAgentCall = null,
+            List<string> allowedTools = null)
         {
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _promptContext = promptContext; // puede ser null: el endpoint /context/prompt devolverá {}
@@ -91,6 +105,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
             _phaseStatus   = phaseStatus;   // consulta el estado del plan de fases en curso (Terminal)
             _abortPhases   = abortPhases;   // cancela el plan de fases en curso y revierte lo aplicado (Terminal)
             _runDocs       = runDocs;       // pipeline de documentación por secciones (Chat y Terminal)
+            _isAgentCall   = isAgentCall;   // null = sin filtro (chat/terminal), != null = filtrar tools para agentes
+            _allowedTools  = allowedTools;  // null = todas las tools, != null = solo estas tools (servidor de agente dedicado)
         }
 
         public void Start(SessionContext session, int port = 0)
@@ -186,6 +202,15 @@ namespace GxBrain.Nexus.Plugin.Mcp
 
                 Log.Info($"[MCP-IN] Method='{request?.Method}' Id='{request?.Id}'");
 
+                if (request?.Id != null)
+                {
+                    var requestIdKey = request.Id.ToString();
+                    if (_recentRequestIds.TryGetValue(requestIdKey, out var prevAt))
+                        Log.Warn($"[MCP] ID duplicado detectado: '{requestIdKey}'. Uso anterior hace {(DateTime.Now - prevAt).TotalSeconds:F0}s. Posible bug en cliente opencode.");
+                    _recentRequestIds[requestIdKey] = DateTime.Now;
+                    CleanupExpiredRequestIds();
+                }
+
                 switch (request?.Method)
                 {
                     case "initialize":
@@ -193,7 +218,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                         result = new McpServerCapabilities
                         {
                             ProtocolVersion = string.IsNullOrWhiteSpace(clientProto) ? "2025-03-26" : clientProto,
-                            ServerInfo      = new McpServerInfo { Name = "GxBrain", Version = "3.1" },
+                            ServerInfo      = new McpServerInfo { Name = "GxBrain", Version = "3.2" },
                             Capabilities    = new McpCapabilities { Tools = new object() }
                         };
                         break;
@@ -336,6 +361,20 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     return null;
                 }
 
+                // Red de seguridad: si un agente intenta usar una tool de escritura estructural,
+                // rechazar con un mensaje que lo guíe a usar validate_plan en vez de colgarse.
+                if (_isAgentCall?.Invoke() == true && AgentForbiddenTools.Contains(callParams.Name))
+                {
+                    return new McpToolCallResult
+                    {
+                        Content = new List<McpContent> { new McpContent { Type = "text",
+                            Text = $"La herramienta '{callParams.Name}' no está disponible para agentes autónomos. " +
+                                   "Los agentes trabajan con validate_plan: armá el plan completo como array JSON " +
+                                   "y pasalo a validate_plan, que lo valida y corrige de una vez." } },
+                        IsError = false
+                    };
+                }
+
                 // Tool sintética get_context: entrega el envelope de cortex (RAG + skills + objeto + reglas).
                 if (string.Equals(callParams.Name, ContextToolName, StringComparison.OrdinalIgnoreCase))
                 {
@@ -363,10 +402,61 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 if (string.Equals(callParams.Name, ValidatePlanToolName, StringComparison.OrdinalIgnoreCase) && _validatePlan != null)
                 {
                     var argsJson = JsonConvert.SerializeObject(callParams.Arguments ?? new Dictionary<string, object>());
+                    var isAgent = _isAgentCall?.Invoke() == true;
+                    if (isAgent)
+                    {
+                        var planId = Guid.NewGuid().ToString("N");
+                        var capturedPlan = _validatePlan;
+                        var capturedOrigin = callerOrigin;
+                        var capturedStore = _pendingAsyncPlanResults;
+                        var capturedTimes = _pendingAsyncPlanTimes;
+                        capturedTimes[planId] = DateTime.Now;
+                        Task.Run(() =>
+                        {
+                            try
+                            {
+                                var result = capturedPlan(argsJson, capturedOrigin) ?? "(sin resultado de validación)";
+                                capturedStore[planId] = result;
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Error($"[MCP] Async validate_plan '{planId}' falló.", ex);
+                                capturedStore[planId] = "Error de validación: " + ex.Message;
+                            }
+                        });
+                        Log.Info($"[MCP] validate_plan asíncrono iniciado (agente): planId={planId}.");
+                        return new McpToolCallResult
+                        {
+                            Content = new List<McpContent> { new McpContent { Type = "text", Text = JsonConvert.SerializeObject(new { status = "validating", planId }) } },
+                            IsError = false
+                        };
+                    }
                     var planText = _validatePlan(argsJson, callerOrigin) ?? "(sin resultado de validación)";
                     return new McpToolCallResult
                     {
                         Content = new List<McpContent> { new McpContent { Type = "text", Text = planText } },
+                        IsError = false
+                    };
+                }
+
+                if (string.Equals(callParams.Name, GetPlanStatusToolName, StringComparison.OrdinalIgnoreCase))
+                {
+                    var pId = (callParams.Arguments?.TryGetValue("planId", out var pid) == true) ? pid?.ToString() : null;
+                    if (string.IsNullOrWhiteSpace(pId))
+                        return new McpToolCallResult { Content = new List<McpContent> { new McpContent { Type = "text", Text = JsonConvert.SerializeObject(new { error = "planId es requerido." }) } }, IsError = false };
+                    CleanupExpiredAsyncPlanResults();
+                    if (_pendingAsyncPlanResults.TryRemove(pId, out var storedResult))
+                    {
+                        _pendingAsyncPlanTimes.TryRemove(pId, out _);
+                        return new McpToolCallResult
+                        {
+                            Content = new List<McpContent> { new McpContent { Type = "text", Text = storedResult } },
+                            IsError = false
+                        };
+                    }
+                    return new McpToolCallResult
+                    {
+                        Content = new List<McpContent> { new McpContent { Type = "text", Text = JsonConvert.SerializeObject(new { status = "validating" }) } },
                         IsError = false
                     };
                 }
@@ -511,6 +601,30 @@ namespace GxBrain.Nexus.Plugin.Mcp
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
             return port;
+        }
+
+        private void CleanupExpiredRequestIds()
+        {
+            if (_recentRequestIds.Count <= 200) return;
+            var cutoff = DateTime.Now.AddMinutes(-5);
+            var expired = _recentRequestIds.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList();
+            foreach (var key in expired)
+                _recentRequestIds.TryRemove(key, out _);
+        }
+
+        private void CleanupExpiredAsyncPlanResults()
+        {
+            if (_pendingAsyncPlanResults.Count <= 50) return;
+            var cutoff = DateTime.Now.AddMinutes(-5);
+            var expired = _pendingAsyncPlanTimes
+                .Where(kv => kv.Value < cutoff)
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var key in expired)
+            {
+                _pendingAsyncPlanResults.TryRemove(key, out _);
+                _pendingAsyncPlanTimes.TryRemove(key, out _);
+            }
         }
     }
 }

@@ -36,13 +36,6 @@ Leer antes de actuar: `knowledge/rag/genexus-usercontrol-rag.md`
 4. Agregar código de inicialización del UC en el evento Start o Load
 5. `set_part_content` (objectName, partName: "EventsPart", content: código actualizado)
 
-## Validación obligatoria
-Aplicar `knowledge/standards/usercontrol_standard.md`:
-- Fase Red antes de referenciar el UC en código GeneXus
-- Verificar que el UC existe en la KB antes de usarlo en cualquier objeto visual
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | El archivo `.control` no es editable vía MCP — solo la referencia en la KB |

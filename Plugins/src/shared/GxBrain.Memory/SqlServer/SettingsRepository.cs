@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Security.Cryptography;
 using System.Text;
@@ -212,6 +213,56 @@ namespace GxBrain.Memory.SqlServer
             var scope = KbScope(kbPath, envPath);
             try { using (var conn = _connFactory.CreateConnection()) { conn.Open(); return ReadKey(conn, scope, key); } }
             catch (Exception ex) { Log.Warn($"[SettingsRepository] ReadStat falló: {ex.Message}."); return null; }
+        }
+
+        public void DeleteStatWithEnv(string kbPath, string envPath, string key)
+        {
+            var scope = KbScope(kbPath, envPath);
+            try
+            {
+                using (var conn = _connFactory.CreateConnection())
+                {
+                    conn.Open();
+                    const string sql = "DELETE FROM gb.GxBrain_Settings WHERE Scope=@scope AND [Key]=@key";
+                    using (var cmd = new SqlCommand(sql, conn))
+                    {
+                        cmd.Parameters.AddWithValue("@scope", scope);
+                        cmd.Parameters.AddWithValue("@key",   key);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Warn($"[SettingsRepository] DeleteStatWithEnv falló: {ex.Message}."); }
+        }
+
+        public IReadOnlyList<string> ReadStatKeysWithPrefixWithEnv(string kbPath, string envPath, string keyPrefix)
+        {
+            var scope  = KbScope(kbPath, envPath);
+            var result = new List<string>();
+            try
+            {
+                using (var conn = _connFactory.CreateConnection())
+                {
+                    conn.Open();
+                    // Bracket-escape de los caracteres especiales de LIKE en SQL Server ('%','_','[') —
+                    // el prefijo real (ej. "agent_enabled:") ya trae '_', por eso hace falta escaparlo
+                    // para que LIKE lo trate como literal y no como comodín de un solo carácter.
+                    var escaped = keyPrefix.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]");
+                    const string sql = "SELECT [Key] FROM gb.GxBrain_Settings WHERE Scope=@scope AND [Key] LIKE @prefix";
+                    using (var cmd = new SqlCommand(sql, conn))
+                    {
+                        cmd.Parameters.AddWithValue("@scope",  scope);
+                        cmd.Parameters.AddWithValue("@prefix", escaped + "%");
+                        using (var reader = cmd.ExecuteReader())
+                        {
+                            while (reader.Read())
+                                result.Add(reader.GetString(0));
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Warn($"[SettingsRepository] ReadStatKeysWithPrefixWithEnv falló: {ex.Message}."); }
+            return result;
         }
 
         // ── SQL helpers ───────────────────────────────────────────────────────

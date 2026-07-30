@@ -27,15 +27,6 @@ Activar cuando el usuario pide:
 2. `get_object_properties` — leer patrones actuales para detectar conflictos
 3. `update_object_property` — agregar nueva regla de mapeo
 
-## Validación obligatoria
-`knowledge/standards/urlrewrite_standard.md`
-
-Antes de guardar, verificar:
-- **R1 (ERROR)**: patrón de URL definido y no vacío
-- **R2 (ERROR)**: objeto destino existe en la KB (`check_object_exists`)
-- **R3 (WARNING)**: parámetros de la URL documentados
-- **R4 (WARNING)**: patrón no entra en conflicto con otros patrones del mismo URLRewrite — si conflicto, marcar como roto (C1)
-
 ## Restricciones críticas
 - El patrón debe ser único dentro del URLRewrite — no puede haber dos reglas con el mismo patrón
 - Las reglas se evalúan en orden; definir las más específicas primero

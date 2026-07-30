@@ -33,11 +33,6 @@ Leer antes de actuar: `knowledge/rag/genexus-externalobject-rag.md`
 ### Caso: Listar ExternalObjects en la KB
 1. `list_objects_by_type` (objectType: "ExternalObject")
 
-## Validación obligatoria
-Aplicar `knowledge/standards/externalobject_standard.md`
-
-## Restricciones críticas
-
 | Regla | Descripción |
 |-------|-------------|
 | R1 | Tipos de parámetros deben ser compatibles con GeneXus |

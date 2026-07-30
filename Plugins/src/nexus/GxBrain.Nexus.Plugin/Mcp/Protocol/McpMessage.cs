@@ -79,7 +79,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Protocol
     public class McpServerInfo
     {
         [JsonProperty("name")]    public string Name    { get; set; } = "GxBrain";
-        [JsonProperty("version")] public string Version { get; set; } = "3.1";
+        [JsonProperty("version")] public string Version { get; set; } = "3.2";
     }
 
     public class McpCapabilities

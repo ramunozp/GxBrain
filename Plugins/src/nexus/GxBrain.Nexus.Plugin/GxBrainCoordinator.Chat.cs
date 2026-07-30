@@ -31,6 +31,26 @@ namespace GxBrain.Nexus.Plugin
 {
     public partial class GxBrainCoordinator
     {
+        // Objetos afectados por un plan de FASES, para IsObjectLockedByActivePlan (C4): toma el tipo
+        // declarado en PhaseDefinition.ObjectTypes cuando existe (necesario para objetos NUEVOS que
+        // la fase todavía no creó, y por lo tanto no están en el inventario de la KB).
+        private static List<string> BuildAffectedObjectKeysFromPhases(List<PhaseDefinition> phases)
+        {
+            var keys = new List<string>();
+            if (phases == null) return keys;
+            foreach (var phase in phases)
+            {
+                if (phase?.ObjectNames == null) continue;
+                foreach (var objName in phase.ObjectNames)
+                {
+                    if (string.IsNullOrWhiteSpace(objName)) continue;
+                    var objType = phase.ObjectTypes != null && phase.ObjectTypes.TryGetValue(objName, out var t) ? t : null;
+                    keys.Add(AgentKeyOf(objType, objName));
+                }
+            }
+            return keys;
+        }
+
         private string ProcessPrompt(string prompt, string sessionIdOverride = null)
         {
             // Los planIds sólo son válidos dentro del turno en que se generaron.
@@ -50,6 +70,44 @@ namespace GxBrain.Nexus.Plugin
 
             Log.Info("[GxBrain] Prompt recibido: " + prompt);
             prompt = (prompt ?? "").Trim();
+
+            // ── Wizard de creación de agente (paso a paso) ────────────────────────
+            // Si el wizard está activo, la respuesta del usuario se procesa como
+            // respuesta al paso actual. Si el usuario escribe cualquier comando con /
+            // (en cualquier parte), el wizard se cancela y se procesa el comando.
+            if (_agentWizard != null && _agentWizard.Step < 8)
+            {
+                if (prompt.Contains("/"))
+                {
+                    Log.Info("[GxBrain] Wizard de agente cancelado por comando / del usuario.");
+                    _agentWizard = null;
+                    // Sigue abajo, procesa el comando normalmente
+                }
+                else
+                {
+                    var wizardMsg = ProcessAgentWizardStep(prompt);
+                    return BuildPanelJson(wizardMsg, 0, 0, 0m);
+                }
+            }
+            // ── Fin wizard ────────────────────────────────────────────────────────
+
+            // ── Selector de agente manual (/agent run sin nombre) ────────────────
+            // Si el selector está activo, la entrada del usuario se interpreta como
+            // el número del agente a ejecutar. Si escribe / (cualquier comando), se cancela.
+            if (_agentRunPicker != null)
+            {
+                if (prompt.Contains("/"))
+                {
+                    Log.Info("[GxBrain] Selector de agente cancelado por comando / del usuario.");
+                    _agentRunPicker = null;
+                }
+                else
+                {
+                    var pickerMsg = ProcessAgentRunPicker(prompt);
+                    return BuildPanelJson(pickerMsg, 0, 0, 0m);
+                }
+            }
+            // ── Fin selector ──────────────────────────────────────────────────────
 
             // /nocache (en cualquier parte del mensaje): fuerza respuesta sin LEER el caché y lo refresca.
             bool bypassCache = false;
@@ -73,6 +131,12 @@ namespace GxBrain.Nexus.Plugin
                 prompt = System.Text.RegularExpressions.Regex.Replace(
                     prompt, @"\s*/autoaccept\s*", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
                 Log.Info("[GxBrain] /autoaccept → se auto-aprueban planes y diffs de esta tarea sin pedir confirmación.");
+                prompt = "[DIRECTIVA INTERNA — NO RESPONDAS A ESTO, NO ES PARTE DEL MENSAJE AL USUARIO]\n" +
+                    "IMPORTANTE: /autoaccept está ACTIVO. El usuario ya autorizó de antemano todo el plan.\n" +
+                    "SALTEA las reglas de pedir autorización ('RESPUESTA INICIAL OBLIGATORIA de 1-3 líneas', 'PUNTO DE DECISIÓN').\n" +
+                    "NO preguntes '¿autorizás?', '¿procedo?', '¿confirmás?' ni nada similar.\n" +
+                    "Procede DIRECTAMENTE: validá el plan con validate_plan y devolvelo en 'actions' sin preguntas previas.\n" +
+                    "[/DIRECTIVA INTERNA]\n\n" + prompt;
             }
 
             // /refresh (en cualquier parte del mensaje): re-lee la KB y actualiza el contexto YA
@@ -103,6 +167,58 @@ namespace GxBrain.Nexus.Plugin
                 // /refresh solo (sin más texto): responder la confirmación sin pasar por el LLM.
                 if (string.IsNullOrEmpty(prompt))
                     return BuildPanelJson(refreshMsg, 0, 0, 0m);
+            }
+
+            // /agent new [<descripción>]: wizard de creación de agente.
+            // Sin descripción → wizard paso a paso (pregunta una cosa a la vez).
+            // Con descripción → generación directa con LLM (single-turn).
+            // No se cachea ni se guarda en historial — es un comando administrativo.
+            var agentNewMatch = System.Text.RegularExpressions.Regex.Match(prompt,
+                @"/agent\s+new(?:\s+(.+))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (agentNewMatch.Success)
+            {
+                var desc = agentNewMatch.Groups[1].Success ? agentNewMatch.Groups[1].Value.Trim() : null;
+                if (string.IsNullOrEmpty(desc))
+                {
+                    // Modo wizard paso a paso
+                    _agentWizard = new AgentWizardState { Step = 0 };
+                    var wizardMsg = ProcessAgentWizardStep(null);
+                    return BuildPanelJson(wizardMsg, 0, 0, 0m);
+                }
+                else
+                {
+                    // Modo directo: generación single-turn con LLM
+                    var wizardResult = HandleAgentWizardDirect(desc);
+                    return BuildPanelJson(wizardResult, 0, 0, 0m);
+                }
+            }
+
+            // /agent [list|on|off <índice>] (en cualquier parte del mensaje): activa/desactiva un
+            // agente autónomo de KB sin pasar por el LLM. Se invoca por ÍNDICE (posición en
+            // /agent list), no por nombre — pedido explícito del usuario (2026-07-21): los nombres
+            // de agente pueden ser largos y complejos de escribir a mano (ej. "/agent off 2").
+            // "/agent" solo (sin subcomando) muestra la ayuda de uso, no la lista de agentes.
+            // Comando en inglés (a diferencia del resto del texto en español) — pedido explícito
+            // del usuario (2026-07-21): todos los argumentos ya eran en inglés (list/on/off), el
+            // nombre del comando debía ser consistente con eso.
+            // \b después de "agent" evita que un futuro "/agente" (u otra palabra que empiece
+            // igual) matchee por accidente como si fuera este comando.
+            var agenteMatch = System.Text.RegularExpressions.Regex.Match(prompt,
+                @"/agent\b(?:\s+(list|on|off|run)(?:\s+(all|\d+(?:\s*,\s*\d+)*|[a-zA-Z][a-zA-Z0-9_-]*))?(?:\s+(kb|folder:[^\s]+|module:[^\s]+))?)?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (agenteMatch.Success)
+            {
+                var accion = agenteMatch.Groups[1].Success ? agenteMatch.Groups[1].Value.ToLowerInvariant() : null;
+                var indiceArg = agenteMatch.Groups[2].Success ? agenteMatch.Groups[2].Value : null;
+                if (accion == "run")
+                {
+                    var agentName = indiceArg;
+                    var scope = agenteMatch.Groups[3].Success ? agenteMatch.Groups[3].Value : "kb";
+                    var agenteMsg = HandleAgentRunCommand(agentName, scope);
+                    return BuildPanelJson(agenteMsg, 0, 0, 0m);
+                }
+                var toggleMsg = HandleAgentToggleCommand(accion, indiceArg);
+                Log.Info($"[GxBrain] /agent {accion ?? "(ayuda)"} {indiceArg ?? ""} → {toggleMsg}");
+                return BuildPanelJson(toggleMsg, 0, 0, 0m);
             }
 
             // /docs [funcional|tecnico|ambos] o pedido explícito de documentación: en vez de
@@ -170,7 +286,7 @@ namespace GxBrain.Nexus.Plugin
             // antes del caché y por eso repetir el mismo pedido nunca pegaba en caché).
             var cleanPrompt = string.IsNullOrEmpty(prompt) ? "" : System.Text.RegularExpressions.Regex.Replace(prompt.Trim(), @"[⧉✓✗•]+", "").Trim();
             var cacheKey = _cache != null
-                ? CacheRepository.ComputeHash((_session.KbPath ?? "") + "|" + (_session.EnvironmentPath ?? "") + "|" + (_session.SessionId ?? "") + "|" + (_model ?? "") + "|" + (cleanPrompt ?? ""))
+                ? CacheRepository.ComputeHash((_session.KbPath ?? "") + "|" + (_session.EnvironmentPath ?? "") + "|" + (_chatSessionId ?? _session.SessionId ?? "") + "|" + (_model ?? "") + "|" + (cleanPrompt ?? ""))
                 : null;
             if (!bypassCache && _cache != null && cacheKey != null)
             {
@@ -256,7 +372,7 @@ namespace GxBrain.Nexus.Plugin
                             return BuildPanelJson(phasesExpl, null, 0, 0, 0m);
                         }
 
-                        SetPendingPlan(new PendingPlanInfo($"{phases.Count} fases"));
+                        SetPendingPlan(new PendingPlanInfo($"{phases.Count} fases", BuildAffectedObjectKeysFromPhases(phases)));
                         return BuildPanelJson(phasesExpl, null, 0, 0, 0m, phasePlanJson: phasesJson);
                     }
                     Log.Warn("[GxBrain] Descomposición falló o < 2 fases. Procesando sin fases.");
@@ -272,10 +388,25 @@ namespace GxBrain.Nexus.Plugin
                 return BuildPanelJson(engineError, 0, 0, 0m);
             }
 
+            // 0. Clasificar la intención del pedido — pedido explícito del usuario (2026-07-20, log
+            // real KB U14_SantaRita_NetCore/DATA100): "agrega comentarios al codigo de ProcessOP"
+            // (109 líneas) generó 86.7KB de dynamicContext por incluir relaciones y RAG por mención
+            // que ese pedido no necesitaba. Ver CURRENT_TASK_SPEC.md para la matriz de poda por
+            // categoría. Solo cubre este camino (Chat + fases, porque ExecuteNextPhase llama acá
+            // mismo) — Terminal (BuildEnvelopeFor en GxBrainCoordinator.OpenCode.cs) queda afuera de
+            // esta iteración a propósito.
+            var requestCategory = ClassifyRequestIntent(prompt);
+
+            // Refrescar el contexto contra la KB real antes de detectar el objeto en foco — cubre
+            // el caso de un restore/borrado externo entre prompts, sin depender de que el usuario
+            // ejecute /refresh (ver .traza_agentes/2026-07-23_013000_contexto-stale-restore-kb).
+            try { _ctxSvc?.EnsureFresh(_language); }
+            catch (Exception ex) { Log.Warn("[GxBrain] EnsureFresh (prompt) falló: " + ex.Message); }
+
             // 1. Armar el contexto que llega al LLM (el envelope).
             ContextEnvelope env = null;
             _messageCount++;
-            try { env = _ctxSvc?.BuildPromptContext(prompt, _tone, _readTools, _writeTools, jsonActions: true, recentHistory: BuildRecentHistoryBlock(), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language); }
+            try { env = _ctxSvc?.BuildPromptContext(prompt, _tone, _readTools, _writeTools, jsonActions: true, recentHistory: BuildRecentHistoryBlock(), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language, requestCategory: requestCategory); }
             catch (Exception ex) { Log.Error("[GxBrain] Error armando contexto del prompt.", ex); }
 
             // Pedido explícito del usuario (2026-07-17): eliminar errores DESDE EL INICIO, no parchear
@@ -326,11 +457,24 @@ namespace GxBrain.Nexus.Plugin
                         Model          = _model,
                         Purpose        = callPurpose,
                         StaticContext  = staticContext,    // system prompt + RAG/skill del tipo + límites KB (dedup por contenido)
-                        DynamicContext = dynamicContext    // objeto en foco + menciones + fase + historial compactado (siempre fresco)
+                        DynamicContext = dynamicContext,   // objeto en foco + menciones + fase + historial compactado (siempre fresco)
+                        // Timeout configurable: si el modelo no responde en N seg, se corta y se avisa
+                        // (nunca cuelga). Por-llamada (no mutando _llmClient.TimeoutSeconds compartido) —
+                        // ver comentario en LlmRunOptions.TimeoutSeconds: mutar el campo del cliente corría
+                        // el riesgo de que un agente de fondo en paralelo (Task.Run) lo leyera pisado por
+                        // otra llamada concurrente.
+                        TimeoutSeconds = (_gxSettings != null && _gxSettings.ChatTimeoutSeconds > 0)
+                            ? _gxSettings.ChatTimeoutSeconds : 300
                     };
-                    // Timeout configurable: si el modelo no responde en N seg, se corta y se avisa (nunca cuelga).
-                    _llmClient.TimeoutSeconds = (_gxSettings != null && _gxSettings.ChatTimeoutSeconds > 0)
-                        ? _gxSettings.ChatTimeoutSeconds : 300;
+
+                    // UniversalChunkingEngine (CURRENT_TASK_SPEC.md §0-§3): si la part relevante del
+                    // objeto detectado ya supera el umbral de tamaño, se evita POR COMPLETO la llamada
+                    // de abajo (la que generaba el archivo entero de una sola vez y colgaba el turno —
+                    // log real documentado en la spec) y se resuelve con Paso 1/Paso 2 + Motor de
+                    // Costura en su lugar. Null = no aplica, sigue el flujo normal sin cambios.
+                    var chunkedPanelJson = TryHandleChunkedWrite(prompt, requestCategory, env, turnToken);
+                    if (chunkedPanelJson != null) return chunkedPanelJson;
+
                     // Marca la ventana en la que un write tool / apply_plan / diff disparado por MCP mientras
                     // esta llamada está en vuelo pertenece al motor embebido de Chat (y por lo tanto debe
                     // postear al panel). Fuera de esta ventana, cualquier llamada MCP es de Terminal.
@@ -358,8 +502,15 @@ namespace GxBrain.Nexus.Plugin
                         // auto-aprobando sola, sin intervención.
                         if (_autoAcceptActive)
                         {
-                            Log.Info("[GxBrain] /autoaccept: auto-confirmando plan de fases (" + pendingPhases.Count + " fase(s)).");
-                            HandleConfirmPhasePlan(pendingJson);
+                            if (_phaseOrch == null || !_phaseOrch.IsActive)
+                            {
+                                Log.Info("[GxBrain] /autoaccept: auto-confirmando plan de fases (" + pendingPhases.Count + " fase(s)).");
+                                HandleConfirmPhasePlan(pendingJson);
+                            }
+                            else
+                            {
+                                Log.Info("[GxBrain] /autoaccept: fases ya activas por confirm_phases del LLM — no se re-confirman.");
+                            }
                             // Mismo bug que el otro camino de fases (ver comentario ahí, arriba en este
                             // archivo): con autoaccept no se manda 'phasePlanJson' — una tarjeta con
                             // botones activos sobre fases que YA arrancaron dispararía una segunda
@@ -367,7 +518,7 @@ namespace GxBrain.Nexus.Plugin
                             return BuildPanelJson(pendingExpl, null, resp.TokensIn, resp.TokensOut, resp.CostUsd);
                         }
 
-                        SetPendingPlan(new PendingPlanInfo($"{pendingPhases.Count} fases"));
+                        SetPendingPlan(new PendingPlanInfo($"{pendingPhases.Count} fases", BuildAffectedObjectKeysFromPhases(pendingPhases)));
                         return BuildPanelJson(pendingExpl, null, resp.TokensIn, resp.TokensOut, resp.CostUsd,
                             phasePlanJson: pendingJson);
                     }
@@ -464,56 +615,9 @@ namespace GxBrain.Nexus.Plugin
                     // de que la sesión de opencode esté aislada por fase), y el modelo "se entera" del
                     // pedido original completo y decide resolverlo todo de una. Filtramos acá: solo pasan
                     // las acciones sobre los objetos que ESTA fase declaró.
-                    if (planActions != null)
-                        planActions = FilterActionsToCurrentPhase(planActions, ref planExpl);
-
-                    // Resumen limpio SIEMPRE, sin importar qué camino armó el plan — nunca confiar en el
-                    // texto crudo del modelo o de la tool (puede traer jerga interna tipo "SourcePart",
-                    // planId, o simplemente no mostrar el código real). Reconstruido acá, uniforme.
-                    if (planActions != null && planActions.Count > 0)
-                        planExpl = BuildCleanPlanExplanation(planActions);
-
-                    if (planActions != null)
-                    {
-                        planExpl = SanitizeHistoryText(planExpl);
-                        var actionsInner = planActions.Count > 0
-                            ? SerializePlanActions(planActions)
-                            : null;
-                        SaveHistory(prompt, planExpl, actionsInner, resp.TokensIn, resp.TokensOut, resp.CostUsd, sentinelCyclesUsed);
-                        FireBackgroundTurnSummary(opts.SessionId, prompt, planExpl);
-                        var planUsage = GetSessionUsageStats();
-
-                        // /autoaccept: en vez de armar la tarjeta y esperar el click de "Confirmar Plan",
-                        // aprueba ya mismo (mismo camino que dispara el botón: crea directo, o abre el
-                        // diff — que a su vez, con _autoAcceptActive en true, se auto-aprueba solo en
-                        // ShowDiffBlocking sin mostrar ninguna ventana). TryAdvancePhaseAfterApply (llamado
-                        // desde HandleApprove) apaga _autoAcceptActive solo cuando ya no queda ninguna fase
-                        // más — si esto era una fase intermedia de un plan de fases, sigue prendido para la
-                        // fase siguiente.
-                        bool autoApproved = false;
-                        if (actionsInner != null && _autoAcceptActive)
-                        {
-                            Log.Info("[GxBrain] /autoaccept: auto-confirmando plan (" + planActions.Count + " acción(es)).");
-                            HandleApprove(actionsInner);
-                            autoApproved = true;
-                        }
-                        else if (actionsInner != null)
-                        {
-                            var objNames = GroupActionsByObject(planActions).Keys
-                                .Select(k => k.objName).Where(n => !string.IsNullOrEmpty(n)).Distinct();
-                            SetPendingPlan(new PendingPlanInfo(string.Join(", ", objNames)));
-                        }
-
-                        // Bug real, reproducido 2026-07-19 (mismo patrón que el plan de fases, ver
-                        // comentarios más arriba en este archivo): mandar 'actionsInner' acá dibuja SIEMPRE
-                        // la tarjeta con botones Confirmar/Cancelar, aunque autoaccept ya haya llamado
-                        // HandleApprove — un click del usuario en esa tarjeta stale reaplicaría el plan.
-                        // Con autoaccept, no se manda.
-                        return BuildPanelJson(planExpl, autoApproved ? null : actionsInner,
-                            planUsage != null ? (int)planUsage.TokensIn : resp.TokensIn,
-                            planUsage != null ? (int)planUsage.TokensOut : resp.TokensOut,
-                            planUsage?.CostUsd ?? resp.CostUsd);
-                    }
+                    var planPanelJson = FinishTurnWithPlanActions(prompt, planActions, planExpl,
+                        resp.TokensIn, resp.TokensOut, resp.CostUsd, sentinelCyclesUsed, opts.SessionId);
+                    if (planPanelJson != null) return planPanelJson;
 
                     // 3) Respuesta informativa (sin acciones). El chat NUNCA muestra JSON crudo; guardamos
                     //    el TEXTO limpio (conserva markdown y código) para mostrarlo igual desde el caché.
@@ -573,6 +677,186 @@ namespace GxBrain.Nexus.Plugin
             return BuildPanelJson(notReady, 0, 0, 0m);
         }
 
+        // Extraído (mecánico, sin cambio de lógica) del bloque que arma la tarjeta final a partir de
+        // 'planActions'/'planExpl' — antes vivía inline en ProcessPrompt, leyendo tokens/costo directo
+        // de un único 'resp' de una sola llamada al LLM. Parametrizado para que TryHandleChunkedWrite
+        // (UniversalChunkingEngine, CURRENT_TASK_SPEC.md §2) pueda reusar EXACTAMENTE la misma lógica
+        // ya blindada (/autoaccept, fases, FilterActionsToCurrentPhase) sin duplicarla — su camino no
+        // tiene un único 'resp' (hace varias llamadas propias al LLM), así que reporta tokens/costo
+        // acumulados en vez de los de un solo Run().
+        // Devuelve null si 'planActions' es null (no había plan) — el llamador entonces sigue con el
+        // resto del turno (respuesta informativa) exactamente igual que antes de esta extracción.
+        private string FinishTurnWithPlanActions(string prompt, System.Collections.Generic.List<ToolCallEntry> planActions,
+            string planExpl, int tokensIn, int tokensOut, decimal costUsd, int? sentinelCyclesUsed, string sessionIdForSummary)
+        {
+            if (planActions != null)
+                planActions = FilterActionsToCurrentPhase(planActions, ref planExpl);
+
+            // Resumen limpio SIEMPRE, sin importar qué camino armó el plan — nunca confiar en el
+            // texto crudo del modelo o de la tool (puede traer jerga interna tipo "SourcePart",
+            // planId, o simplemente no mostrar el código real). Reconstruido acá, uniforme.
+            if (planActions != null && planActions.Count > 0)
+                planExpl = BuildCleanPlanExplanation(planActions);
+
+            if (planActions == null) return null;
+
+            planExpl = SanitizeHistoryText(planExpl);
+            var actionsInner = planActions.Count > 0
+                ? SerializePlanActions(planActions)
+                : null;
+            SaveHistory(prompt, planExpl, actionsInner, tokensIn, tokensOut, costUsd, sentinelCyclesUsed);
+            FireBackgroundTurnSummary(sessionIdForSummary, prompt, planExpl);
+            var planUsage = GetSessionUsageStats();
+
+            // /autoaccept: en vez de armar la tarjeta y esperar el click de "Confirmar Plan",
+            // aprueba ya mismo (mismo camino que dispara el botón: crea directo, o abre el
+            // diff — que a su vez, con _autoAcceptActive en true, se auto-aprueba solo en
+            // ShowDiffBlocking sin mostrar ninguna ventana). TryAdvancePhaseAfterApply (llamado
+            // desde HandleApprove) apaga _autoAcceptActive solo cuando ya no queda ninguna fase
+            // más — si esto era una fase intermedia de un plan de fases, sigue prendido para la
+            // fase siguiente.
+            bool autoApproved = false;
+            if (actionsInner != null && _autoAcceptActive)
+            {
+                Log.Info("[GxBrain] /autoaccept: auto-confirmando plan (" + planActions.Count + " acción(es)).");
+                try
+                {
+                    var approveResult = HandleApprove(actionsInner);
+                    var approveOk = !string.IsNullOrEmpty(approveResult) && approveResult.Contains("\"ok\":true");
+                    autoApproved = approveOk;
+                    if (!approveOk)
+                        Log.Warn("[GxBrain] /autoaccept: HandleApprove retornó false — el plan falló. No se marca como auto-aprobado.");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("[GxBrain] /autoaccept: HandleApprove lanzó excepción: " + ex.Message);
+                    autoApproved = false;
+                }
+            }
+            else if (actionsInner != null)
+            {
+                var groupKeys = GroupActionsByObject(planActions).Keys.ToList();
+                var objNames = groupKeys.Select(k => k.objName).Where(n => !string.IsNullOrEmpty(n)).Distinct();
+                var affectedKeys = groupKeys.Where(k => !string.IsNullOrEmpty(k.objName))
+                    .Select(k => AgentKeyOf(k.objType, k.objName)).ToList();
+                SetPendingPlan(new PendingPlanInfo(string.Join(", ", objNames), affectedKeys));
+            }
+
+            // Bug real, reproducido 2026-07-19 (mismo patrón que el plan de fases, ver
+            // comentarios más arriba en este archivo): mandar 'actionsInner' acá dibuja SIEMPRE
+            // la tarjeta con botones Confirmar/Cancelar, aunque autoaccept ya haya llamado
+            // HandleApprove — un click del usuario en esa tarjeta stale reaplicaría el plan.
+            // Con autoaccept, no se manda.
+            return BuildPanelJson(planExpl, autoApproved ? null : actionsInner,
+                planUsage != null ? (int)planUsage.TokensIn : tokensIn,
+                planUsage != null ? (int)planUsage.TokensOut : tokensOut,
+                planUsage?.CostUsd ?? costUsd);
+        }
+
+        // UniversalChunkingEngine (CURRENT_TASK_SPEC.md §0-§3): si el pedido es una modificación de un
+        // objeto YA EXISTENTE cuya part relevante (Source/Rules/Events) ya supera el umbral de tamaño
+        // del tier del modelo activo, se salta POR COMPLETO la llamada normal al LLM principal (que es
+        // la que generaba el archivo entero de una sola vez y colgaba el turno — log real,
+        // CURRENT_TASK_SPEC.md §0) y en su lugar corre Paso 1 (ChunkPlanner) + Paso 2 por bloque +
+        // Motor de Costura (ChunkedWriteOrchestrator), y somete el contenido final reensamblado al
+        // MISMO camino de validación/aprobación (ValidateAndCorrect → FinishTurnWithPlanActions) que
+        // usaría cualquier otro plan.
+        //
+        // Devuelve null si no aplica (objeto no detectado, categoría no es de código, ninguna part
+        // supera el umbral, o el Paso 1/Paso 2 no pudieron generar nada útil) — en ese caso el llamador
+        // sigue con el flujo normal exactamente igual que si este método no existiera.
+        //
+        // Fuera de alcance de esta iteración (documentado, no es un olvido): RequestCategory.Create —
+        // un objeto nuevo no tiene 'env.DetectedObject' resuelto por este camino (el LLM recién decide
+        // el nombre en su respuesta); tratarlo como "modificación con tamaño inicial cero" necesita
+        // además resolver el nombre/tipo ANTES de generar, mecanismo que no existe hoy.
+        private string TryHandleChunkedWrite(string prompt, RequestCategory requestCategory,
+            GxBrain.Cortex.Context.ContextEnvelope env, System.Threading.CancellationToken turnToken)
+        {
+            if (_llmClient == null || _toolsWrapper == null) return null;
+            if (_phaseOrch != null && _phaseOrch.IsActive) return null;
+            if (requestCategory != RequestCategory.Modify && requestCategory != RequestCategory.Comment
+                && requestCategory != RequestCategory.ErrorDiagnosis) return null;
+
+            var objName = env?.DetectedObject;
+            if (string.IsNullOrWhiteSpace(objName)) return null;
+
+            string objType;
+            try
+            {
+                var chk = _toolsWrapper.Invoke("check_object_exists",
+                    new System.Collections.Generic.Dictionary<string, object> { { "objectName", objName } }, _session);
+                if (chk?.Success != true || chk.Data == null) return null;
+                objType = JObject.FromObject(chk.Data)["objectType"]?.ToString();
+                if (string.IsNullOrWhiteSpace(objType)) return null;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[GxBrain/Chunking] check_object_exists('{objName}') falló: {ex.Message}");
+                return null;
+            }
+
+            var tier   = PhaseDetector.GetModelTier(_model);
+            var limits = PhaseDetector.GetPhaseLimits(tier);
+            // Umbral en caracteres de la PART (no del prompt) — reusa el mismo límite por tier que ya
+            // usa PhaseDetector para no introducir un segundo sistema de límites paralelo (decisión
+            // tomada con el usuario, CURRENT_TASK_SPEC.md §0.1.2). maxChars viene pensado para prompts
+            // cortos (cientos de chars) — para el tamaño de una part completa (miles de líneas posibles)
+            // se multiplica por un factor fijo, documentado acá, no configurable en esta iteración.
+            const int PartThresholdMultiplier = 20;
+            var thresholdChars = limits.maxChars * PartThresholdMultiplier;
+
+            var chunkAgentType = string.IsNullOrWhiteSpace(_agentModel) ? _model : _agentModel;
+            foreach (var partName in new[] {
+                Nexus.Tools.Tools.Registry.GxPart.Source,
+                Nexus.Tools.Tools.Registry.GxPart.Rules,
+                Nexus.Tools.Tools.Registry.GxPart.Events })
+            {
+                if (!Nexus.Tools.Tools.Registry.KbObjectPartRegistry.HasPart(objType, partName)) continue;
+
+                var chunkSessionIdBase = _chatSessionId ?? _session.SessionId;
+                Mcp.Chunking.ChunkedWriteResult chunkResult;
+                try
+                {
+                    chunkResult = Mcp.Chunking.ChunkedWriteOrchestrator.TryBuildMergedContent(
+                        _llmClient, _toolsWrapper, _session, chunkSessionIdBase, chunkAgentType, PhaseDecomposeAgent,
+                        objName, objType, partName, prompt, thresholdChars);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"[GxBrain/Chunking] ChunkedWriteOrchestrator falló para '{objType}:{objName}/{partName}': {ex.Message}");
+                    continue;
+                }
+                if (chunkResult == null) continue;
+
+                Log.Info($"[GxBrain/Chunking] '{objType}:{objName}/{partName}' chunkeado: {chunkResult.BlocksTouched} bloque(s), {chunkResult.Content.Length} chars finales.");
+                var action = new ToolCallEntry
+                {
+                    Tool = "set_part_content",
+                    Parameters = new System.Collections.Generic.Dictionary<string, object>
+                    {
+                        { "objectName", objName },
+                        { "objectType", objType },
+                        { "partName",   partName },
+                        { "content",    chunkResult.Content }
+                    }
+                };
+
+                var vc = ValidateAndCorrect(new System.Collections.Generic.List<ToolCallEntry> { action }, "", turnToken);
+                var corrected = vc.Item1;
+                if (corrected.Count == 0)
+                {
+                    Log.Warn($"[GxBrain/Chunking] '{objType}:{objName}/{partName}': el contenido reensamblado no pasó DryRun/Sentinel — se descarta (no se cae al flujo normal para evitar generar el archivo entero igual).");
+                    return BuildPanelJson(Msg.PlanRejected(_language, vc.Item2), 0, 0, 0m);
+                }
+                _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
+
+                return FinishTurnWithPlanActions(prompt, corrected, vc.Item2,
+                    chunkResult.TokensIn, chunkResult.TokensOut, chunkResult.CostUsd, vc.Item3, chunkSessionIdBase);
+            }
+            return null;
+        }
+
         // Dispara EN SEGUNDO PLANO (Task.Run, no bloquea la respuesta ya devuelta al usuario) una
         // COMPACTACIÓN del historial de la sesión con el mismo agente liviano de fases (sin tools).
         // En vez de resumir solo el turno nuevo y acumularlo en una lista con tope (versión anterior:
@@ -597,6 +881,7 @@ namespace GxBrain.Nexus.Plugin
                 try
                 {
                     var summaryPrompt =
+                        LanguageDirective(_language) + "\n\n" +
                         "Tu tarea es mantener actualizado un resumen de continuidad de esta conversación " +
                         "(no hay límite de longitud: escribí lo que haga falta para no perder ningún dato " +
                         "técnico relevante — nombres de objetos/atributos/variables, decisiones tomadas, " +
@@ -629,6 +914,74 @@ namespace GxBrain.Nexus.Plugin
                     Log.Warn("[GxBrain] FireBackgroundTurnSummary falló (no crítico): " + ex.Message);
                 }
             });
+        }
+
+        // Clasifica la intención del pedido en una de 7 categorías (LLM barato, mismo agente que
+        // phase-decompose/turn-summary) para que ContextService.BuildPromptContext pode MentionedRag
+        // y/o relaciones cuando no aportan valor — ver CURRENT_TASK_SPEC.md, sección 0, para el caso
+        // real que motivó esto (86.7KB de contexto para comentar un Procedure de 109 líneas).
+        // Best-effort: cualquier falla (timeout, respuesta vacía, categoría no reconocida) cae en
+        // Modify — la categoría que SÍ poda algo (MentionedRag) sin arriesgar romper un caso donde
+        // las relaciones importaban (Delete/RefactorMultiObject nunca son el fallback silencioso).
+        private RequestCategory ClassifyRequestIntent(string prompt)
+        {
+            if (_llmClient == null || string.IsNullOrWhiteSpace(prompt)) return RequestCategory.Modify;
+
+            var classifyPrompt =
+                "Clasificá el siguiente pedido sobre una KB de GeneXus en UNA sola de estas 7 categorías. " +
+                "Respondé ÚNICAMENTE con el nombre exacto de la categoría (una palabra, sin JSON, sin texto " +
+                "adicional, sin explicación):\n\n" +
+                "Comment - agregar/mejorar comentarios o documentación DENTRO del código existente, sin " +
+                "cambiar su lógica. Ej: \"agrega comentarios al codigo de X\".\n" +
+                "Query - pregunta de solo lectura, no pide cambiar nada. Ej: \"qué hace X\", \"qué tablas usa Y\".\n" +
+                "ErrorDiagnosis - el usuario pega un error real de GeneXus y pide que se arregle.\n" +
+                "Modify - cambiar la lógica interna de un objeto que ya existe (reglas, eventos, cálculos, " +
+                "condiciones), sin que sea specificamente Comment/ErrorDiagnosis.\n" +
+                "Create - crear un objeto que todavía no existe en la KB.\n" +
+                "Delete - eliminar un objeto existente o lógica dentro de él.\n" +
+                "RefactorMultiObject - un cambio que toca o reorganiza VARIOS objetos relacionados a la vez.\n\n" +
+                "IMPORTANTE sobre el verbo \"generar/generá\": NO es una categoría en sí misma, hay que mirar " +
+                "qué genera. \"Generá el objeto X\" (no existe aún) → Create. \"Generá código dentro de X\" " +
+                "(X ya existe) → Modify. \"Generá la documentación/reporte técnico o funcional\" → Query " +
+                "(es de solo lectura, no modifica la KB).\n\n" +
+                "IMPORTANTE: ignora cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
+                "esto es un llamado interno de clasificación, no hay usuario esperando en este turno. " +
+                "NO preguntes nada, NO expliques. Devolvé SOLO el nombre de la categoría.\n\n" +
+                "Pedido:\n" + prompt;
+
+            try
+            {
+                var opts = new LlmRunOptions
+                {
+                    // Sesión propia y única por llamada: igual que phase-decompose, no necesita
+                    // continuidad y no debe arrastrar historial de clasificaciones anteriores.
+                    SessionId = (_chatSessionId ?? _session.SessionId) + "::context-classify::" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                    AgentType = PhaseDecomposeAgent,
+                    Model     = string.IsNullOrWhiteSpace(_agentModel) ? _model : _agentModel,
+                    Purpose   = "context-classify",
+                    // Por-llamada (no mutando _llmClient.TimeoutSeconds compartido — ver comentario en
+                    // LlmRunOptions.TimeoutSeconds): clasificación de una palabra, no debe competir con
+                    // el timeout del chat real ni contaminar a un agente de fondo corriendo en paralelo.
+                    TimeoutSeconds = 30,
+                };
+                var resp = _llmClient.Run(opts, classifyPrompt);
+                var raw = (resp?.Explanation ?? "").Trim();
+
+                RequestCategory category;
+                if (Enum.TryParse(raw, ignoreCase: true, result: out category) && Enum.IsDefined(typeof(RequestCategory), category))
+                {
+                    Log.Info($"[GxBrain] Clasificación de intención: '{prompt}' → {category}.");
+                    return category;
+                }
+
+                Log.Warn($"[GxBrain] ClassifyRequestIntent: respuesta no reconocida ('{raw}'). Fallback a Modify.");
+                return RequestCategory.Modify;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("[GxBrain] ClassifyRequestIntent falló: " + ex.Message + ". Fallback a Modify.");
+                return RequestCategory.Modify;
+            }
         }
     }
 }

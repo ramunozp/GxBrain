@@ -23,6 +23,16 @@
       "description": "Transaction full reference"
     },
     {
+      "id": "rules-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-rules-rag.md",
+      "keywords": ["noaccept", "rule", "regla", "#rules", "data entry", "condition", "default", "default_mode", "equal", "assignment", "add", "subtract", "serial", "error", "msg", "message", "refmsg", "nocheck", "refcall", "color", "order", "search", "workfile_lines", "prompt", "call", "submit", "error_handler", "exception_handler", "output_file", "printer", "parm", "hidden", "noread", "noprompt", "noconfirm", "update"],
+      "priority": 8,
+      "sizeEstimate": 6000,
+      "description": "Rules reference — todas las reglas de #Rules (sintaxis real verificada contra snippets oficiales del IDE)"
+    },
+    {
       "id": "transaction-trigger",
       "type": "Transaction",
       "folder": "rag",
@@ -41,6 +51,16 @@
       "priority": 7,
       "sizeEstimate": 12000,
       "description": "Aggregation formulas in Transactions"
+    },
+    {
+      "id": "foreach-definedby",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-foreach-definedby-rag.md",
+      "keywords": ["defined by", "for each", "basetrn", "navegación forzada", "atributo único", "índice único", "kbdoctor"],
+      "priority": 8,
+      "sizeEstimate": 3000,
+      "description": "For Each defined by / BaseTrn — navegación forzada por atributo único"
     },
     {
       "id": "procedure-reference",

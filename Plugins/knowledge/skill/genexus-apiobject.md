@@ -25,7 +25,6 @@ Leer antes de actuar: `knowledge/rag/genexus-apiobject-rag.md`
    - `[Description]` descriptivo
    - `[SecurityPermission]` si corresponde
    - Lógica HTTP + manejo de `&RestCode` y `&RestError`
-6. Validar contra `knowledge/standards/apiobject_standard.md`
 
 ### Caso: Agregar método a un API Object existente
 1. `check_object_exists` (objectName, objectType="Procedure")
@@ -41,9 +40,6 @@ Leer antes de actuar: `knowledge/rag/genexus-apiobject-rag.md`
 3. `get_variables_part` → verificar que `&RestCode`, `&RestError` estén declarados
 4. Identificar métodos sin `[Description]` o sin `&RestCode`
 5. `set_part_content` → completar los métodos faltantes
-
-## Validación obligatoria
-Aplicar `knowledge/standards/apiobject_standard.md`.
 
 ## Restricciones críticas
 - Cada método HTTP del API Object debe tener `&RestCode` asignado en todos los caminos — sin él la respuesta HTTP es incorrecta

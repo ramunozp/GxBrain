@@ -14,8 +14,14 @@ namespace GxBrain.Sentinel
     /// <summary>
     /// Corrector (no validador): entra solo cuando DryRun falla. Un único GenericExpert con
     /// rule-sets por tipo cargados como data (plan §7.4 — NO clases de experto dedicadas).
-    /// Loop máx 3 ciclos: valida (DryRun) → si falla, pide al LLM que corrija con el error real
-    /// de GeneXus → re-valida.
+    /// Loop máx 5 ciclos (antes 3): valida (DryRun) → si falla, pide al LLM que corrija con el error
+    /// real de GeneXus → re-valida. Además de MaxCycles, un watchdog de tiempo TOTAL (MaxTotalDuration,
+    /// default 6 min) acota todo el Refine() completo — el timeout HTTP por request (OpenCodeHttpClient)
+    /// no alcanza a cortar un ciclo largo o varias correcciones anidadas; el watchdog sí. El corte por
+    /// watchdog se distingue SIEMPRE de la cancelación manual del usuario (botón "Detener"): un corte
+    /// por tiempo máximo devuelve RefinerResult{IsValid=false} con motivo "watchdog", nunca lanza
+    /// OperationCanceledException — esa excepción queda reservada exclusivamente para la cancelación
+    /// real del usuario, tal como se comportaba antes de este cambio.
     /// Observabilidad obligatoria: loguea { objectType, cyclesUsed, success, gxError, ruleSet }.
     /// </summary>
     public class SentinelSvc : IGxRefinerService
@@ -27,6 +33,13 @@ namespace GxBrain.Sentinel
         // REAL de GeneXus, así que más ciclos = más oportunidades de que el modelo aprenda del error
         // real dentro de la misma conversación.
         private const int MaxCycles = 5;   // valor interno, no visible al LLM (antes 3)
+
+        // Watchdog de tiempo TOTAL del ciclo de corrección (D4/C6) — acota Refine() completo, no solo
+        // el timeout por request HTTP individual (que ya existe en OpenCodeHttpClient). Vive en el
+        // camino del agente (que desde esta corrida usa su propio OpenCodeHttpClient dedicado, ver D1),
+        // así que no comparte ni limita los tiempos del chat interactivo.
+        private readonly TimeSpan _maxTotalDuration;
+        private const int DefaultMaxTotalDurationSeconds = 360; // 6 minutos
 
         private readonly ILlmRunner _llm;
         private readonly DryRunEngine _dryRun;
@@ -47,12 +60,14 @@ namespace GxBrain.Sentinel
             { "SDT",         "SDT: items y colecciones. Tipos base correctos. Colección → new()/Add()." },
         };
 
-        public SentinelSvc(ILlmRunner llm, DryRunEngine dryRun, IKnowledgeLoader knowledge = null, IKbMemoryAccessor kbMemory = null)
+        public SentinelSvc(ILlmRunner llm, DryRunEngine dryRun, IKnowledgeLoader knowledge = null, IKbMemoryAccessor kbMemory = null,
+            TimeSpan? maxTotalDuration = null)
         {
             _llm       = llm    ?? throw new ArgumentNullException(nameof(llm));
             _dryRun    = dryRun ?? throw new ArgumentNullException(nameof(dryRun));
             _knowledge = knowledge;   // opcional: si viene, el corrector usa el RAG/skill real del tipo
             _kbMemory  = kbMemory;    // opcional: si viene, cada ciclo de corrección recibe el objeto en foco + relaciones
+            _maxTotalDuration = maxTotalDuration ?? TimeSpan.FromSeconds(DefaultMaxTotalDurationSeconds); // D4/C6
         }
 
         public RefinerResult Refine(SessionContext session, string llmResponse, string objectType, string model = null,
@@ -75,14 +90,48 @@ namespace GxBrain.Sentinel
             // ya no existe o falla al renderizar.
             void Report(string text) { try { onProgress?.Invoke(text); } catch { /* best-effort */ } }
 
-            for (int cycle = 1; cycle <= MaxCycles; cycle++)
+            // Watchdog de tiempo TOTAL (D4/C6): dos CancellationTokenSource distintos, uno enlazado.
+            // (a) cancellationToken: el del usuario (botón "Detener"), tal cual llega hoy.
+            // (b) watchdogCts: dispara solo si se supera MaxTotalDuration sin que nadie más cancele.
+            // linkedCts.Token combina ambos y es el que se pasa a ValidateStrong/AskLlmToCorrect en
+            // TODOS los puntos — así cualquiera de los dos corta la operación en vuelo. El origen real
+            // del corte se distingue DESPUÉS, consultando cada CTS por separado (ver 'ClassifyCancel'
+            // más abajo): nunca se mezcla un motivo con el otro.
+            using (var watchdogCts = new CancellationTokenSource(_maxTotalDuration))
+            using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, watchdogCts.Token))
             {
-                // Botón "Detener" del usuario: cortar ACÁ, al inicio de cada ciclo, es lo que evita que
-                // un plan de varios objetos siga corriendo ciclo tras ciclo (DryRun + LLM) aunque ya se
-                // haya pedido cancelar — antes solo se detectaba una cancelación si justo caía DENTRO de
-                // una llamada al LLM en curso.
-                cancellationToken.ThrowIfCancellationRequested();
-                result.CyclesUsed = cycle;
+                // true si el corte fue por watchdog (tiempo máximo) y NO por cancelación del usuario —
+                // única condición que distingue "watchdog" de "cancelación de usuario" en los TRES
+                // puntos de cancelación de este método (D4/C6, invariante obligatorio).
+                bool IsWatchdogCut() => watchdogCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+
+                RefinerResult BuildWatchdogResult(int cyclesUsed)
+                {
+                    result.CyclesUsed = cyclesUsed;
+                    result.IsValid = false;
+                    result.CorrectedResponse = current;
+                    var motivo = "watchdog: se superó el tiempo máximo de corrección (" + _maxTotalDuration.TotalSeconds + "s).";
+                    result.Errors.Add(motivo);
+                    LogObservability(objectType, cyclesUsed, false, motivo, ruleSet);
+                    Log.Warn($"[Sentinel] Watchdog: se superó MaxTotalDuration ({_maxTotalDuration.TotalSeconds}s) — corte limpio, sin cancelar como si fuera el usuario.");
+                    return result;
+                }
+
+                for (int cycle = 1; cycle <= MaxCycles; cycle++)
+                {
+                    // Punto 1 (D4/C6): distinguir corte por watchdog de cancelación de usuario ANTES de
+                    // decidir qué hacer. Si el usuario canceló, mantener EXACTAMENTE el comportamiento de
+                    // siempre (ThrowIfCancellationRequested re-lanza). Si fue el watchdog, cortar limpio
+                    // sin lanzar excepción — el llamador recibe RefinerResult{IsValid=false}, no una
+                    // OperationCanceledException que se interpretaría como cancelación manual.
+                    if (IsWatchdogCut())
+                        return BuildWatchdogResult(cycle);
+                    // Botón "Detener" del usuario: cortar ACÁ, al inicio de cada ciclo, es lo que evita que
+                    // un plan de varios objetos siga corriendo ciclo tras ciclo (DryRun + LLM) aunque ya se
+                    // haya pedido cancelar — antes solo se detectaba una cancelación si justo caía DENTRO de
+                    // una llamada al LLM en curso.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    result.CyclesUsed = cycle;
 
                 var actions = ExtractActions(current);
                 if (actions.Count == 0)
@@ -100,9 +149,31 @@ namespace GxBrain.Sentinel
                 // del temporal + clonado de atributos/niveles/rules/events desde cero (bug de
                 // performance real, reproducido en el log: la MISMA validación completa corría dos
                 // veces seguidas, ~20s perdidos, garantizado el mismo resultado ambas veces).
-                var dry = (cycle == 1 && knownFailedDryRun != null && ReferenceEquals(current, llmResponse))
-                    ? knownFailedDryRun
-                    : _dryRun.ValidateStrong(session, actions, previousDry, cancellationToken);
+                DryRunResult dry;
+                if (cycle == 1 && knownFailedDryRun != null && ReferenceEquals(current, llmResponse))
+                {
+                    dry = knownFailedDryRun;
+                }
+                else
+                {
+                    // Punto 4 (D4/C6, cuarto punto de propagación — corrección tras rechazo del gate de
+                    // revisión final): este ValidateStrong SÍ recibe linkedCts.Token y SÍ puede lanzar
+                    // OperationCanceledException si el watchdog corta en vuelo — a diferencia de
+                    // AskLlmToCorrect (ILlmRunner.Run no recibe el token), acá el corte por watchdog es
+                    // real y alcanzable (reproducido empíricamente por QA). Mismo mecanismo que los otros
+                    // tres puntos: clasificar antes de decidir si se propaga o se corta limpio.
+                    try
+                    {
+                        dry = _dryRun.ValidateStrong(session, actions, previousDry, linkedCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (IsWatchdogCut())
+                            return BuildWatchdogResult(cycle);
+                        Log.Info("[Sentinel] Corrección cancelada por el usuario (durante ValidateStrong).");
+                        throw;
+                    }
+                }
                 previousDry = dry;
                 if (dry.Executable)
                 {
@@ -165,6 +236,14 @@ namespace GxBrain.Sentinel
                 }
                 catch (OperationCanceledException)
                 {
+                    // Punto 2 (D4/C6): distinguir origen ANTES de decidir. AskLlmToCorrect hoy no recibe
+                    // el token enlazado (ILlmRunner.Run no tiene parámetro CancellationToken, verificado
+                    // contra la interfaz real) — en la práctica esta excepción solo puede venir de una
+                    // cancelación real de sesión (CancelRun, botón "Detener"), nunca del watchdog. Se
+                    // mantiene la clasificación de todos modos (defensiva, sin costo) para no romper la
+                    // invariante si algún día el token se propaga hasta acá.
+                    if (IsWatchdogCut())
+                        return BuildWatchdogResult(cycle);
                     // Botón "Detener" del usuario, no un fallo de corrección — dejar que se propague tal
                     // cual, así el llamador (GxBrainCoordinator) lo distingue de un error real del LLM y
                     // muestra "cancelado" en vez de "el corrector falló".
@@ -177,6 +256,13 @@ namespace GxBrain.Sentinel
                     result.Errors.Add(ex.Message);
                     break;
                 }
+
+                // Chequeo defensivo tras un AskLlmToCorrect que puede haber tardado minutos: si el
+                // watchdog se cumplió MIENTRAS esa llamada estaba en vuelo (Run() no es cancelable en
+                // vivo, ver comentario arriba), cortar ACÁ antes de gastar otro ciclo completo — no deja
+                // que el corte se note recién en la SIGUIENTE vuelta del for.
+                if (IsWatchdogCut())
+                    return BuildWatchdogResult(cycle);
 
                 // Detección de estancamiento — bug real reproducido (Factura/'Prompt(WPSeleccionClientes,
                 // ClienteId)'): el LLM devolvía LAS MISMAS acciones, cycle tras cycle, contra el mismo
@@ -206,6 +292,10 @@ namespace GxBrain.Sentinel
                         }
                         catch (OperationCanceledException)
                         {
+                            // Punto 2 (D4/C6, segunda ocurrencia — mismo patrón): clasificar antes de
+                            // decidir. Ver comentario en el catch equivalente más arriba en este método.
+                            if (IsWatchdogCut())
+                                return BuildWatchdogResult(cycle);
                             Log.Info("[Sentinel] Corrección cancelada por el usuario.");
                             throw;
                         }
@@ -214,37 +304,64 @@ namespace GxBrain.Sentinel
                             Log.Error("[Sentinel] Falló el intento final forzado.", ex);
                             result.Errors.Add(ex.Message);
                         }
+                        // Mismo chequeo defensivo que tras la corrección normal (ver más arriba).
+                        if (IsWatchdogCut())
+                            return BuildWatchdogResult(cycle);
                     }
                     break;
                 }
             }
 
-            // Última chance: en el ciclo final se le pidió al LLM que, si no podía arreglar la línea
-            // problemática, la comentara con una explicación en vez de perder la funcionalidad en
-            // silencio. Si eso pasó, el resto del código (lo que sí funciona) puede validar ahora.
-            var finalActions = ExtractActions(current);
-            if (finalActions.Count > 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var finalDry = _dryRun.ValidateStrong(session, finalActions, previousDry, cancellationToken);
-                if (finalDry.Executable)
+                // Última chance: en el ciclo final se le pidió al LLM que, si no podía arreglar la línea
+                // problemática, la comentara con una explicación en vez de perder la funcionalidad en
+                // silencio. Si eso pasó, el resto del código (lo que sí funciona) puede validar ahora.
+                // Punto 3 (D4/C6): este bloque, POSTERIOR al lazo, NO tenía ningún try/catch — un corte
+                // por watchdog durante el ValidateStrong final salía de Refine() sin clasificar y el
+                // llamador lo interpretaba como cancelación de usuario (segundo motivo de rechazo del
+                // gate de diseño de esta corrida). Se cierra con el mismo mecanismo de clasificación.
+                var finalActions = ExtractActions(current);
+                if (finalActions.Count > 0)
                 {
-                    result.IsValid = true;
-                    result.CorrectedResponse = current;
-                    result.FinalDryRun = finalDry;
-                    result.Corrections.Add("Línea(s) problemática(s) comentada(s) con explicación — el resto del plan se aplica igual.");
-                    LogObservability(objectType, result.CyclesUsed, true, null, ruleSet);
-                    return result;
+                    // (a) Reemplaza el ThrowIfCancellationRequested a secas: clasificar ANTES de decidir.
+                    if (IsWatchdogCut())
+                        return BuildWatchdogResult(result.CyclesUsed);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        // (b) ValidateStrong final con el token ENLAZADO (linkedCts.Token), rodeado de un
+                        // try/catch que aplica la MISMA clasificación — sin este catch, un corte por
+                        // watchdog durante este intento final propagaría OperationCanceledException fuera
+                        // de Refine() sin clasificar (el defecto exacto que D4/C6 cierra).
+                        var finalDry = _dryRun.ValidateStrong(session, finalActions, previousDry, linkedCts.Token);
+                        if (finalDry.Executable)
+                        {
+                            result.IsValid = true;
+                            result.CorrectedResponse = current;
+                            result.FinalDryRun = finalDry;
+                            result.Corrections.Add("Línea(s) problemática(s) comentada(s) con explicación — el resto del plan se aplica igual.");
+                            LogObservability(objectType, result.CyclesUsed, true, null, ruleSet);
+                            return result;
+                        }
+                        lastError = string.Join(" | ", finalDry.Errores);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (IsWatchdogCut())
+                            return BuildWatchdogResult(result.CyclesUsed);
+                        // Cancelación real del usuario en el intento final — mismo comportamiento que
+                        // siempre tuvo el resto del método: se re-lanza tal cual.
+                        Log.Info("[Sentinel] Intento final cancelado por el usuario.");
+                        throw;
+                    }
                 }
-                lastError = string.Join(" | ", finalDry.Errores);
-            }
 
-            // Agotó los ciclos sin validar.
-            result.IsValid = false;
-            result.CorrectedResponse = current;
-            if (!string.IsNullOrEmpty(lastError)) result.Errors.Add(lastError);
-            LogObservability(objectType, result.CyclesUsed, false, lastError, ruleSet);
-            return result;
+                // Agotó los ciclos sin validar.
+                result.IsValid = false;
+                result.CorrectedResponse = current;
+                if (!string.IsNullOrEmpty(lastError)) result.Errors.Add(lastError);
+                LogObservability(objectType, result.CyclesUsed, false, lastError, ruleSet);
+                return result;
+            } // using linkedCts / using watchdogCts (D4/C6)
         }
 
         // ── Helpers ───────────────────────────────────────────────────────────
@@ -289,12 +406,16 @@ namespace GxBrain.Sentinel
                 "Error real de GeneXus:\n" + gxError + "\n\n" +
                 "Respuesta a corregir:\n" + current;
 
+            var targetObject = ExtractObjectName(ExtractActions(current));
+            var targetObjects = !string.IsNullOrWhiteSpace(targetObject) ? new List<string> { targetObject } : null;
+
             var opts = new LlmRunOptions
             {
-                SessionId = session?.SessionId,
-                AgentType = null,
-                Model     = model,
-                Purpose   = "sentinel-correct",
+                SessionId     = session?.SessionId,
+                AgentType     = null,
+                Model         = model,
+                Purpose       = "sentinel-correct",
+                TargetObjects = targetObjects,
             };
             var resp = _llm.Run(opts, prompt);
             // El runner ya parsea/normaliza; reconstruimos un JSON con explanation+actions.

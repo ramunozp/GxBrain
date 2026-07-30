@@ -27,15 +27,6 @@ Activar cuando el usuario pide:
 ### Caso: Leer reglas de un Rewriter
 1. `get_source_part` — obtener todas las reglas definidas
 
-## Validación obligatoria
-`knowledge/standards/rewriter_standard.md`
-
-Antes de guardar, verificar:
-- **R1 (ERROR)**: al menos una regla de reescritura definida
-- **R2 (ERROR)**: el patrón de cada regla es una regex válida — si falla, escapar caracteres (C1)
-- **R3 (WARNING)**: cada regla documenta el resultado esperado del reemplazo
-- **R4 (INFO)**: recomendar probar reglas en entorno de desarrollo antes de desplegar
-
 ## Restricciones críticas
 - Regex mal formada causa error en runtime — validar antes de guardar
 - Dos reglas que matchean la misma URL generan comportamiento indeterminado

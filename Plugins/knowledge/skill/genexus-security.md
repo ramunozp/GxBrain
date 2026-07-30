@@ -21,7 +21,6 @@ Leer antes de actuar: `knowledge/rag/genexus-security-rag.md`
 2. `get_object_properties` → revisar SecurityLevel actual
 3. `update_object_property` (property="SecurityLevel", value="Authentication" | "Authorization" | "None")
 4. Si el nivel es Authorization: `update_object_property` (property="SecurityPermissions", value="PERMISO_CORRESPONDIENTE")
-5. Validar contra `knowledge/standards/security_standard.md`
 
 ### Caso: Agregar verificación de permiso en código (Rules o Events)
 1. `check_object_exists` (objectName, objectType)
@@ -36,9 +35,6 @@ Leer antes de actuar: `knowledge/rag/genexus-security-rag.md`
 3. `update_object_property` (property="SecurityLevel", value="Authorization")
 4. `update_object_property` (property="SecurityPermissions", value="<PERMISO>")
 5. `get_source_part` → verificar que el código no asuma usuario anónimo
-
-## Validación obligatoria
-Aplicar `knowledge/standards/security_standard.md`.
 
 ## Restricciones críticas
 - `[SecurityLevel(None)]` solo para endpoints genuinamente públicos — nunca por omisión o conveniencia

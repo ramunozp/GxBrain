@@ -23,11 +23,6 @@ namespace GxBrain.Nexus.Tools.Context
     {
         private const int DefaultBatchSize = 50;
 
-        // Tipos derivados que NO son objetos de negocio: la Table se autogenera de la Transaction
-        // (homónima) y, si entra al inventario, tapa a la Transaction al detectar el objeto en foco.
-        private static readonly HashSet<string> ExcludedObjectTypes =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Table" };
-
         // Tipos que NO representan llamadas objeto-a-objeto: se filtran de las referencias
         // (los atributos van en la estructura; las tablas/módulos/carpetas no son "llamadas").
         private static readonly HashSet<string> NonCallReferenceTypes =
@@ -83,8 +78,8 @@ namespace GxBrain.Nexus.Tools.Context
         private static void AppendObjectInfo(KBModel model, KBObject obj, Guid rootModuleKey,
             List<KbObjectInfo> result)
         {
+            if (DerivedObjectTypes.IsDerived(obj)) return;   // saltar tablas derivadas
             var type = obj.TypeDescriptor?.Name ?? obj.Type.ToString();
-            if (ExcludedObjectTypes.Contains(type)) return;   // saltar tablas derivadas
 
             bool isUserSpace = obj.Module == null
                 || rootModuleKey == Guid.Empty

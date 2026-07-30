@@ -15,6 +15,11 @@ namespace GxBrain.Core.Models
         public decimal CostUsd   { get; set; }
         public bool FromCache   { get; set; }
 
+        // true cuando el envelope crudo de opencode trae "finish" distinto de "stop" (ej. "unknown")
+        // y no hay acciones ni texto útil — el modelo cortó la generación a mitad de camino, esto NO
+        // es una conclusión real de "sin cambios que proponer". Ver ParseResponse.
+        public bool Truncated { get; set; }
+
         [JsonProperty("needs_knowledge")]
         public string NeedsKnowledge { get; set; }
     }
