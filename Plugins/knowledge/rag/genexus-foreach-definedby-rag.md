@@ -1,5 +1,7 @@
 # For Each — cláusula "defined by" (navegación forzada por atributo)
 
+> **Sintaxis básica del `For Each`:** la estructura completa (tabla base, `order`, `where`, `EndFor`) está documentada en `genexus-procedure-rag.md`. Este RAG cubre exclusivamente la cláusula `defined by`.
+
 `defined by` es una cláusula VÁLIDA y real de GeneXus. Fuerza a que el recorrido lea una tabla
 puntual, indicándola a través de uno o más atributos que permiten identificarla sin ambigüedad.
 Además de `For Each`, aplica también al comando `New` y a los grupos de `Data Provider` — no es
@@ -74,6 +76,8 @@ tabla (sin necesidad de forzar atributos puntuales), `BaseTrn` tiene una ventaja
 sobre agregar `defined by` de más, comparadas contra `defined by` (corregido — dato tomado de un
 experimento de la comunidad, no de documentación oficial de GeneXus, verificar si se necesita
 precisión mayor):
+
+**ATENCIÓN: el nombre que va después de `For Each` SIEMPRE es el de la Transaction (`<Transaction>` o `<Transaction>.<Nivel>`), NUNCA el nombre físico de tabla en BD.** Las tools como `find_attribute_usage` y `get_transaction_levels` devuelven campos como `table` o `associatedTable` que contienen el nombre físico de la tabla (ej. `InvoiceLine`, `AsignacionViajeEntregas`) — esos valores NO son válidos para `For Each` y GeneXus los rechazará con el error `'<tableName>' is not a transaction or transaction level`. Usá siempre el nombre de Transaction y, para subniveles, la notación con punto separando Transaction y LevelName.
 - Ventaja: la intención del código es explícita (no depende de que existan atributos puntuales que
   ancorren la tabla sin ambigüedad).
 - Desventaja real de `BaseTrn`, no de `defined by`: al nombrar la transacción directamente, el

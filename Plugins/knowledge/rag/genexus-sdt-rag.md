@@ -4,6 +4,43 @@
 ## Definición
 Un SDT (Structured Data Type) agrupa miembros y colecciones en estructuras compuestas reutilizables.
 
+## Ejemplo estructural
+```
+SDT ClienteDto
+{
+    ClienteId (Numeric)
+    ClienteNombre (VarChar(100))
+    ClienteActivo (Boolean)
+    ClienteFechaAlta (DateTime)
+}
+```
+
+### Con colección anidada (multi-nivel)
+```
+SDT FacturaDto
+{
+    FacturaId (Numeric)
+    FacturaFecha (DateTime)
+    ClienteNombre (VarChar(100))
+    Lineas (Collection of FacturaLineaDto)    // colección de SDT anidado
+}
+
+SDT FacturaLineaDto
+{
+    ProductoId (Numeric)
+    Cantidad (Numeric)
+    PrecioUnitario (Numeric)
+}
+```
+
+### Uso en código GeneXus
+```
+&cliente = new()                              // instanciar
+&cliente.ClienteId = 1
+&cliente.ClienteNombre = 'Juan Pérez'
+&clientes.Add(&cliente)                       // agregar a colección
+```
+
 ## Sintaxis
 ```genexus
 SDT <name>

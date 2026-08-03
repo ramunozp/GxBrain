@@ -350,6 +350,7 @@ namespace GxBrain.Nexus.Plugin
                     var phases = DecomposeIntoPhases(detectionText, decomposeModel);
                     if (phases != null && phases.Count >= 2)
                     {
+                        TryEnrichPhasesWithTasks(phases, detectionText);
                         var phasesJson  = JsonConvert.SerializeObject(phases);
                         var phasesExpl  = Msg.PhasesSplit(_language, phases.Count);
                         SaveHistory(prompt, phasesExpl);
@@ -364,12 +365,9 @@ namespace GxBrain.Nexus.Plugin
         {
                             Log.Info("[GxBrain] /autoaccept: auto-confirmando plan de fases (" + phases.Count + " fase(s)).");
                             HandleConfirmPhasePlan(phasesJson);
-                            // Bug real, reproducido 2026-07-19: mandar 'phasePlanJson' acá (igual que en el
-                            // camino manual) hace que el panel IGUAL dibuje la tarjeta con botones
-                            // Aprobar/Cancelar activos, aunque la fase 1 ya arrancó sola server-side — un
-                            // click del usuario en esa tarjeta stale dispararía una SEGUNDA confirmación
-                            // sobre fases que ya están avanzando. Con autoaccept no se manda la tarjeta.
-                            return BuildPanelJson(phasesExpl, null, 0, 0, 0m);
+                            return BuildPanelJson(phasesExpl, null, 0, 0, 0m,
+                                phasePlanJson: phasesJson,
+                                phasePlanAutoConfirmed: true);
                         }
 
                         SetPendingPlan(new PendingPlanInfo($"{phases.Count} fases", BuildAffectedObjectKeysFromPhases(phases)));
@@ -406,7 +404,7 @@ namespace GxBrain.Nexus.Plugin
             // 1. Armar el contexto que llega al LLM (el envelope).
             ContextEnvelope env = null;
             _messageCount++;
-            try { env = _ctxSvc?.BuildPromptContext(prompt, _tone, _readTools, _writeTools, jsonActions: true, recentHistory: BuildRecentHistoryBlock(), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language, requestCategory: requestCategory); }
+            try { env = _ctxSvc?.BuildPromptContext(prompt, _tone, _readTools, _writeTools, jsonActions: true, recentHistory: BuildRecentHistoryBlock(prompt), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language, requestCategory: requestCategory); }
             catch (Exception ex) { Log.Error("[GxBrain] Error armando contexto del prompt.", ex); }
 
             // Pedido explícito del usuario (2026-07-17): eliminar errores DESDE EL INICIO, no parchear

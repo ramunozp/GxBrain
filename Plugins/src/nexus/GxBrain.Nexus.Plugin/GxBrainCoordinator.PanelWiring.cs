@@ -112,7 +112,7 @@ namespace GxBrain.Nexus.Plugin
                                 try
                                 {
                                     var gxBrainDirForReasoning = GxBrainDir();
-                                    EnsureOpencodeConfig(gxBrainDirForReasoning, ComputePort(gxBrainDirForReasoning));
+                                    EnsureOpencodeConfig(gxBrainDirForReasoning, ComputeChatConfigDir(gxBrainDirForReasoning), ResolveMcpPort(gxBrainDirForReasoning));
                                 }
                                 catch (Exception ex) { Log.Warn("[GxBrain] setReasoningEffort: no se pudo re-escribir opencode.json: " + ex.Message); }
                                 Log.Info($"[GxBrain] reasoningEffort del agente build cambiado a '{reasoningLevel}'.");

@@ -1,13 +1,35 @@
 ﻿<!-- creado por RAMP -->
-# DataSelector en GeneXus: Fundamentos Teóricos
+# DataSelector en GeneXus
 
 ## ¿Qué es un DataSelector?
+Un DataSelector encapsula criterios de filtro y ordenamiento reutilizables en una definición declarativa. Se puede aplicar a `For Each`, `DataProvider` y otros objetos de consulta.
 
-Un DataSelector es un mecanismo de GeneXus que permite definir y reutilizar criterios de selección de datos (filtros y ordenamientos) de forma declarativa. Representa una abstracción para encapsular patrones comunes de acceso a datos.
+### Ejemplo de definición
+```
+DataSelector ClientesActivos
+{
+    Filters
+        where ClienteActivo = true
+    Order
+        order ClienteNombre
+}
+```
 
-## Principio de Reutilización de Consultas
+### Uso desde un For Each
+```
+// Sin DataSelector:
+For Each Cliente
+    where ClienteActivo = true
+    order ClienteNombre
+    ...
+EndFor
 
-El DataSelector aplica el principio DRY (Don't Repeat Yourself) al ámbito de las consultas:
+// Con DataSelector:
+For Each Cliente
+    [DataSelector(ClientesActivos)]
+    ...
+EndFor
+```
 
 - **Definición única**: Los criterios de selección se definen una sola vez
 - **Uso múltiple**: Se aplican desde cualquier For Each o DataProvider

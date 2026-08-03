@@ -394,11 +394,42 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
 
             if (trimmed.StartsWith("{"))
             {
+                var end = FindJsonContainerEnd(trimmed, 0);
+                if (end > 0 && end < trimmed.Length - 1)
+                {
+                    restAfterJson = trimmed.Substring(end + 1);
+                    return trimmed.Substring(0, end + 1);
+                }
                 restAfterJson = string.Empty;
                 return trimmed;
             }
 
             return null;
+        }
+
+        private static int FindJsonContainerEnd(string text, int start)
+        {
+            if (start >= text.Length) return -1;
+            var stack = new Stack<char>();
+            bool inString = false;
+            bool escaped = false;
+            for (int i = start; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (escaped) { escaped = false; continue; }
+                if (c == '\\' && inString) { escaped = true; continue; }
+                if (c == '"') { inString = !inString; continue; }
+                if (inString) continue;
+                if (c == '{' || c == '[') { stack.Push(c == '{' ? '}' : ']'); }
+                else if (c == '}' || c == ']')
+                {
+                    if (stack.Count == 0) return i;
+                    var expected = stack.Pop();
+                    if (c != expected) return i;
+                    if (stack.Count == 0) return i;
+                }
+            }
+            return -1;
         }
 
         // Modelos débiles a veces alucinan sintaxis JS dentro del JSON: "a" + "b" + "c" en vez de

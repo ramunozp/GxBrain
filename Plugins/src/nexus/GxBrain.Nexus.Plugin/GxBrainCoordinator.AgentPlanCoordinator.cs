@@ -85,34 +85,47 @@ namespace GxBrain.Nexus.Plugin
             private readonly List<AgentServeSlot> _slots;
             private readonly string _gxBrainDir;
             private readonly int _basePort;
+            private int _nextIndex;
 
+            // basePort+i era un literal fijo — IGUAL para todas las KBs, garantizando colisión (no
+            // probabilística, siempre) apenas 2 KBs corrieran agentes de fondo a la vez. Cada slot
+            // ahora prueba el puerto preferido y, si está ocupado, el SO asigna uno libre — excluyendo
+            // los puertos que ya tomaron los slots anteriores de ESTE MISMO pool.
             public AgentServePool(string gxBrainDir, int basePort, int count)
             {
                 _gxBrainDir = gxBrainDir;
                 _basePort = basePort;
                 _slots = new List<AgentServeSlot>(count);
+                var claimed = new HashSet<int>();
                 for (int i = 0; i < count; i++)
                 {
-                    var slot = new AgentServeSlot { Port = _basePort + i };
-                    _slots.Add(slot);
+                    int port = ResolvePreferredPort(_basePort + i, claimed);
+                    claimed.Add(port);
+                    _slots.Add(new AgentServeSlot { Port = port });
                 }
-                CoordLog.Info($"[ServePool] Creado con {count} slot(s). Puertos {_basePort}-{_basePort + count - 1}.");
+                CoordLog.Info($"[ServePool] Creado con {count} slot(s). Puertos: {string.Join(", ", _slots.Select(s => s.Port))}.");
             }
 
             public AgentServeSlot AcquireSlot(int timeoutMs)
             {
                 var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-                AgentServeSlot slot;
+                AgentServeSlot slot = null;
                 lock (_syncRoot)
                 {
                     while (true)
                     {
-                        slot = _slots.FirstOrDefault(s => !s.InUse);
-                        if (slot != null)
+                        for (int i = 0; i < _slots.Count; i++)
                         {
-                            slot.InUse = true;
-                            break;
+                            int idx = (_nextIndex + i) % _slots.Count;
+                            if (!_slots[idx].InUse)
+                            {
+                                slot = _slots[idx];
+                                _nextIndex = (idx + 1) % _slots.Count;
+                                slot.InUse = true;
+                                break;
+                            }
                         }
+                        if (slot != null) break;
 
                         var remainingMs = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
                         if (remainingMs <= 0) break;
@@ -124,14 +137,6 @@ namespace GxBrain.Nexus.Plugin
 
                 if (slot != null)
                 {
-                    // Directorio de trabajo PROPIO de este slot (no el de la KB compartido por el Chat).
-                    // Antes, todos los slots + el Chat leían/escribían el MISMO opencode.json para
-                    // rutear el puerto del servidor MCP dedicado de cada llamada — con 2+ agentes
-                    // corriendo en paralelo (caso real, 2026-07-28), el patch/restore de una llamada
-                    // pisaba el de otra en pleno vuelo y el modelo perdía la conexión a mitad de su
-                    // trabajo ("Unable to connect"). Con una copia aislada por slot, cada llamada de
-                    // agente de fondo parchea/restaura SU PROPIO archivo — nunca coincide con otro
-                    // slot, y el opencode.json de la KB queda intacto para el Chat.
                     var slotDir = Path.Combine(_gxBrainDir, ".agent-runtime", "slot" + slot.Port);
                     try
                     {
@@ -146,12 +151,14 @@ namespace GxBrain.Nexus.Plugin
                         slotDir = _gxBrainDir;
                     }
 
-                    if (slot.Runner == null)
+                    if (slot.Runner != null)
                     {
-                        slot.Runner = new OpenCodeServeRunner();
-                        slot.Runner.SetPort(slot.Port);
-                        slot.Client = new OpenCodeHttpClient(slot.Runner, null, slotDir);
+                        try { slot.Client?.Dispose(); } catch (Exception ex) { CoordLog.Warn($"[ServePool] Dispose client previo slot {slot.Port}: {ex.Message}"); }
+                        try { slot.Runner?.Dispose(); } catch (Exception ex) { CoordLog.Warn($"[ServePool] Dispose runner previo slot {slot.Port}: {ex.Message}"); }
                     }
+                    slot.Runner = new OpenCodeServeRunner();
+                    slot.Runner.SetPort(slot.Port);
+                    slot.Client = new OpenCodeHttpClient(slot.Runner, null, slotDir);
                     CoordLog.Info($"[ServePool] Slot puerto {slot.Port} adquirido.");
                 }
                 else

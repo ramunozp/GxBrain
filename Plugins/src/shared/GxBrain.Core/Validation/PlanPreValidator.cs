@@ -23,6 +23,18 @@ namespace GxBrain.Core.Validation
         private static readonly Regex AttributeAssignmentRx = new Regex(@"(\w+)\s*=",
             RegexOptions.Compiled);
 
+        // ── Comentarios GeneXus ──────────────────────────────────
+        // Comentarios multi-linea: /* ... */
+        // RegexOptions.Singleline: el punto (.) captura saltos de linea (\n, \r)
+        // El cuantificador lazy (*?) evita que un solo match se "coma" codigo entre bloques
+        private static readonly Regex BlockCommentRx = new Regex(@"/\*.*?\*/",
+            RegexOptions.Compiled | RegexOptions.Singleline);
+
+        // Comentarios single-line: // hasta fin de linea
+        // RegexOptions.Multiline: $ matchea fin de cada linea, no solo fin del string
+        private static readonly Regex LineCommentRx = new Regex(@"//.*$",
+            RegexOptions.Compiled | RegexOptions.Multiline);
+
         public static PreValidationResult Validate(
             List<ToolCallEntry> actions,
             IGxToolsWrapper toolsWrapper,
@@ -173,6 +185,7 @@ namespace GxBrain.Core.Validation
             IGxToolsWrapper tools, SessionContext session)
         {
             if (string.IsNullOrWhiteSpace(code)) return;
+            code = StripComments(code);
 
             foreach (Match m in NoAcceptRx.Matches(code))
             {
@@ -347,6 +360,19 @@ namespace GxBrain.Core.Validation
                 return;
             }
             result.Errors.RemoveAll(e => e.IsBlocking);
+        }
+
+        /// <summary>
+        /// Elimina comentarios GeneXus del codigo fuente antes de la validacion de referencias.
+        /// Orden de aplicacion: primero bloque (/* */), luego linea (//).
+        /// Esto garantiza que un // dentro de /* */ no sea tratado como comentario independiente.
+        /// </summary>
+        private static string StripComments(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return code;
+            code = BlockCommentRx.Replace(code, "");
+            code = LineCommentRx.Replace(code, "");
+            return code;
         }
 
         private static string ExtractHunksContent(string hunksJson)

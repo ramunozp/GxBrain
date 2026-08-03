@@ -177,12 +177,17 @@ namespace GxBrain.Sentinel.Execution
         {
             try
             {
+                Log.Debug($"[DryRun/Seed] get_transaction_levels sobre objeto REAL: realObjName='{realObjName}' tempName='{tempName}' session='{session?.SessionId}'");
                 var lr = _tools.Invoke("get_transaction_levels", new Dictionary<string, object>
                 {
                     { "objectName", realObjName },
                     { "objectType", objType }
                 }, session);
-                if (!lr.Success || lr.Data == null) return;
+                if (!lr.Success || lr.Data == null)
+                {
+                    Log.Warn($"[DryRun/Seed] get_transaction_levels('{realObjName}') falló: Success={lr.Success} Error={lr.Error}");
+                    return;
+                }
 
                 var loJ = lr.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(lr.Data));
                 var levels = loJ["levels"] as JArray;

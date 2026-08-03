@@ -25,6 +25,49 @@ Query VentasPorMes
 - `GROUP BY` y `ORDER BY` opcionales
 - No admite subconsultas complejas; para eso usar `DataProvider` + `For Each`
 
+### JOIN
+```
+Query VentasConCliente
+  SELECT
+      ClienteNombre,
+      VentaFecha,
+      VentaMonto
+  FROM Venta
+  INNER JOIN Cliente ON Cliente.ClienteId = Venta.ClienteId
+  WHERE VentaFecha >= Today() - 90
+  ORDER BY VentaFecha DESC
+```
+
+Tipos: `INNER JOIN`, `LEFT JOIN`, `RIGHT JOIN`.
+
+### HAVING (filtro post-agregación)
+```
+SELECT
+    ClienteNombre,
+    SUM(VentaMonto) as Total
+FROM Venta
+INNER JOIN Cliente ON Cliente.ClienteId = Venta.ClienteId
+GROUP BY ClienteNombre
+HAVING SUM(VentaMonto) >= 10000
+ORDER BY Total DESC
+```
+
+### Parámetros
+```
+Query VentasPorCliente
+  &pClienteId (Numeric)
+  SELECT VentaFecha, VentaMonto
+  FROM Venta
+  WHERE ClienteId = &pClienteId
+  ORDER BY VentaFecha DESC
+```
+Se invoca: `&resultado = VentasPorCliente(&pClienteId)`
+
+### UNION / DISTINCT
+- `UNION ALL` — une dos queries conservando duplicados
+- `UNION` — une dos queries eliminando duplicados
+- `SELECT DISTINCT` — elimina duplicados en el resultado
+
 ## Cuándo usar Query vs DataProvider
 - **Query**: cuando se necesita SQL declarativo puro, sin lógica de negocio
 - **DataProvider**: cuando se necesita lógica (If/Else, llamadas a Procedures, transformaciones)

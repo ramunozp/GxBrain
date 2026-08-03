@@ -37,3 +37,48 @@ Los BC operan dentro de una Unidad de Trabajo de GeneXus. Se necesita `Commit` e
 
 ## Relación con Transaction
 Un BC **no es un tipo independiente**. Es una Transaction con `BusinessComponent = true`. Para habilitarlo: `transaction.SetPropertyValue("idISBUSINESSCOMPONENT", true); transaction.Save();`
+
+## Ejemplos prácticos
+
+### Crear un registro nuevo
+```
+&cliente = new()                        // instanciar el BC
+&cliente.ClienteNombre = &nombre        // setear atributos
+&cliente.ClienteActivo = true
+
+If &cliente.Save()                      // Save() = INSERT (es nuevo)
+    Commit                              // confirmar transacción
+Else
+    For &err in &cliente.GetErrors()    // manejar errores
+        msg = &err.Description
+    EndFor
+    Rollback
+EndIf
+```
+
+### Cargar y modificar un registro existente
+```
+&cliente = new()
+If &cliente.Load(&ClienteId)            // Load() = SELECT por PK
+    &cliente.ClienteNombre = &nuevoNombre
+    If &cliente.Save()                  // Save() = UPDATE (ya existe)
+        Commit
+    Else
+        Rollback
+    EndIf
+Else
+    msg = 'Cliente no encontrado'
+EndIf
+```
+
+### Eliminar un registro
+```
+&cliente = new()
+If &cliente.Load(&ClienteId)
+    If &cliente.Delete()
+        Commit
+    Else
+        Rollback
+    EndIf
+EndIf
+```

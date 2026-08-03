@@ -59,6 +59,42 @@ La distinción entre atributos y variables es fundamental en GeneXus:
 | Indexable | Sí | No |
 | Referenciable | Desde cualquier objeto | Solo en el objeto actual |
 
+## Llaves primarias (PK) y foráneas (FK)
+
+### PK — Primary Key
+En una Transaction, la PK se marca con `*` en el atributo:
+```
+Transaction Cliente
+    ClienteId *           // ← PK
+    ClienteNombre
+    ClienteActivo
+```
+
+Atributos compuestos (PK de múltiples columnas):
+```
+Transaction Entrega
+    EntrId *              // PK compuesta
+    EmpresaTenantId *     // PK compuesta
+    EntrDireccion
+```
+
+### FK — Foreign Key
+GeneXus infiere la FK por **convención de nombres**: si un atributo se llama igual que la PK de otra Transaction, automáticamente es FK:
+```
+Transaction Venta
+    VentaId *
+    ClienteId             // FK → Transaction Cliente (porque ClienteId es PK de Cliente)
+    VentaFecha
+    VentaTotal
+```
+
+### Nullable
+Por defecto, los atributos de Transaction **no son nullable** (NOT NULL en BD). Para permitir nulos, usar la regla `NullAllowed`:
+```
+Rules
+    NullAllowed(VentaTotal);  // VentaTotal ahora acepta NULL en BD
+```
+
 ## Integración con el Stack de BD
 
 Cuando GeneXus genera la base de datos:

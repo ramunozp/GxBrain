@@ -16,9 +16,52 @@ EndEvent
 | Objeto | Eventos disponibles | Orden de ejecución |
 |--------|--------------------|--------------------|
 | WebPanel | Start, Load, Refresh, Accept, Cancel, `'<custom>'` | Start → Refresh → Load → eventos usuario |
-| Transaction | Start, After Trn, Exit, Insert, Update, Delete | Según ciclo de vida |
+| Transaction | Start, BeforeInsert, Insert, AfterInsert, BeforeUpdate, Update, AfterUpdate, BeforeDelete, Delete, AfterDelete, After Trn, Exit | Start → BeforeInsert → Insert → AfterInsert → After Trn (o BeforeUpdate→Update→AfterUpdate→After Trn, o BeforeDelete→Delete→AfterDelete→After Trn) → Exit |
 | Panel (Mobile) | ClientStart, Refresh, Back | ClientStart al inicializar |
 | Procedure | Sin eventos — usa bloque de código secuencial | — |
+
+## Ejemplos concretos
+
+### WebPanel
+```
+Event Start
+    &contador = 0
+EndEvent
+
+Event 'Buscar'
+    For Each Cliente
+        where ClienteNombre like &filtro
+        &resultados.Add(&clienteDto)
+    EndFor
+EndEvent
+```
+
+### Transaction
+```
+// Start: se ejecuta al abrir la transacción (antes que cualquier otro evento)
+Event Start
+    &modo = &Mode   // &Mode es 'INS', 'UPD', 'DLT' o 'DSP'
+    If &Mode = 'UPD'
+        &fechaModificacion = Today()
+    EndIf
+EndEvent
+
+// AfterInsert: se ejecuta DESPUÉS de grabar exitosamente un registro nuevo
+Event AfterInsert
+    // Registrar auditoría
+    &auditoriaId = &ClienteId
+    &auditoriaFecha = Now()
+    Call('RegistrarAuditoria', &auditoriaId, &auditoriaFecha)
+EndEvent
+
+// After Trn: se ejecuta después de cualquier operación exitosa (Insert/Update/Delete)
+Event After Trn
+    If &GxDBErr = 0
+        msg = 'Operación exitosa'
+        Call(RefreshGrid)
+    EndIf
+EndEvent
+```
 
 ## Qualifiers de contexto
 - `[WEB]` → solo interfaz web

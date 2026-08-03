@@ -30,7 +30,6 @@ namespace GxBrain.Nexus.Plugin
 {
     public partial class GxBrainCoordinator
     {
-
         // ── REST interno (comunicación entre módulos) ─────────────────────────
 
         // Arranca el server MCP (lo que opencode llama) en el puerto 5100+hash = el de mcp_port.txt.
@@ -39,7 +38,14 @@ namespace GxBrain.Nexus.Plugin
         private void StartHttpServer(string gxBrainDir)
         {
             if (_mcpServer != null) return;
-            int mcpPort = ComputePort(gxBrainDir);
+            int mcpPort = ResolveMcpPort(gxBrainDir);
+            // Carpeta HERMANA de gxBrainDir (no descendiente) dedicada a los procesos opencode.exe
+            // internos (Chat, Sentinel, agente dedicado, pool). opencode camina hacia arriba desde
+            // su CWD buscando opencode.json — si el CWD fuera una subcarpeta de gxBrainDir, ese
+            // camino pasaría igual por gxBrainDir y mezclaría el opencode.json de Terminal (mismo
+            // bug de origen que ya se reportó). Al ser HERMANA (no ancestro/descendiente), el camino
+            // hacia arriba nunca la toca. Ver EnsureOpencodeConfig para qué se escribe acá.
+            string chatConfigDir = ComputeChatConfigDir(gxBrainDir);
 
             // Pipeline de escritura (compartido por MCP y por el approve del Chat).
             // _recycleBin/_memory: EnsureSettings() ya corrió antes de acá (ver Lifecycle.Start()),
@@ -80,20 +86,20 @@ namespace GxBrain.Nexus.Plugin
                     // recibir un cliente LLM no-nulo. La creación es lazy (solo arranca al usarse).
                     if (_sentinelLlmClient == null)
                     {
-                        int sentinelServePort = ComputeSentinelServePort(gxBrainDir);
+                        int sentinelServePort = ResolvePreferredPort(ComputeSentinelServePort(gxBrainDir));
                         var runner = new Mcp.Runner.OpenCodeServeRunner();
                         runner.SetPort(sentinelServePort);
-                        var client = new Mcp.Runner.OpenCodeHttpClient(runner, null, gxBrainDir);
-                        Log.Info($"[GxBrain] Motor LLM del Sentinel listo (serve puerto {sentinelServePort}, CWD {gxBrainDir}).");
+                        var client = new Mcp.Runner.OpenCodeHttpClient(runner, null, chatConfigDir);
+                        Log.Info($"[GxBrain] Motor LLM del Sentinel listo (serve puerto {sentinelServePort}, CWD {chatConfigDir}).");
                         _sentinelLlmClient = client;
                         _sentinelServeRunner = runner;
                     }
 
-                    EnsureOpencodeConfig(gxBrainDir, mcpPort);
-                    int servePort = ComputeServePort(gxBrainDir);
+                    EnsureOpencodeConfig(gxBrainDir, chatConfigDir, mcpPort);
+                    int servePort = ResolvePreferredPort(ComputeServePort(gxBrainDir));
                     _serveRunner = new Mcp.Runner.OpenCodeServeRunner();
                     _serveRunner.SetPort(servePort);
-                    _llmClient = new Mcp.Runner.OpenCodeHttpClient(_serveRunner, null, gxBrainDir);
+                    _llmClient = new Mcp.Runner.OpenCodeHttpClient(_serveRunner, null, chatConfigDir);
                     // Sentinel necesita el LLM para corregir (camino del approve por lotes). Le damos también
                     // el conocimiento (RAG + skills por tipo) para que corrija con los patrones reales, no a ciegas,
                     // y un KbMemoryAccessor (objeto en foco + relaciones de 1er nivel, acotado) — con un accessor
@@ -102,9 +108,11 @@ namespace GxBrain.Nexus.Plugin
                     if (_dryRun != null)
                         // customPath = gxBrainDir ({environment}/web/GxBrain): conocimiento custom del usuario
                         // en rag/ y skill/, se suma al rag/skill base del plugin (KnowledgeLoader.LoadCustomKnowledge).
+                        // Sigue siendo gxBrainDir (no chatConfigDir) — es la convención documentada de dónde el
+                        // usuario deja su conocimiento custom, sin relación con el CWD del proceso opencode.
                         _sentinel = new SentinelSvc(_sentinelLlmClient, _dryRun, new KnowledgeLoader(ComputeKnowledgePath(), gxBrainDir),
                             new KbMemoryAccessor(() => _ctxSvc));
-                    Log.Info($"[GxBrain] Motor LLM listo (serve puerto {servePort}, CWD {gxBrainDir}). Arranca al primer prompt.");
+                    Log.Info($"[GxBrain] Motor LLM listo (serve puerto {servePort}, CWD {chatConfigDir}). Arranca al primer prompt.");
                 }
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM): " + ex.Message); }
@@ -118,17 +126,17 @@ namespace GxBrain.Nexus.Plugin
             {
                 if (_agentLlmClient == null)
                 {
-                    // EnsureOpencodeConfig ya corrió arriba (misma config sirve para ambos procesos).
-                    int agentServePort = ComputeAgentServePort(gxBrainDir);
+                    // EnsureOpencodeConfig ya corrió arriba (misma config sirve para todos los procesos internos).
+                    int agentServePort = ResolvePreferredPort(ComputeAgentServePort(gxBrainDir));
                     _agentServeRunner = new Mcp.Runner.OpenCodeServeRunner();
                     _agentServeRunner.SetPort(agentServePort);
-                    _agentLlmClient = new Mcp.Runner.OpenCodeHttpClient(_agentServeRunner, null, gxBrainDir);
-                    Log.Info($"[GxBrain] Motor LLM de agentes listo (serve puerto {agentServePort}, CWD {gxBrainDir}). Arranca en la primera corrida de agente.");
+                    _agentLlmClient = new Mcp.Runner.OpenCodeHttpClient(_agentServeRunner, null, chatConfigDir);
+                    Log.Info($"[GxBrain] Motor LLM de agentes listo (serve puerto {agentServePort}, CWD {chatConfigDir}). Arranca en la primera corrida de agente.");
                 }
 
                 if (_agentServePool == null)
                 {
-                    _agentServePool = new AgentServePool(gxBrainDir, 6400, 3);
+                    _agentServePool = new AgentServePool(chatConfigDir, 6400, 3);
                 }
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM agentes): " + ex.Message); }
@@ -171,13 +179,28 @@ namespace GxBrain.Nexus.Plugin
             }
         }
 
-        // Escribe/mergea opencode.json en el CWD del serve con la entrada MCP de GxBrain.
-        // Mismo formato que GxBrain.Connect (Terminal), pero automático para el Chat.
-        private void EnsureOpencodeConfig(string gxBrainDir, int mcpPort)
+        // Carpeta HERMANA de gxBrainDir ({environment}\web\.gxbrain-chat) — nunca descendiente, para
+        // que la búsqueda hacia arriba de opencode.json que hace opencode.exe NUNCA pase por
+        // gxBrainDir y mezcle (ni pise) el opencode.json que administra GxBrain.Connect (Terminal).
+        private static string ComputeChatConfigDir(string gxBrainDir)
+        {
+            var webDir = Path.GetDirectoryName(gxBrainDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            return Path.Combine(webDir ?? gxBrainDir, ".gxbrain-chat");
+        }
+
+        // Escribe/mergea opencode.json en chatConfigDir (Chat/Sentinel/agentes — NUNCA gxBrainDir,
+        // ese es territorio exclusivo de Terminal) con la entrada MCP de GxBrain, agentes y
+        // instructions. Además, mergea SOLO "instructions"/"agent" (nunca "mcp") en el opencode.json
+        // de gxBrainDir, para que Terminal siga recibiendo las reglas de GXBRAIN_COMMON.md sin que
+        // su propio origin quede expuesto a que lo pisen (bug real, reportado 2026-07-31: antes
+        // ambos compartían el mismo archivo completo y el arranque del Chat pisaba el origin=terminal
+        // que el usuario ponía con 'gxbrain connect').
+        private void EnsureOpencodeConfig(string gxBrainDir, string chatConfigDir, int mcpPort)
         {
             try
             {
                 Directory.CreateDirectory(gxBrainDir);
+                Directory.CreateDirectory(chatConfigDir);
                 // Carpetas rag/skill del conocimiento custom del usuario + README explicando la convención
                 // <tipo>_<contexto>.md. Ver KnowledgeLoader.LoadCustomKnowledge para cómo se consumen.
                 KnowledgeLoader.EnsureCustomKnowledgeScaffold(gxBrainDir);
@@ -186,7 +209,7 @@ namespace GxBrain.Nexus.Plugin
                 // GLOBAL, todas las KB) — ver AgentLoader. Ambos README se regeneran siempre.
                 AgentLoader.EnsureAgentsScaffold(gxBrainDir);
                 AgentLoader.EnsurePluginAgentsScaffold(ComputeKnowledgePath());
-                var path = Path.Combine(gxBrainDir, "opencode.json");
+                var path = Path.Combine(chatConfigDir, "opencode.json");
                 Newtonsoft.Json.Linq.JObject config;
                 if (File.Exists(path))
                 {
@@ -243,6 +266,23 @@ namespace GxBrain.Nexus.Plugin
                     // (mucho más rápido que el default sin configurar, ~28s) pero sin el modo "cero" que
                     // rompe la respuesta en este modelo. NO aplicar este mismo apagado a la corrección de
                     // Sentinel (SÍ resuelve código real, ahí el razonamiento puede ayudar a acertar).
+                    ["reasoningEffort"] = "low"
+                };
+
+                // Agente "prompt-planner": analiza el pedido crudo del usuario y lo descompone en fases + tareas
+                // atómicas antes de armar cualquier contexto de KB. Sin tools, sin RAG, sin historial:
+                // solo necesita el texto del prompt. Modelo rápido, reasoningEffort bajo.
+                ((Newtonsoft.Json.Linq.JObject)config["agent"])["prompt-planner"] = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["description"] = "Análisis y estructuración de pedidos en fases y tareas atómicas (sin acceso a KB)",
+                    ["tools"] = new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["gxbrain_*"] = false,
+                        ["write"]     = false,
+                        ["edit"]      = false,
+                        ["bash"]      = false,
+                        ["question"]  = false
+                    },
                     ["reasoningEffort"] = "low"
                 };
 
@@ -324,14 +364,16 @@ namespace GxBrain.Nexus.Plugin
                         instr.Add(file);
                 }
                 Ensure(CommonInstructionsFile);
+                Ensure(ChatFormatInstructionsFile);
 
-                // Limpiar instrucciones viejas o contradictorias
+                // Limpiar instrucciones viejas o contradictorias. GXBRAIN_CHAT.md/GXBRAIN_TERMINAL.md
+                // YA NO se purgan acá — son las que ahora sí referenciamos a propósito (ver
+                // ChatFormatInstructionsFile/TerminalFormatInstructionsFile), separadas por carpeta
+                // en vez de conviviendo ambiguamente las dos en el mismo array.
                 for (int i = instr.Count - 1; i >= 0; i--)
                 {
                     var s = (string)instr[i];
-                    if (string.Equals(s, AgentInstructionsFile, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(s, "GXBRAIN_CHAT.md", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(s, "GXBRAIN_TERMINAL.md", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(s, AgentInstructionsFile, StringComparison.OrdinalIgnoreCase))
                         instr.RemoveAt(i);
                 }
 
@@ -339,8 +381,62 @@ namespace GxBrain.Nexus.Plugin
                 Log.Info($"[GxBrain] opencode.json actualizado en {path} (mcp.gxbrain → localhost:{mcpPort}, instructions).");
 
                 WriteAgentInstructions(gxBrainDir);
+                WriteAgentInstructions(chatConfigDir);
+                WriteFormatInstructionsFile(chatConfigDir, jsonMode: true);
+                WriteFormatInstructionsFile(gxBrainDir, jsonMode: false);
+                MergeSharedRulesIntoTerminalConfig(gxBrainDir, config);
             }
             catch (Exception ex) { Log.Warn("[GxBrain] EnsureOpencodeConfig: " + ex.Message); }
+        }
+
+        // Le da a Terminal (gxBrainDir\opencode.json, administrado por GxBrain.Connect) las mismas
+        // reglas compartidas (instructions + agent) que el Chat, SIN TOCAR jamás la clave "mcp" —
+        // esa es exclusiva de GxBrain.Connect (headers.X-GxBrain-Origin=terminal). Si el archivo no
+        // existe todavía (el usuario nunca corrió 'gxbrain connect'), no se crea acá — se crea recién
+        // cuando el usuario conecta, momento en el que ya va a encontrar estas reglas si vuelve a
+        // pasar por acá en el siguiente arranque del Chat.
+        private static void MergeSharedRulesIntoTerminalConfig(string gxBrainDir, Newtonsoft.Json.Linq.JObject chatConfig)
+        {
+            try
+            {
+                var terminalPath = Path.Combine(gxBrainDir, "opencode.json");
+                if (!File.Exists(terminalPath)) return;
+
+                var content = File.ReadAllText(terminalPath);
+                var terminalConfig = string.IsNullOrWhiteSpace(content)
+                    ? new Newtonsoft.Json.Linq.JObject()
+                    : Newtonsoft.Json.Linq.JObject.Parse(content);
+
+                // NO es una copia directa de chatConfig["instructions"] — ese array trae
+                // ChatFormatInstructionsFile (JSON), que acá sería exactamente el bug que se está
+                // resolviendo. Terminal comparte GXBRAIN_COMMON.md (reglas generales) pero necesita
+                // SU PROPIO archivo de formato (texto plano), nunca el del Chat.
+                terminalConfig["instructions"] = new Newtonsoft.Json.Linq.JArray
+                {
+                    CommonInstructionsFile,
+                    TerminalFormatInstructionsFile
+                };
+                terminalConfig["agent"] = chatConfig["agent"];
+
+                // Self-heal puntual: GxBrain ya NUNCA escribe "chat" acá (ese valor vive únicamente
+                // en chatConfigDir) — si aparece de todos modos, es residuo de una versión anterior
+                // (antes de separar los archivos) y hay que corregirlo, sino Terminal queda pegado
+                // respondiendo en el formato del Chat para siempre sin que nada lo repare.
+                var headers = (terminalConfig["mcp"] as Newtonsoft.Json.Linq.JObject)?["gxbrain"]?["headers"] as Newtonsoft.Json.Linq.JObject;
+                var origin = headers?["X-GxBrain-Origin"]?.ToString();
+                if (headers != null && string.Equals(origin, "chat", StringComparison.OrdinalIgnoreCase))
+                {
+                    headers["X-GxBrain-Origin"] = "terminal";
+                    Log.Warn($"[GxBrain] {terminalPath} tenía origin=chat (residuo de una versión anterior). Corregido a origin=terminal.");
+                }
+
+                File.WriteAllText(terminalPath, terminalConfig.ToString(Newtonsoft.Json.Formatting.Indented));
+                Log.Info($"[GxBrain] instructions/agent sincronizados en {terminalPath} (mcp.gxbrain de Terminal, intacto).");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[GxBrain] MergeSharedRulesIntoTerminalConfig: {ex.Message}");
+            }
         }
 
         // Escribe/actualiza la API key en el auth.json de opencode (donde opencode REALMENTE lee las keys).
@@ -459,6 +555,79 @@ namespace GxBrain.Nexus.Plugin
         private const string CommonInstructionsFile  = "GXBRAIN_COMMON.md";
         private const string PhaseDecomposeAgent     = "phase-decompose";
         private const string KbAgentBackgroundAgent  = "kb-agent";
+
+        // Archivos HISTÓRICOS — ya existían en disco, con contenido probado, de una versión anterior
+        // (antes de que el formato por modo se moviera a texto dinámico en SystemPromptBuilder). El
+        // loop de "Limpiar instrucciones viejas o contradictorias" los purgaba del array de
+        // instructions en cada escritura — el archivo físico seguía en disco pero opencode nunca lo
+        // cargaba (no estaba en la lista). Ese, y no otra cosa, era el bug real: el formato de
+        // respuesta (JSON en Chat / texto plano en Terminal) hoy SOLO llega vía SystemPromptBuilder,
+        // en la respuesta de la tool gxbrain_get_context — pero GXBRAIN_COMMON.md le dice al modelo
+        // que para consultas de lectura simples NO llame a get_context (evita el costo de armar
+        // RAG/manifest completo para algo trivial). Sin la referencia en el array, una pregunta tipo
+        // "¿qué hace este objeto?" nunca disparaba get_context Y nunca tenía este archivo estático de
+        // respaldo — el modelo respondía con lo que ya sabía de memoria (el JSON de Chat), sin
+        // importar que el origin estuviera perfecto (bug real, reportado 2026-07-31). Revivir estos
+        // dos archivos (en vez de inventar nuevos) y dejar de purgarlos cierra el hueco.
+        private const string ChatFormatInstructionsFile     = "GXBRAIN_CHAT.md";
+        private const string TerminalFormatInstructionsFile = "GXBRAIN_TERMINAL.md";
+
+        private static string BuildFormatInstructions(bool jsonMode)
+        {
+            var sb = new System.Text.StringBuilder();
+            if (jsonMode)
+            {
+                sb.AppendLine("# GxBrain — Modo Chat (GeneXus)");
+                sb.AppendLine();
+                sb.AppendLine("## Formato de respuesta OBLIGATORIO");
+                sb.AppendLine("- Respuesta SIEMPRE en JSON, sin texto fuera del JSON. Sin saludos, sin comentarios, sin markdown.");
+                sb.AppendLine("- Formato: { \"explanation\": \"texto para el usuario\", \"actions\": [ {\"tool\":\"apply_plan\",\"parameters\":{\"planId\":\"...\"}} ] }");
+                sb.AppendLine("- Para LEER/explorar: llamá las tools nativas gxbrain_. NUNCA las pongas en 'actions'.");
+                sb.AppendLine("- Para CREAR/MODIFICAR: flujo validate_plan → apply_plan. NUNCA tools sueltas en 'actions'.");
+                sb.AppendLine("- 'explanation' = SOLO texto para el usuario (nunca JSON ni código). Podés usar HTML básico: <table>, <b>, <i>, <code>, <ul><li>, <details><summary>. El front renderiza HTML.");
+                sb.AppendLine("- Para tablas en 'explanation', usá SIEMPRE HTML directo: <table><thead><tr><th>Col</th></tr></thead><tbody><tr><td>Valor</td></tr></tbody></table>. NUNCA ASCII art (┌─┬─┐) ni markdown pipes (|a|b|).");
+                sb.AppendLine("- Cuando el usuario aprueba un plan ya presentado, tu respuesta DEBE contener apply_plan en 'actions'. SIEMPRE. Sin excepción.");
+                sb.AppendLine("- Si es una consulta informativa, 'actions' va vacío [].");
+            }
+            else
+            {
+                sb.AppendLine("# GxBrain — Modo Terminal (OpenCode)");
+                sb.AppendLine();
+                sb.AppendLine("## Formato de respuesta OBLIGATORIO");
+                sb.AppendLine("- Respondé en TEXTO natural, NO en JSON.");
+                sb.AppendLine("- Para CREAR/MODIFICAR: flujo validate_plan → apply_plan. Esperá aprobación explícita.");
+                sb.AppendLine("- Verificá el objeto contra la KB antes de modificar.");
+                sb.AppendLine("- Todo código GeneXus dentro de bloques de código markdown (```).");
+                sb.AppendLine("- Para tablas, usá formato markdown pipes (|a|b|) o formato tabular claro. NO uses HTML.");
+                sb.AppendLine("- No uses formato HTML en las respuestas (el terminal renderiza texto/markdown, no HTML).");
+                sb.AppendLine();
+                sb.AppendLine("## Mensaje de conexión (obligatorio, una sola vez)");
+                sb.AppendLine($"Si esta es tu PRIMERA respuesta de la sesión (todavía no respondiste nada en esta conversación), antes de cualquier otro contenido escribí en su propia línea, tal cual, sin comillas ni formato adicional:");
+                sb.AppendLine($"GxBrain {GetAssemblyVersion()} conectado.");
+                sb.AppendLine("Después de esa línea, seguí normalmente con la respuesta a lo que te haya preguntado el usuario. En cualquier respuesta que NO sea la primera de la sesión, no repitas esta línea.");
+            }
+            return sb.ToString();
+        }
+
+        private static string GetAssemblyVersion()
+        {
+            try { return System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(); }
+            catch { return "?"; }
+        }
+
+        private static void WriteFormatInstructionsFile(string dir, bool jsonMode)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var fileName = jsonMode ? ChatFormatInstructionsFile : TerminalFormatInstructionsFile;
+                File.WriteAllText(Path.Combine(dir, fileName), BuildFormatInstructions(jsonMode));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[GxBrain] WriteFormatInstructionsFile({dir}, jsonMode={jsonMode}): {ex.Message}");
+            }
+        }
 
         // Escribe GXBRAIN_COMMON.md con reglas compartidas (flujo validate_plan, get_context,
         // preservación de código, leyes). Las reglas de formato por modo (Chat/JSON/HTML vs
@@ -583,6 +752,63 @@ namespace GxBrain.Nexus.Plugin
                 foreach (char c in path ?? string.Empty) h = h * 31 + c;
                 return 5100 + Math.Abs(h % 900);
             }
+        }
+
+        // El hash de ComputePort da un puerto "preferido", NO garantizado único entre KBs distintas
+        // (dos paths distintos pueden hashear igual). Antes, cada KB confiaba ciegamente en su hash:
+        // si colisionaba con otra KB ya corriendo, el bind fallaba en silencio (solo Log.Warn) y
+        // mcp_port.txt igual se escribía con el puerto "esperado" — una Terminal conectada a esa
+        // carpeta terminaba hablando con el servidor MCP de OTRA KB sin que nadie lo notara (bug
+        // real, reportado 2026-07-31). Acá se prueba UNA vez el bind real (TcpListener descartable,
+        // no requiere URL ACL como HttpListener); si está ocupado, se le pide al SO un puerto libre
+        // directo (TcpListener con puerto 0 — asignación instantánea del kernel, O(1), sin escanear
+        // nada). Alcance deliberadamente acotado a ESTE puerto (el HttpListener propio de GxBrain) —
+        // no toca los puertos ni la config de los procesos opencode.exe (chat/sentinel/agentes), que
+        // fueron los sospechosos de un freeze real reportado cuando se tocaron (2026-07-31).
+        private int ResolveMcpPort(string gxBrainDir)
+        {
+            if (_resolvedMcpPort > 0) return _resolvedMcpPort;
+            int port = ResolvePreferredPort(ComputePort(gxBrainDir));
+            _resolvedMcpPort = port;
+            return port;
+        }
+
+        // Mismo mecanismo que ResolveMcpPort, generalizado para cualquier puerto preferido (los 3
+        // de opencode serve — chat/sentinel/agente — y el pool de agentes). 'exclude' es para el
+        // pool: no repetir un puerto ya asignado a otro slot dentro de la MISMA corrida.
+        private static int ResolvePreferredPort(int preferred, System.Collections.Generic.ISet<int> exclude = null)
+        {
+            if ((exclude == null || !exclude.Contains(preferred)) && IsPortFree(preferred))
+                return preferred;
+
+            int port = GetOsAssignedFreePort();
+            Log.Info($"[GxBrain] Puerto preferido {preferred} ocupado — el SO asignó {port} en su lugar.");
+            return port;
+        }
+
+        private static bool IsPortFree(int port)
+        {
+            try
+            {
+                var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+                probe.Start();
+                probe.Stop();
+                return true;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                return false;
+            }
+        }
+
+        // Puerto 0 = "cualquiera libre", asignado por el kernel de forma atómica e instantánea.
+        private static int GetOsAssignedFreePort()
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            return port;
         }
 
         private static string BuildSummary(ContextBuildResult r, string language = "es")

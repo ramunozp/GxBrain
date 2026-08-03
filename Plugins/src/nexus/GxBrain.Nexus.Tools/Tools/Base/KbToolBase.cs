@@ -16,6 +16,7 @@ namespace GxBrain.Nexus.Tools.Tools.Base
     public abstract class KbToolBase : IKbTool
     {
         protected readonly GxLogger Log;
+        private static readonly GxLogger StaticLog = GxLogger.For(typeof(KbToolBase));
 
         protected KbToolBase()
         {
@@ -359,7 +360,39 @@ namespace GxBrain.Nexus.Tools.Tools.Base
                 if (!DerivedObjectTypes.IsDerived(o)) return o;
                 if (fallback == null) fallback = o;
             }
+            if (fallback == null)
+            {
+                var all = model.Objects.GetAll().ToList();
+                var top10 = string.Join(", ", all.Take(10).Select(o => $"{o.Name}({o.Type})"));
+                StaticLog.Warn($"[FindObject] No encontrado '{name}' tipo='{type}' — total objetos en modelo: {all.Count}. Primeros 10: [{top10}]");
+            }
             return fallback;
+        }
+
+        // Devuelve la referencia VIVA del KBObject si el documento está abierto en el editor
+        // (doc.Object). Si no está abierto, usa FindObject del modelo cacheado. Esto resuelve
+        // el problema de stale cache: DesignModel.Objects no se refresca después de Save(),
+        // pero doc.Object del editor sí refleja los cambios guardados.
+        protected static KBObject GetLiveKbObject(KBModel model, string name, string type)
+        {
+            var obj = FindObject(model, name, type);
+            if (obj == null) return null;
+
+            try
+            {
+                if (UIServices.DocumentManager != null &&
+                    UIServices.DocumentManager.IsOpenDocument(obj, out var doc) &&
+                    doc?.Object is KBObject liveObj)
+                {
+                    return liveObj;
+                }
+            }
+            catch (Exception ex)
+            {
+                StaticLog.Warn($"[GetLiveKbObject] Error al consultar el documento abierto para '{name}' ({type}): {ex.Message}");
+            }
+
+            return obj;
         }
 
         // ── Descripción de acción para el plan (visible al usuario) ───────────

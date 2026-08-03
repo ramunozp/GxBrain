@@ -1,33 +1,56 @@
 ﻿<!-- creado por RAMP -->
-# DataProvider en GeneXus: Fundamentos Teóricos
+# DataProvider en GeneXus
 
 ## ¿Qué es un DataProvider?
+Un DataProvider es un objeto declarativo que define consultas de datos. GeneXus genera automáticamente el código SQL a partir de su definición.
 
-Un DataProvider es un objeto de GeneXus que permite definir consultas de datos de forma declarativa, similar a SQL pero integrado directamente en el lenguaje GeneXus. En lugar de escribir procedimientos imperativos que iteran sobre registros, un DataProvider especifica qué datos se desean obtener y GeneXus genera el código de acceso necesario.
+## Ejemplos concretos
 
-## Principios Fundamentales
+### DataProvider simple (salida plana)
+```
+DataProvider ListaVentas
+{
+    VentaId
+    VentaFecha
+    ClienteNombre
+    VentaTotal
+    foreach Ventas
+        where VentaFecha >= Today() - 30
+        order VentaFecha desc
+        VentaTotal >= 1000
+    endforeach
+}
+```
 
-### Programación Declarativa vs Imperativa
+### DataProvider con salida a SDT (jerárquico)
+```
+DataProvider VentasPorCliente
+{
+    Cliente
+    {
+        ClienteId = ClienteId
+        ClienteNombre = ClienteNombre
+        TotalVentas = sum(VentaTotal)
+        foreach Ventas
+            where ClienteId = ClienteId
+        endforeach
+    }
+}
+```
 
-Los DataProviders representan un enfoque declarativo para el acceso a datos:
-- **Imperativo**: Describe *cómo* obtener los datos (iterar, filtrar, acumular)
-- **Declarativo**: Describe *qué* datos se desean obtener (condiciones, ordenamiento, agrupación)
-
-Esta abstracción permite que el desarrollador se enfoque en el resultado deseado plutôt que en el mecanismo de obtención.
-
-### Integración con el Lenguaje GeneXus
-
-Los DataProviders están profundamente integrados en el lenguaje GeneXus:
-- Utilizan la misma sintaxis de condiciones que Rules y Triggers
-- Pueden referirse directamente a atributos de transacciones y variables
-- El resultado puede ser asignado directamente a variables, SDTs o utilizado en expresiones
-- Se benefician del mismo control de tipos y validación que el resto del lenguaje
-
-## Componentes de un DataProvider
-
-### Especificación de Resultados
-
-Un DataProvider define exactamente qué datos se desean obtener:
+### DataProvider con parámetros de entrada
+```
+DataProvider BuscarClientes
+{
+    ClienteId
+    ClienteNombre
+    foreach Clientes
+        where ClienteNombre like &pFiltro + '%'
+        order ClienteNombre
+    endforeach
+}
+```
+Se invoca: `&resultados = BuscarClientes(&pFiltro)`
 - Atributos específicos de una o más transacciones
 - Expresiones calculadas (sumas, promedios, concatenaciones, etc.)
 - Valores constantes o de variables
