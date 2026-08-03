@@ -75,7 +75,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (model == null)
                     return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
-                var obj = FindObject(model, name, type);
+                var obj = GetLiveKbObject(model, name, type);
                 if (obj == null)
                     return ToolResult.Fail($"Objeto '{name}' no encontrado en la KB.");
 

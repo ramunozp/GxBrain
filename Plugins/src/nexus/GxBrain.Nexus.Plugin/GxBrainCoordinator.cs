@@ -48,6 +48,11 @@ namespace GxBrain.Nexus.Plugin
         private string _lastDetail = "Preparando el contexto de la KB…";
         private readonly int _refreshHours = 1;   // KnowledgeTtlHours (default 1h)
         private string _mcpPortFile;
+        // Puerto MCP realmente bindeado (no el "preferido" por hash) — resuelto una vez en
+        // WriteMcpPortFile y reutilizado por StartHttpServer para que ambos coincidan siempre.
+        // Ver ResolveMcpPort en GxBrainCoordinator.OpenCode.cs. Alcance acotado a ESTE puerto
+        // únicamente — no toca los procesos opencode.exe ni sus puertos/config.
+        private int _resolvedMcpPort;
 
         // Listas de tools (derivadas del ToolRegistry) y tono para la "ley".
         private System.Collections.Generic.List<string> _readTools = new System.Collections.Generic.List<string>();

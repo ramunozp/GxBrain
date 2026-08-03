@@ -630,6 +630,8 @@ namespace GxBrain.Sentinel.Execution
                         var r = _tools.Invoke(tool, pars, session);
                         if (!r.Success)
                         {
+                            var rawObjName = pars.TryGetValue("objectName", out var on) && on != null ? on.ToString() : "?";
+                            Log.Warn($"[DryRun/ToolError] tool='{tool}' objectName='{rawObjName}' tempName='{tempName}' realName='{objName}' error CRUDO: {r.Error}");
                             var errMsg = SanitizeTempName(r.Error, tempName, objName);
                             if (!IsDerivedFromPriorError(errMsg, result.Errores))
                                 result.Errores.Add($"{objType}:{objName}: {errMsg}");

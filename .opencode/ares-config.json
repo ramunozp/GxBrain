@@ -1,0 +1,7 @@
+{
+  "strong_model": "opencode-go/deepseek-v4-pro",
+  "fast_model": "opencode-go/deepseek-v4-flash",
+  "agents_strong": ["ares-orchestrator","ares-product-manager","ares-tech-lead","ares-analyst","ares-researcher","ares-architect","ares-dev","ares-qa"],
+  "agents_fast": ["ares-support","ares-auditor","ares-writer"],
+  "version": "3.0.0"
+}

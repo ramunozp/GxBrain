@@ -1,6 +1,6 @@
 ﻿<!-- creado por RAMP -->
 ---
-depends_on: [genexus-attribute-rag.md, genexus-events-rag.md, genexus-formula-rag.md]
+depends_on: [genexus-attribute-rag.md, genexus-events-rag.md, genexus-formula-rag.md, genexus-rules-rag.md]
 ---
 # Transaction RAG — GeneXus
 
@@ -43,6 +43,8 @@ Endfor
 ```
 
 El nombre a usar en el `For Each` anidado es el `levelName` que devuelve `get_transaction_levels` (NO el `associatedTable`). Confirmar SIEMPRE con `get_transaction_levels` antes de escribir este patrón.
+
+**CRÍTICO: NUNCA uses el nombre de tabla física** (el campo `table` o `associatedTable` de las tools) directamente en un `For Each`. Ese nombre (ej. `InvoiceLine`, `AsignacionViajeEntregas`) es el nombre de la tabla en base de datos y GeneXus lo rechazará con el error `'<tableName>' is not a transaction or transaction level`. Usá siempre el nombre de Transaction (`Invoice`) o la notación con punto (`Invoice.Line`).
 
 ## Convenciones
 - PK: `<TransactionName>Id*` (AUTOMÁTICA e INMUTABLE — NUNCA la agregues ni la remuevas)

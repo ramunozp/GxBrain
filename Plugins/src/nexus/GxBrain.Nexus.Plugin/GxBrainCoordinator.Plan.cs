@@ -32,10 +32,13 @@ namespace GxBrain.Nexus.Plugin
     {
         private string ValidatePlanForTerminal(string argsJson, string callerOrigin = null)
         {
+            var swTotal = System.Diagnostics.Stopwatch.StartNew();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 EnsureSettings();
                 var actions = ExtractActionsFromArgs(argsJson);
+                Log.Info($"[GxBrain/Perf] ValidatePlanForTerminal: ExtractActionsFromArgs → {sw.ElapsedMilliseconds}ms ({actions.Count} acciones)");
                 if (actions.Count == 0)
                     return Msg.NoActionsToValidate(_language);
 
@@ -87,9 +90,11 @@ namespace GxBrain.Nexus.Plugin
                             string.Join(", ", _phaseOrch?.CurrentPhase?.ObjectNames ?? new System.Collections.Generic.List<string>()));
                 }
 
+                sw.Restart();
                 var vc        = ValidateAndCorrect(actions, "");
                 var corrected = vc.Item1;
                 var expl      = vc.Item2;
+                Log.Info($"[GxBrain/Perf] ValidatePlanForTerminal: ValidateAndCorrect → {sw.ElapsedMilliseconds}ms (acciones corregidas={corrected.Count})");
 
                 if (corrected.Count == 0)
                     return Msg.PlanRejected(_language, expl);
@@ -125,6 +130,7 @@ namespace GxBrain.Nexus.Plugin
                            "NO preguntes, NO esperes aprobación — las acciones se aplican directo.";
                 }
 
+                sw.Restart();
                 var sb = new System.Text.StringBuilder();
                 sb.AppendLine("=== PARA EL USUARIO (mostrar tal cual) ===");
                 sb.AppendLine("planId: " + planId);
@@ -171,6 +177,8 @@ namespace GxBrain.Nexus.Plugin
                 }
                 sb.AppendLine();
                 sb.AppendLine("Si el usuario aprueba, action: aplicar el plan con planId=\"" + planId + "\". Si rechaza, no hagas nada.");
+
+                Log.Info($"[GxBrain/Perf] ValidatePlanForTerminal: BuildResponse → {sw.ElapsedMilliseconds}ms | TOTAL={swTotal.ElapsedMilliseconds}ms");
                 return sb.ToString();
             }
             catch (Exception ex)

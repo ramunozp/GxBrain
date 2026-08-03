@@ -24,7 +24,7 @@ namespace GxBrain.Core.Localization
                 ["loadingModels"] = Pick("Cargando modelos...", "Loading models...", "Carregando modelos..."),
                 ["configTitle"] = Pick("⚙ Configuración", "⚙ Settings", "⚙ Configurações"),
                 ["save"] = Pick("Guardar", "Save", "Salvar"),
-                ["agentModel"] = Pick("Modelo del Agente", "Agent Model", "Modelo do Agente"),
+                ["agentModel"] = Pick("Modelo del Agente (debe ser un modelo rápido)", "Agent Model (must be a fast model)", "Modelo do Agente (deve ser um modelo rápido)"),
                 ["loading"] = Pick("Cargando...", "Loading...", "Carregando..."),
                 ["agentDesc"] = Pick("Ejecuta acciones sobre la KB", "Executes actions on the KB", "Executa ações na KB"),
                 ["responseTone"] = Pick("Tono de Respuesta", "Response Tone", "Tom de Resposta"),

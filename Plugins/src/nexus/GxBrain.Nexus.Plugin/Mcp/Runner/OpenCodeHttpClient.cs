@@ -61,6 +61,9 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             }
             try { cts.Cancel(); }
             catch (ObjectDisposedException) { return false; }
+
+            lock (_sessionLock) { _activeRunCts.Remove(key); }
+
             Log.Info($"[HttpClient] CancelRun solicitado para sesión '{key}'.");
 
             // cts.Cancel() SOLO corta nuestra espera local (el POST /session/.../message que

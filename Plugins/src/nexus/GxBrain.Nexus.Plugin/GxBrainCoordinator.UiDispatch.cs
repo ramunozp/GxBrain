@@ -83,6 +83,8 @@ namespace GxBrain.Nexus.Plugin
             System.Collections.Generic.List<ToolCallEntry> actions, string explanation,
             System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
+            var swTotal = System.Diagnostics.Stopwatch.StartNew();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             _lastValidateAndCorrectDryRun = null;
             if (_dryRun == null) return (actions, explanation, null);
 
@@ -92,6 +94,7 @@ namespace GxBrain.Nexus.Plugin
             if (_toolsWrapper != null)
             {
                 var preCheck = PlanPreValidator.Validate(actions, _toolsWrapper, _session);
+                Log.Info($"[GxBrain/Perf] ValidateAndCorrect: PlanPreValidator → {sw.ElapsedMilliseconds}ms (blocking={preCheck.HasBlockingErrors}, stripped={preCheck.ActionsToStrip.Count})");
 
                 // Descarte silencioso de acciones con patrón 100% determinístico (ej. PK
                 // auto-generada) — pedido explícito del usuario (2026-07-29): en vez de rechazar
@@ -131,8 +134,10 @@ namespace GxBrain.Nexus.Plugin
                 }
             }
 
+            sw.Restart();
             var dry = _dryRun.ValidateStrong(_session, actions, cancellationToken: cancellationToken);   // crea objeto temporal y valida el plan completo
-            if (dry.Executable) { _lastValidateAndCorrectDryRun = dry; return (actions, explanation, null); }
+            Log.Info($"[GxBrain/Perf] ValidateAndCorrect: DryRun.ValidateStrong → {sw.ElapsedMilliseconds}ms (executable={dry.Executable}, errores={dry.Errores?.Count ?? 0})");
+            if (dry.Executable) { _lastValidateAndCorrectDryRun = dry; Log.Info($"[GxBrain/Perf] ValidateAndCorrect: TOTAL={swTotal.ElapsedMilliseconds}ms (DryRun pasó directo)"); return (actions, explanation, null); }
 
             if (_sentinel != null)
             {
@@ -144,9 +149,11 @@ namespace GxBrain.Nexus.Plugin
                 string kbLimitsHint = null;
                 try { kbLimitsHint = KbToolBase.BuildKbLimitsContextBlock(); }
                 catch (Exception ex) { Log.Warn("[GxBrain] BuildKbLimitsContextBlock falló en ValidateAndCorrect: " + ex.Message); }
+                sw.Restart();
                 var refined = _sentinel.Refine(_session, BuildActionsResponse(explanation, actions), objectType, agentModel,
                     onProgress: text => PostSentinelProgress(text), knownFailedDryRun: dry, kbLimitsHint: kbLimitsHint,
                     cancellationToken: cancellationToken);
+                Log.Info($"[GxBrain/Perf] ValidateAndCorrect: Sentinel.Refine → {sw.ElapsedMilliseconds}ms (valid={refined.IsValid}, cycles={refined.CyclesUsed})");
                 if (refined.IsValid)
                 {
                     _lastValidateAndCorrectDryRun = refined.FinalDryRun;
@@ -158,6 +165,7 @@ namespace GxBrain.Nexus.Plugin
                 }
             }
             // No se pudo corregir → no ofrecer un plan roto.
+            Log.Info($"[GxBrain/Perf] ValidateAndCorrect: TOTAL={swTotal.ElapsedMilliseconds}ms (rechazado)");
             return (new System.Collections.Generic.List<ToolCallEntry>(),
                     explanation + "\n\n⚠️ El plan no pasó la validación de GeneXus: " + string.Join(" | ", dry.Errores),
                     null);

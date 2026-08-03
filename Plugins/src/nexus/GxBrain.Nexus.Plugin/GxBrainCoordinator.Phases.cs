@@ -627,7 +627,11 @@ namespace GxBrain.Nexus.Plugin
                 ? ""
                 : "\n\nDetalle EXACTO pedido por el usuario para los objetos de esta fase (usar tal cual, " +
                   "no inventar ni omitir campos): " + phase.RequestedDetails;
-            var phasePrompt = $"[FASE {phase.Number}/{_phaseOrch.TotalPhases}] {phase.Description}" + objectsLine +
+            var tasksLine = phase.Tasks != null && phase.Tasks.Count > 0
+                ? "\n\nTareas de esta fase (dividí tu plan en estos pasos):\n" +
+                  string.Join("\n", phase.Tasks.Select(t => $"  {t.Number}. {t.Description} [{t.Action}]"))
+                : "";
+            var phasePrompt = $"[FASE {phase.Number}/{_phaseOrch.TotalPhases}] {phase.Description}" + tasksLine + objectsLine +
                 nameLimitBlock + scopeLine + requestedDetailsLine +
                 (string.IsNullOrEmpty(prevCtx) ? "" : "\n\nFases anteriores completadas:\n" + prevCtx) +
                 "\n\nIMPORTANTE: el usuario YA aprobó el plan de fases completo al confirmar la tarjeta — " +
@@ -1089,6 +1093,49 @@ namespace GxBrain.Nexus.Plugin
                 Log.Warn("[GxBrain/Phase] DecomposeIntoPhases falló: " + ex);
                 return null;
             }
+        }
+
+        private void TryEnrichPhasesWithTasks(System.Collections.Generic.List<PhaseDefinition> phases, string originalPrompt)
+        {
+            if (phases == null || phases.Count == 0 || string.IsNullOrWhiteSpace(originalPrompt)) return;
+            try
+            {
+                var plannerPrompt = Cortex.Context.PromptPlanner.BuildPlannerPrompt(originalPrompt);
+                var opts = new LlmRunOptions
+                {
+                    SessionId = (_chatSessionId ?? _session.SessionId) + "::task-planner::" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                    AgentType = Cortex.Context.PromptPlanner.PlannerAgentType,
+                    Model = _agentModel ?? _model,
+                    Purpose = "task-planner",
+                    TimeoutSeconds = 15
+                };
+                var resp = _llmClient.Run(opts, plannerPrompt);
+                var raw = resp?.Explanation ?? "";
+                if (string.IsNullOrWhiteSpace(raw)) return;
+
+                var startIdx = raw.IndexOf('{');
+                var endIdx = raw.LastIndexOf('}');
+                if (startIdx < 0 || endIdx <= startIdx) return;
+                var json = raw.Substring(startIdx, endIdx - startIdx + 1);
+                var planned = Newtonsoft.Json.JsonConvert.DeserializeObject<GxBrain.Core.Models.StructuredPrompt>(json);
+                if (planned?.Phases == null || planned.Phases.Count == 0) return;
+
+                foreach (var pp in planned.Phases)
+                {
+                    var phase = phases.FirstOrDefault(p => p.Number == pp.Number);
+                    if (phase == null || pp.Tasks == null || pp.Tasks.Count == 0) continue;
+                    phase.Tasks = pp.Tasks.Select(t => new Mcp.Execution.PhaseTaskDefinition
+                    {
+                        Number = t.Number,
+                        Description = t.Description,
+                        Action = t.Action,
+                        ObjectName = t.ObjectName,
+                        ObjectType = t.ObjectType
+                    }).ToList();
+                }
+                Log.Info($"[GxBrain/Phase] Fases enriquecidas con {planned.Phases.Sum(p => p.Tasks?.Count ?? 0)} tareas del planner.");
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain/Phase] TryEnrichPhasesWithTasks: " + ex.Message); }
         }
 
         // Devuelve un mensaje de error si el motor de IA no está listo (sin modelo / serve no iniciado);

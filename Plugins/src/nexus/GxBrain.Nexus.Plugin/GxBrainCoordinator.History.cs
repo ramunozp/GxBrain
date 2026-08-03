@@ -56,16 +56,69 @@ namespace GxBrain.Nexus.Plugin
         // para sobrevivir al reset de la sesión de opencode, ahora también fuente del Historial.
         // Si todavía no hay resumen (sesión nueva, primer turno), cae al último prompt persistido solo
         // como continuidad mínima.
-        private string BuildRecentHistoryBlock()
+        // Si se pasa 'prompt', el resumen se filtra con HistoryFilter para retener solo lo relevante
+        // al pedido actual (usa el modelo rápido de agentes, sin contexto de KB).
+        private string BuildRecentHistoryBlock(string prompt = null)
         {
             if (_llmClient != null)
             {
                 var summary = _llmClient.GetSessionSummary(_chatSessionId);
-                if (!string.IsNullOrWhiteSpace(summary)) return summary.Trim();
+                if (!string.IsNullOrWhiteSpace(summary))
+                {
+                    var raw = summary.Trim();
+                    if (!string.IsNullOrWhiteSpace(prompt))
+                    {
+                        var filtered = FilterHistoryBlock(raw, prompt);
+                        return filtered ?? raw;
+                    }
+                    return raw;
+                }
             }
 
             var lastPrompt = GetLastUserPromptText();
             return string.IsNullOrWhiteSpace(lastPrompt) ? null : "Usuario: " + lastPrompt;
+        }
+
+        private string FilterHistoryBlock(string summary, string userPrompt)
+        {
+            if (_llmClient == null || string.IsNullOrWhiteSpace(summary) || string.IsNullOrWhiteSpace(userPrompt))
+                return null;
+            try
+            {
+                var filterPrompt = Cortex.Context.HistoryFilter.BuildFilterPrompt(summary, userPrompt);
+                var runOpts = new LlmRunOptions
+                {
+                    SessionId = (_chatSessionId ?? _session.SessionId) + "::history-filter",
+                    AgentType = Cortex.Context.PromptPlanner.PlannerAgentType,
+                    Model = _agentModel ?? _model,
+                    Purpose = "history-filter",
+                    TimeoutSeconds = 10
+                };
+                var resp = _llmClient.Run(runOpts, filterPrompt);
+                var raw = resp?.Explanation ?? "";
+                if (string.IsNullOrWhiteSpace(raw)) return null;
+                var parsed = TryExtractLlmText(raw);
+                return Cortex.Context.HistoryFilter.ParseFilterResponse(parsed);
+            }
+            catch (Exception ex) { Log.Warn("[GxBrain] FilterHistoryBlock: " + ex.Message); return null; }
+        }
+
+        private static string TryExtractLlmText(string rawResponse)
+        {
+            if (string.IsNullOrWhiteSpace(rawResponse)) return null;
+            var trimmed = rawResponse.Trim();
+            if (!trimmed.StartsWith("{"))
+                return trimmed;
+            try
+            {
+                var jo = Newtonsoft.Json.Linq.JObject.Parse(trimmed);
+                var expl = jo.Value<string>("explanation");
+                if (!string.IsNullOrWhiteSpace(expl)) return expl;
+                var resp = jo.Value<string>("response");
+                if (!string.IsNullOrWhiteSpace(resp)) return resp;
+                return rawResponse;
+            }
+            catch { return rawResponse; }
         }
 
         // Guarda un turno (pregunta + respuesta) en el historial de la sesión persistente.

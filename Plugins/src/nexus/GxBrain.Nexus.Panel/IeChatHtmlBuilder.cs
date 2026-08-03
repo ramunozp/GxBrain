@@ -261,7 +261,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("<input type='password' id='chatApiKey' class='mInput' placeholder='API key...'/>");
             s.Append("<button id='saveChatKeyBtn' class='mBtn' onclick='saveKeyForChat()' style='font-size:11px;padding:4px 8px'>Guardar</button></div>");
 
-            s.Append("<div class='mSection'><label id='agentModelLbl'>Modelo del Agente</label>");
+            s.Append("<div class='mSection'><label id='agentModelLbl'>Modelo del Agente (debe ser un modelo r&#225;pido)</label>"); // valor inicial; applyPanelLabels lo pisa con PanelLabels.agentModel según idioma
             s.Append("<select id='mdlAgent' class='mInput' onchange='onAgentMdlChange(this.value)'><option id='mdlAgentLoadingOpt' value=''>Cargando...</option></select>");
             s.Append("<div id='agentDescTxt' style='font-size:11px;color:#6c7086;margin-bottom:4px'>Ejecuta acciones sobre la KB</div>");
             s.Append("<div id='agentKeyLabel' style='font-size:11px;color:#a6e3a1;font-weight:700;margin-bottom:3px'>anthropic</div>");
@@ -508,7 +508,7 @@ namespace GxBrain.Nexus.Panel
             s.Append(".replace(/\\bTablePart\\b/gi,function(){return L.partTable||'la tabla'})}");
 
             // Phase plan
-            s.Append("function addPhasePlan(bbl,phases){var Lp=_cfg.labels||{};");
+            s.Append("function addPhasePlan(bbl,phases,autoConfirmed){var Lp=_cfg.labels||{};");
             s.Append("var pp=document.createElement('div');pp.className='phase-plan';");
             s.Append("var hdr=document.createElement('div');hdr.className='phase-plan-hdr';hdr.textContent=(Lp.phasePlanPrefix||'Plan de fases (')+phases.length+(Lp.phasePlanSuffix||') — ')+tsStr();pp.appendChild(hdr);");
             s.Append("phases.forEach(function(p){");
@@ -520,7 +520,8 @@ namespace GxBrain.Nexus.Panel
             s.Append("row.innerHTML=html;pp.appendChild(row)});");
             s.Append("var safe=JSON.stringify(phases).replace(/'/g,'&#39;');");
             s.Append("var btns=document.createElement('div');btns.className='phase-btns';");
-            s.Append("btns.innerHTML=\"<button class=pcf onclick=\\\"cnfPhase(this)\\\" data-phases='\"+safe+\"'>\"+(Lp.approvePhasePlan||'✓ Aprobar Plan de Fases')+\"</button><button class=pcl onclick=\\\"cnc(this)\\\">\"+(Lp.cancelX||'✗ Cancelar')+\"</button>\";");
+            s.Append("if(autoConfirmed){btns.innerHTML='<span style=\"color:#a6e3a1;font-size:12px\">'+(Lp.phasesStarted||'✓ Fases iniciadas. Ejecutando fase 1…')+'</span>'}");
+            s.Append("else{btns.innerHTML=\"<button class=pcf onclick=\\\"cnfPhase(this)\\\" data-phases='\"+safe+\"'>\"+(Lp.approvePhasePlan||'✓ Aprobar Plan de Fases')+\"</button><button class=pcl onclick=\\\"cnc(this)\\\">\"+(Lp.cancelX||'✗ Cancelar')+\"</button>\"}");
             s.Append("pp.appendChild(btns);bbl.appendChild(pp)}");
 
             // Cuerpo real de 'phaseMessage', extraído a función para poder diferirlo (ver
@@ -528,7 +529,7 @@ namespace GxBrain.Nexus.Panel
             // usuario haya tocado el welcome screen (abrir un objeto no requiere iniciar el chat) —
             // sin esto, addMsg ocultaba #welcomeScreen a mitad de sesión sin que el usuario hiciera
             // nada, "perdiendo" la pantalla de bienvenida (bug real, reportado 2026-07-21).
-            s.Append("function renderPhaseMessage(rawJson){busy=false;setBusy(false);var tb2=document.getElementById('thinkBubble');if(tb2)tb2.className='thinking';var pd=JSON.parse(rawJson);addMsg('a',pd.explanation,pd.actionsJson,pd.fromCache,pd.applied);if(pd.phasePlanJson){log('phasePlan[phaseMessage]:recibido len='+pd.phasePlanJson.length);try{var phParsed=JSON.parse(pd.phasePlanJson);log('phasePlan[phaseMessage]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[phaseMessage]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed);log('phasePlan[phaseMessage]:addPhasePlan OK')}}catch(phE){log('phasePlan[phaseMessage]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[phaseMessage]:sin phasePlanJson')}setDot(pd.fromCache?'cached':'ok');updateStats(pd.tokensIn||0,pd.tokensOut||0,pd.costUsd||0)}");
+            s.Append("function renderPhaseMessage(rawJson){busy=false;setBusy(false);var tb2=document.getElementById('thinkBubble');if(tb2)tb2.className='thinking';var pd=JSON.parse(rawJson);addMsg('a',pd.explanation,pd.actionsJson,pd.fromCache,pd.applied);if(pd.phasePlanJson){log('phasePlan[phaseMessage]:recibido len='+pd.phasePlanJson.length);try{var phParsed=JSON.parse(pd.phasePlanJson);log('phasePlan[phaseMessage]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[phaseMessage]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed,!!pd.phasePlanAutoConfirmed);log('phasePlan[phaseMessage]:addPhasePlan OK')}}catch(phE){log('phasePlan[phaseMessage]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[phaseMessage]:sin phasePlanJson')}setDot(pd.fromCache?'cached':'ok');updateStats(pd.tokensIn||0,pd.tokensOut||0,pd.costUsd||0)}");
 
             // Tarjeta de selección de secciones del reporte /docs — tildadas por defecto salvo que
             // el ítem traiga checked:false explícito (ej. 'Seguridad y despliegue (GAM)' del
@@ -584,7 +585,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("var t=document.getElementById('txt');var v=t.value.trim();if(!v)return;t.value='';busy=true;setBusy(true);addMsg('u',v,null);");
             s.Append("var tb=document.getElementById('thinkBubble');if(tb){document.getElementById('hist').appendChild(tb);tb.className='thinking vis';}");
             s.Append("jsCall('sendPrompt',{text:v}).then(function(d){if(tb)tb.className='thinking';");
-            s.Append("addMsg('a',d.explanation,d.actionsJson,d.fromCache,d.applied);if(d.phasePlanJson){log('phasePlan[sendPrompt]:recibido len='+d.phasePlanJson.length);try{var phParsed=JSON.parse(d.phasePlanJson);log('phasePlan[sendPrompt]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[sendPrompt]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed);log('phasePlan[sendPrompt]:addPhasePlan OK')}}catch(phE){log('phasePlan[sendPrompt]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[sendPrompt]:sin phasePlanJson en d');}");
+            s.Append("addMsg('a',d.explanation,d.actionsJson,d.fromCache,d.applied);if(d.phasePlanJson){log('phasePlan[sendPrompt]:recibido len='+d.phasePlanJson.length);try{var phParsed=JSON.parse(d.phasePlanJson);log('phasePlan[sendPrompt]:parseado count='+(phParsed&&phParsed.length));var lastBbl=document.querySelector('#hist .a:last-child .bbl');log('phasePlan[sendPrompt]:lastBbl='+(lastBbl?'OK':'NULL'));if(lastBbl){addPhasePlan(lastBbl,phParsed,!!d.phasePlanAutoConfirmed);log('phasePlan[sendPrompt]:addPhasePlan OK')}}catch(phE){log('phasePlan[sendPrompt]:ERROR '+(phE&&phE.message))}}else{log('phasePlan[sendPrompt]:sin phasePlanJson en d');}");
             s.Append("if(d.docsPickerJson){try{var dpParsed=JSON.parse(d.docsPickerJson);var lastBbl2=document.querySelector('#hist .a:last-child .bbl');if(lastBbl2)addDocsSectionPicker(lastBbl2,dpParsed)}catch(dpE){log('docsPicker:ERROR '+(dpE&&dpE.message))}}");
             s.Append("setDot(d.fromCache?'cached':'ok');");
             s.Append("applyToneUI();updateStats(d.tokensIn||0,d.tokensOut||0,d.costUsd||0);busy=false;setBusy(false)})['catch'](function(e){if(tb)tb.className='thinking';addMsg('a',((_cfg.labels&&_cfg.labels.errorPrefix)||'Error: ')+e.message,null);setDot('err');busy=false;setBusy(false)});");

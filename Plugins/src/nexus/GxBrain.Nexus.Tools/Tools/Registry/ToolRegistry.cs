@@ -58,6 +58,7 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new SearchKbObjectsTool());
             Register(new ListObjectsByTypeTool());
             Register(new GetObjectPropertiesTool());
+            Register(new FindAttributeUsageTool());
             Register(new OpenKbObjectsTool());
 
             // Lectura de Parts

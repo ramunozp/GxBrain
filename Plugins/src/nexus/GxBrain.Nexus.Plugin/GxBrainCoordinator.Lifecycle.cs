@@ -83,7 +83,12 @@ namespace GxBrain.Nexus.Plugin
                 var envDir = Path.IsPathRooted(envPath) ? envPath : Path.Combine(kbLocation, envPath);
                 var gxBrainDir = Path.Combine(envDir, "web", "GxBrain");
                 Directory.CreateDirectory(gxBrainDir);
-                int port = ComputePort(gxBrainDir);
+                // ResolveMcpPort prueba UNA vez el puerto preferido (hash); si está ocupado (otra KB
+                // ya corriendo con el mismo hash), le pide al SO un puerto libre — instantáneo, sin
+                // escanear nada. _resolvedMcpPort queda cacheado para que StartHttpServer bindee
+                // EXACTAMENTE el mismo puerto que se publica acá. Alcance: solo el puerto del MCP
+                // (HttpListener propio de GxBrain) — no toca procesos opencode.exe.
+                int port = ResolveMcpPort(gxBrainDir);
                 _mcpPortFile = Path.Combine(gxBrainDir, "mcp_port.txt");
                 File.WriteAllText(_mcpPortFile, port.ToString());
                 Log.Info($"[GxBrain] Puerto MCP {port} escrito en {_mcpPortFile}");

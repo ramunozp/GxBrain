@@ -46,6 +46,27 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
         // de lectura reconstruir el contenido vigente antes de armar el Shadow Context de esta fase.
         [JsonProperty("partName", NullValueHandling = NullValueHandling.Ignore)]
         public string PartName { get; set; }
+
+        [JsonProperty("tasks", NullValueHandling = NullValueHandling.Ignore)]
+        public List<PhaseTaskDefinition> Tasks { get; set; }
+    }
+
+    public class PhaseTaskDefinition
+    {
+        [JsonProperty("number")]
+        public int Number { get; set; }
+
+        [JsonProperty("description")]
+        public string Description { get; set; }
+
+        [JsonProperty("action")]
+        public string Action { get; set; }
+
+        [JsonProperty("objectName")]
+        public string ObjectName { get; set; }
+
+        [JsonProperty("objectType")]
+        public string ObjectType { get; set; }
     }
 
     // Rango de líneas 1-based inclusive, ya corregido por el lineShift acumulado de fases previas de

@@ -37,6 +37,83 @@ Existen dos formas, verificadas contra docs.genexus.com/en/wiki?16224,Call+metho
 | Update | `For Each ... EndFor + Commit` | `&var.Save()` |
 | Delete | `For Each ... Delete EndFor` | `&var.Delete()` |
 
+## For Each — sintaxis completa
+
+### Estructura
+```
+For Each [<NombreTabla>]
+    [order <atributo> [asc|desc]]
+    [where <condición>]
+    [defined by <atributos>]
+    // código que itera los registros
+EndFor
+```
+
+### Tabla base
+`<NombreTabla>` es la tabla sobre la que itera el `For Each`. Ej: `For Each AsignacionViaje`. Viene INMEDIATAMENTE después de `For Each` — en la misma línea, sin cláusula previa.
+
+**CRÍTICO: el nombre de tabla para `For Each` NO es el nombre físico de la tabla en base de datos.** `find_attribute_usage` devuelve dos campos diferentes:
+- `table`: nombre FÍSICO de la tabla en BD (ej. `AsignacionViajeEntregas`). **NUNCA** usar este valor en un `For Each`.
+- `transaction`: nombre de la Transaction en GeneXus (ej. `AsignacionViaje`). Este es el nombre correcto.
+
+Reglas para determinar el nombre de tabla desde `find_attribute_usage`:
+1. Si los atributos del `For Each` pertenecen a varios niveles de la misma Transaction (levelIndex mixtos 0 y 1+), la tabla base es el nombre de la Transaction directamente: `For Each <transaction>` (ej. `For Each AsignacionViaje`).
+2. Si TODOS los atributos pertenecen a un subnivel específico (mismo levelIndex > 0), usá notación con punto: `For Each <transaction>.<LevelName>` (ej. `For Each Invoice.Line`). El `LevelName` se obtiene de `get_transaction_levels`, NO del campo `table`.
+3. **NUNCA** uses el valor del campo `table` de `find_attribute_usage` directamente — GeneXus rechazará el código con `'<tableName>' is not a transaction or transaction level`.
+
+Ejemplo real de error:
+```genexus
+// INCORRECTO — usa nombre físico de tabla (rechazado por GeneXus)
+For Each AsignacionViajeEntregas order AsigFecha
+
+// CORRECTO — usa nombre de Transaction (atributos en niveles mixtos)
+For Each AsignacionViaje order AsigFecha
+```
+
+### Order
+`order <atributo>` es la cláusula de ORDENAMIENTO. **NO es el nombre de la tabla base.** Va en una línea separada, DESPUÉS de la tabla base. Ejemplo:
+```
+For Each Cliente
+    order ClienteNombre
+    ...
+EndFor
+```
+
+Si ves `For Each order Algo` sin un nombre de tabla entre `For Each` y `order`, **la tabla base NO está definida**. El `order Algo` es solo ordenamiento, no identifica la tabla.
+
+### Where
+`where <condición>` filtra registros. Solo se incluyen los que cumplen la condición. Va después de `order` (si existe). Ej: `where ClienteActivo = true`
+
+### Defined by
+`defined by <att1, att2, ...>` fuerza la navegación por atributos específicos para identificar la tabla sin ambigüedad. Va al final, después de `where`/`order`. Documentado en detalle en `genexus-foreach-definedby-rag.md`.
+
+### Ejemplos completos
+```
+// Correcto: tabla base + order
+For Each Cliente
+    order ClienteNombre
+    &Nombre = ClienteNombre
+EndFor
+
+// Correcto: tabla base + order + where
+For Each AsignacionViaje
+    where AsignacionViajeId = &pId
+    order AsigFecha
+    &EntrId = EntrId
+EndFor
+
+// INCORRECTO: falta la tabla base — order no es una tabla
+For Each order AsigFecha
+    &EntrId = EntrId
+EndFor
+
+// CORRECCIÓN del caso anterior: agregar la tabla base
+For Each Entrega           // ← tabla base agregada
+    order AsigFecha         // ← esto es solo ordenamiento
+    &EntrId = EntrId
+EndFor
+```
+
 ## Referencias
 - Fuente oficial: `nexa/references/object-procedure.md`
 - Skill TDD: `skills-templates/skills/procedure_standard.md`

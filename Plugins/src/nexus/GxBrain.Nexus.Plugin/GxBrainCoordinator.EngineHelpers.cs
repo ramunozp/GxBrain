@@ -113,7 +113,7 @@ namespace GxBrain.Nexus.Plugin
         // actionsInnerJson: el array de actions serializado (string) que el panel muestra para aprobar.
         // fromCache: el front pinta el badge "CACHÉ" cuando es true.
         // applied: null = no era una respuesta de aplicar (sin 2do badge); true = APLICADO; false = NO APLICADO.
-        private static string BuildPanelJson(string explanation, string actionsInnerJson, int tokensIn, int tokensOut, decimal costUsd, bool fromCache = false, bool? applied = null, string phasePlanJson = null, string docsPickerJson = null)
+        private static string BuildPanelJson(string explanation, string actionsInnerJson, int tokensIn, int tokensOut, decimal costUsd, bool fromCache = false, bool? applied = null, string phasePlanJson = null, string docsPickerJson = null, bool phasePlanAutoConfirmed = false)
         {
             var cost = costUsd.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var aj  = string.IsNullOrEmpty(actionsInnerJson) ? "null" : "\"" + JsonStr(actionsInnerJson) + "\"";
@@ -125,7 +125,8 @@ namespace GxBrain.Nexus.Plugin
                    ",\"fromCache\":" + (fromCache ? "true" : "false") +
                    ",\"applied\":" + ap +
                    ",\"phasePlanJson\":" + ppj +
-                   ",\"docsPickerJson\":" + dpj + "}";
+                   ",\"docsPickerJson\":" + dpj +
+                   ",\"phasePlanAutoConfirmed\":" + (phasePlanAutoConfirmed ? "true" : "false") + "}";
         }
 
         // ── Pipeline de escritura ─────────────────────────────────────────────

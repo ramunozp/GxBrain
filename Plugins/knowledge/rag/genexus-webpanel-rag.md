@@ -30,6 +30,33 @@ WebPanel BuscarCliente
 - Eventos Start, Refresh, Load
 - Botones con evento asignado
 
+## For Each en WebPanel (eventos)
+Un WebPanel puede contener `For Each` dentro de sus eventos (igual que un Procedure). La sintaxis completa está documentada en `genexus-procedure-rag.md`. Recordá: `order <atributo>` es una cláusula de ordenamiento, NO una tabla base.
+
+Ejemplo de For Each en evento de WebPanel:
+```
+Event 'ListarClientes'
+    For Each Cliente
+        order ClienteNombre
+        where ClienteActivo = true
+        &nombre = ClienteNombre
+    EndFor
+EndEvent
+```
+
+## Subrutinas (Sub)
+WebPanels pueden tener subrutinas para organizar código reutilizable dentro de eventos:
+```
+Event Start
+    Do 'Inicializar'
+EndEvent
+
+Sub 'Inicializar'
+    &contador = 0
+    &activo = true
+EndSub
+```
+
 ---
 
 # Seguridad en GeneXus
