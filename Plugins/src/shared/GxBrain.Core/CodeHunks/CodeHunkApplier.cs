@@ -148,7 +148,7 @@ namespace GxBrain.Core.CodeHunks
         // la versión comentada real que ve el usuario) — este método solo alimenta al validador de
         // sintaxis/dominio ANTES de comentar (AgentCodeDomainValidator + validate_part_syntax).
         //
-        // A diferencia de Apply (todo-o-nada), acá se degrada con gracia: un hunk cuyo anchor no
+        // A diferencia de Apply (todo-o-nada), aquí se degrada con gracia: un hunk cuyo anchor no
         // matchea exacto (o es ambiguo) no puede ubicarse con precisión, pero su Content se agrega
         // igual al final del preview — mejor validar de más (una posición aproximada) que dejar
         // código sin validar del todo. 'unplacedHunks' devuelve, a título diagnóstico, cuáles no se
@@ -225,7 +225,7 @@ namespace GxBrain.Core.CodeHunks
         // Camino para part completamente vacía (o solo espacios/saltos de línea): no hay "dónde"
         // proteger ni contenido previo que preservar, así que el Anchor se ignora por completo en
         // insert_after/insert_before — el Content se agrega comentado directo, desde la columna 0.
-        // replace/delete no tienen sentido acá (no hay línea/bloque que reemplazar ni eliminar) y se
+        // replace/delete no tienen sentido aquí (no hay línea/bloque que reemplazar ni eliminar) y se
         // rechazan con un mensaje propio. Política todo-o-nada, igual que Apply: un solo hunk con
         // error descarta toda la propuesta.
         private static string ApplyOnEmptyPart(IReadOnlyList<CodeHunk> hunks, string agentName,

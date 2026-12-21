@@ -28,8 +28,6 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         private void SendNoReply(string opencodeSessionId, string content, string model, CancellationToken externalToken,
             int? timeoutSecondsOverride = null)
         {
-            var (providerID, modelID) = SplitModel(model);
-
             // DIAG: trackear estadísticas de inyección por sesión
             lock (_sessionLock)
             {
@@ -43,14 +41,9 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                          $"({stats.totalChars / 4} tokens aprox).");
             }
 
-            var body = new JObject
-            {
-                ["noReply"] = true,
-                ["model"]   = new JObject { ["providerID"] = providerID, ["modelID"] = modelID },
-                ["parts"]   = new JArray { new JObject { ["type"] = "text", ["text"] = content } }
-            };
-            var url = $"{_serve.ServeUrl}session/{opencodeSessionId}/message";
-            PostJson(url, body.ToString(Formatting.None), externalToken, timeoutSecondsOverride: timeoutSecondsOverride);
+            // API 2.x: modelo fijado a nivel sesión + /synthetic con resume=false (equivale al viejo noReply).
+            SetSessionModel(opencodeSessionId, model, externalToken, timeoutSecondsOverride);
+            PostSynthetic(opencodeSessionId, content, externalToken, timeoutSecondsOverride);
         }
 
         private string PostMessage(string opencodeSessionId, LlmRunOptions options, string promptText,
@@ -58,23 +51,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         {
             var (providerID, modelID) = SplitModel(options.Model);
 
-            var body = new JObject
-            {
-                ["model"] = new JObject
-                {
-                    ["providerID"] = providerID,
-                    ["modelID"]    = modelID
-                },
-                ["parts"] = new JArray
-                {
-                    new JObject { ["type"] = "text", ["text"] = promptText }
-                }
-            };
-            if (!string.IsNullOrWhiteSpace(options.AgentType))
-                body["agent"] = options.AgentType;
-
-            var url      = $"{_serve.ServeUrl}session/{opencodeSessionId}/message";
-            var bodyJson = body.ToString(Formatting.None);
+            var url      = ApiUrl($"session/{opencodeSessionId}/prompt");
             var purposeTag = string.IsNullOrWhiteSpace(options.Purpose) ? "(sin-purpose)" : options.Purpose;
             Log.Info("[HTTPCLIENT:PostMessage] INICIO. Propósito=" + purposeTag +
                      " URL=" + url +
@@ -93,7 +70,9 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             // (pasó de verdad, 2026-07-19: un timeout de una fase se atribuyó por error al modelo de
             // otra sesión de chat corriendo en paralelo).
             var tag = purposeTag + "|" + providerID + "/" + modelID;
-            return PostJson(url, bodyJson, externalToken, tag, options.TimeoutSeconds);
+            SetSessionModel(opencodeSessionId, options.Model, externalToken, options.TimeoutSeconds);
+            SetSessionAgent(opencodeSessionId, options.AgentType, externalToken, options.TimeoutSeconds);
+            return PromptAndWait(opencodeSessionId, promptText, externalToken, options.TimeoutSeconds, tag);
         }
 
         // DIAG: estima el historial total acumulado de la sesión opencode

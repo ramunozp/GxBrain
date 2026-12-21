@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using GxBrain.Core.Models;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp.Protocol;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -35,18 +36,36 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     return null;
                 }
 
-                // Red de seguridad: si un agente intenta usar una tool de escritura estructural,
-                // rechazar con un mensaje que lo guíe a usar validate_plan en vez de colgarse.
-                if (_isAgentCall?.Invoke() == true && AgentForbiddenTools.Contains(callParams.Name))
+                // _allowedTools (tools declaradas del servidor dedicado de un agente) también se aplica en
+                // tools/call, incluidas las tools sintéticas — antes solo filtraba tools/list.
+                if (!IsToolInAllowedList(callParams.Name))
                 {
+                    Log.Warn($"[MCP] tools/call '{callParams.Name}' rechazada: no está en las tools declaradas de este servidor.");
                     return new McpToolCallResult
                     {
                         Content = new List<McpContent> { new McpContent { Type = "text",
-                            Text = $"La herramienta '{callParams.Name}' no está disponible para agentes autónomos. " +
-                                   "Los agentes trabajan con validate_plan: armá el plan completo como array JSON " +
-                                   "y pasalo a validate_plan, que lo valida y corrige de una vez." } },
+                            Text = $"La herramienta '{callParams.Name}' no está disponible en esta sesión." } },
                         IsError = false
                     };
+                }
+
+                // Política de escritura de agentes (issue #5): en el servidor dedicado de una corrida de agente,
+                // TODA llamada pasa por AgentWritePolicy con el contexto de esa corrida (objeto disparador).
+                // Fail-closed: sin contexto no hay política de agente (el servidor compartido es solo del chat).
+                if (_agentContext != null)
+                {
+                    var kind = AgentWritePolicy.Classify(_tools, callParams.Name);
+                    var decision = AgentWritePolicy.Evaluate(callParams.Name, callParams.Arguments, _agentContext, kind, AgentCallPath.LiveMcp);
+                    if (!decision.Allowed)
+                    {
+                        return new McpToolCallResult
+                        {
+                            Content = new List<McpContent> { new McpContent { Type = "text",
+                                Text = $"La herramienta '{callParams.Name}' no está permitida para este agente: {decision.Reason} " +
+                                       "Trabaja solo sobre el objeto que te disparó y con las tools que ves en la lista." } },
+                            IsError = false
+                        };
+                    }
                 }
 
                 // Tool sintética get_context: entrega el envelope de cortex (RAG + skills + objeto + reglas).
@@ -76,7 +95,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 if (string.Equals(callParams.Name, ValidatePlanToolName, StringComparison.OrdinalIgnoreCase) && _validatePlan != null)
                 {
                     var argsJson = JsonConvert.SerializeObject(callParams.Arguments ?? new Dictionary<string, object>());
-                    var isAgent = _isAgentCall?.Invoke() == true;
+                    var isAgent = _agentContext != null;
                     if (isAgent)
                     {
                         var planId = Guid.NewGuid().ToString("N");
@@ -146,7 +165,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                                 status = "unknown_plan_id",
                                 error = $"El planId '{pId}' no corresponde a ninguna validación iniciada con validate_plan. " +
                                         "No sigas consultando este id. Si ya usaste suggest_code_hunks para proponer el cambio, " +
-                                        "esa propuesta ya quedó registrada — no necesitás validate_plan ni get_plan_status."
+                                        "esa propuesta ya quedó registrada — no necesitas validate_plan ni get_plan_status."
                             }) } },
                             IsError = false
                         };
@@ -225,6 +244,18 @@ namespace GxBrain.Nexus.Plugin.Mcp
                         Content = new List<McpContent> { new McpContent { Type = "text", Text = phaseText } },
                         IsError = false
                     };
+                }
+
+                // Tools internas (p. ej. copy_variables, solo para el DryRun): no están en tools/list y el
+                // modelo tampoco puede invocarlas por nombre.
+                if (InternalToolNames.IsInternal(callParams.Name))
+                {
+                    error = new McpError
+                    {
+                        Code = -32601,
+                        Message = $"Tool '{callParams.Name}' no disponible."
+                    };
+                    return null;
                 }
 
                 // Convertir JToken values a tipos primitivos para compatibilidad con GetString/GetBool/GetInt.

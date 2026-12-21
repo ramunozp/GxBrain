@@ -1,166 +1,87 @@
-<!-- creado por RAMP — actualizado por GxBrain corrección RAG/SKILL v6.0 -->
-# RAG Manifest — GxBrain3 Knowledge Base
+<!-- creado por RAMP — actualizado 2026-12-21 -->
+# Manifest — Knowledge de GxBrain
 
-## Files Included (63)
+Skill = cómo actuar (triggers + secuencia de tools MCP). RAG = qué es (sintaxis, reglas, ejemplos). Los RAG se distribuyen en `rag\` y se registran en `knowledge_catalog.json`.
 
-| File | Content | Type |
-|------|---------|------|
-| **MANIFEST.md** | This file | Index |
-| **README.md** | Skill setup + SDK initialization | Setup |
-| **genexus-domain.md** | Domain — skill de acción | Action |
-| **genexus-attribute.md** | Attribute — skill de acción | Action |
-| **genexus-transaction.md** | Transaction — skill de acción | Action |
-| **genexus-procedure.md** | Procedure — skill de acción | Action |
-| **genexus-dataprovider.md** | DataProvider — skill de acción | Action |
-| **genexus-dataselector.md** | DataSelector — skill de acción | Action |
-| **genexus-sdt.md** | SDT — skill de acción | Action |
-| **genexus-bc.md** | BC — skill de acción | Action |
-| **genexus-webpanel.md** | WebPanel — skill de acción | Action |
-| **genexus-panel.md** | Panel — skill de acción | Action |
-| **genexus-workwith.md** | WorkWith — skill de acción | Action |
-| **genexus-masterpage.md** | MasterPage — skill de acción | Action |
-| **genexus-menu.md** | Menu — skill de acción | Action |
-| **genexus-stencil.md** | Stencil — skill de acción | Action |
-| **genexus-usercontrol.md** | UserControl — skill de acción | Action |
-| **genexus-file.md** | File Object — skill de acción | Action |
-| **genexus-webcomponent.md** | WebComponent — skill de acción | Action |
-| **genexus-api.md** | REST Services & OpenAPI 3.0 — skill de acción | Action |
-| **genexus-query.md** | Query — skill de acción | Action |
-| **genexus-dso.md** | DSO — skill de acción | Action |
-| **genexus-rewriter.md** | Rewriter/URLRewrite — skill de acción | Action |
-| **genexus-urlrewrite.md** | URLRewrite — skill de acción | Action |
-| **genexus-apiobject.md** | API Object — skill de acción | Action |
-| **genexus-theme.md** | Theme — skill de acción | Action |
-| **genexus-events.md** | Events — skill de acción | Action |
-| **genexus-variable.md** | Variables & types — skill de acción | Action |
-| **genexus-form.md** | Form controls UI — skill de acción | Action |
-| **genexus-security.md** | Security & GAM — skill de acción | Action |
-| **genexus-serialization.md** | JSON serialization — skill de acción | Action |
-| **genexus-modules-folders.md** | Modules & folders — skill de acción | Action |
-| **genexus-module.md** | Module (namespace) — skill de acción | Action |
-| **genexus-triggers.md** | Triggers & persistence pipeline — skill de acción | Action |
-| **genexus-formula.md** | Aggregation formulas — skill de acción | Action |
-| **genexus-sintaxis.md** | Syntax & keywords — skill de acción | Action |
-| **genexus-parm.md** | Parm() syntax & rules — skill de acción | Action |
-| **genexus-logging.md** | Logging & trace — skill de acción | Action |
-| **genexus-messages.md** | Message management — skill de acción | Action |
-| **genexus-index.md** | Database indexes — skill de acción | Action |
-| **genexus-best-practices.md** | Architecture & best practices audit — skill de acción | Action |
-| **genexus-chameleon-components.md** | Chameleon UI components — skill de acción | Action |
-| **genexus-design-principles.md** | Design principles — skill de consulta | Action |
-| **genexus-gam-webpanel.md** | GAM WebPanel integration — skill de acción | Action |
-| **genexus-webpanel-templates.md** | WebPanel templates — skill de acción | Action |
-| **genexus-report.md** | Report (RPT) — skill de acción | Action |
-| **genexus-dashboard.md** | Dashboard & widgets — skill de acción | Action |
-| **genexus-bpd.md** | BPD (Business Process Diagrams) — skill de acción | Action |
-| **genexus-dataview.md** | DataView (external data sources) — skill de acción | Action |
-| **genexus-externalobject.md** | External Objects — skill de acción | Action |
-| **genexus-document.md** | Document (template-based output) — skill de acción | Action |
-| **genexus-subtypegroup.md** | SubTypeGroup — skill de acción | Action |
-| **genexus-deploymentunit.md** | DeploymentUnit (DPU) — skill de acción | Action |
-| **genexus-language.md** | Language (multilingual) — skill de acción | Action |
-| **genexus-agent.md** | Agent (AI assistant, GX19+) — skill de acción | Action |
-| **genexus-image.md** | Image resources — skill de acción | Action |
-| **genexus-table.md** | Table — skill de acción | Action |
-| **genexus-folder.md** | Folder — skill de acción | Action |
-| **genexus-memory.md** | Memory & variables optimization — skill de consulta | Action |
-| **genexus-gxtools.md** | GxTools agent usage guide — skill de referencia | Action |
-| **gxbrain-session-memory.md** | Session memory — skill de acción | Action |
-| **gxbrain-object-history.md** | Object history — skill de acción | Action |
-| **gxbrain-object-version.md** | Object version recovery — skill de acción | Action |
+## Skills (61)
 
-## Coverage by Object Type
+| Skill | Título | RAG |
+|---|---|---|
+| `genexus-agent.md` | Agent — Skill de Acción | genexus-agent-rag.md |
+| `genexus-api.md` | API REST — Skill de Acción | genexus-api-rag.md |
+| `genexus-apiobject.md` | API Object — Skill de Acción | genexus-apiobject-rag.md |
+| `genexus-attribute.md` | Attribute — Skill de Acción | genexus-attribute-rag.md |
+| `genexus-bc.md` | Business Component (BC) — Skill de Acción | genexus-bc-rag.md |
+| `genexus-best-practices.md` | Best Practices GeneXus — Skill de Auditoría | genexus-best-practices-rag.md |
+| `genexus-bpd.md` | BPD (Business Process Diagram) — Skill de Acción | genexus-bpd-rag.md |
+| `genexus-chameleon-components.md` | Chameleon Components — Skill de Acción | — |
+| `genexus-dashboard.md` | Dashboard — Skill de Acción | genexus-dashboard-rag.md |
+| `genexus-dataprovider.md` | DataProvider — Skill de Acción | genexus-dataprovider-rag.md |
+| `genexus-dataselector.md` | DataSelector — Skill de Acción | genexus-dataselector-rag.md |
+| `genexus-dataview.md` | DataView — Skill de Acción | genexus-dataview-rag.md |
+| `genexus-deploymentunit.md` | DeploymentUnit — Skill de Acción | genexus-deploymentunit-rag.md |
+| `genexus-design-principles.md` | Principios de Diseño GeneXus — Skill de Consulta | — |
+| `genexus-document.md` | Document — Skill de Acción | genexus-document-rag.md |
+| `genexus-domain.md` | Domain — Skill de Acción | genexus-domain-rag.md |
+| `genexus-dso.md` | DSO (Design System Object) — Skill de Acción | genexus-dso-rag.md |
+| `genexus-events.md` | Events — Skill de Acción | genexus-events-rag.md |
+| `genexus-externalobject.md` | ExternalObject — Skill de Acción | genexus-externalobject-rag.md |
+| `genexus-file.md` | File Object — Skill de Acción | genexus-file-rag.md |
+| `genexus-folder.md` | Folder — Skill de Acción | genexus-folder-rag.md |
+| `genexus-form.md` | Form — Skill de Acción | genexus-form-rag.md |
+| `genexus-formula.md` | Fórmulas de Agregación — Skill de Acción | genexus-formula-rag.md |
+| `genexus-gam-webpanel.md` | GAM + WebPanel — Skill de Acción | genexus-gam-webpanel-rag.md |
+| `genexus-gxtools.md` | GxTools — Skill de uso del MCP de GxBrain | genexus-gxtools-rag.md |
+| `genexus-image.md` | Image — Skill de Acción | genexus-image-rag.md |
+| `genexus-index.md` | Index — Skill de Acción | genexus-index-rag.md |
+| `genexus-language.md` | Language — Skill de Acción | genexus-language-rag.md |
+| `genexus-logging.md` | Logging — Skill de Acción | genexus-logging-rag.md |
+| `genexus-masterpage.md` | MasterPage — Skill de Acción | genexus-masterpage-rag.md |
+| `genexus-memory.md` | Memoria y Variables GeneXus — Skill de Consulta | — |
+| `genexus-menu.md` | Menu — Skill de Acción | genexus-menu-rag.md |
+| `genexus-messages.md` | Messages — Skill de Acción | genexus-messages-rag.md |
+| `genexus-module.md` | GeneXus Module — Skill Guide | — |
+| `genexus-modules-folders.md` | Modules & Folders — Skill de Acción | genexus-modules-folders-rag.md |
+| `genexus-panel.md` | Panel — Skill de Acción | genexus-panel-rag.md |
+| `genexus-parm.md` | Parm — Skill de Acción | genexus-parm-rag.md |
+| `genexus-procedure.md` | Procedure — Skill de Acción | genexus-procedure-rag.md |
+| `genexus-query.md` | Query — Skill de Acción | genexus-query-rag.md |
+| `genexus-report.md` | Report — Skill de Acción | genexus-report-rag.md |
+| `genexus-rewriter.md` | Rewriter — Skill de Acción | genexus-rewriter-rag.md |
+| `genexus-sdt.md` | SDT (Structured Data Type) — Skill de Acción | genexus-sdt-rag.md |
+| `genexus-security.md` | Security — Skill de Acción | genexus-security-rag.md |
+| `genexus-serialization.md` | Serialization — Skill de Acción | genexus-serialization-rag.md |
+| `genexus-sintaxis.md` | Sintaxis GeneXus — Skill de Corrección | genexus-sintaxis-rag.md |
+| `genexus-stencil.md` | Stencil — Skill de Acción | genexus-stencil-rag.md |
+| `genexus-subtypegroup.md` | SubTypeGroup — Skill de Acción | genexus-subtypegroup-rag.md |
+| `genexus-table.md` | Table — Skill de Acción | genexus-table-rag.md |
+| `genexus-theme.md` | Theme — Skill de Acción | genexus-theme-rag.md |
+| `genexus-transaction.md` | Transaction — Skill de Acción | genexus-transaction-rag.md |
+| `genexus-triggers.md` | Reglas de disparo (rule-triggering events) en Transactions — Skill de Accion | genexus-triggers-rag.md |
+| `genexus-urlrewrite.md` | URLRewrite — Skill de Acción | genexus-urlrewrite-rag.md |
+| `genexus-usercontrol.md` | UserControl — Skill de Acción | genexus-usercontrol-rag.md |
+| `genexus-variable.md` | Variables — Skill de Acción | genexus-variable-rag.md |
+| `genexus-webcomponent.md` | WebComponent — Skill de Acción | genexus-webcomponent-rag.md |
+| `genexus-webpanel-templates.md` | WebPanel Templates — Skill de Acción | — |
+| `genexus-webpanel.md` | WebPanel — Skill de Acción | genexus-webpanel-rag.md |
+| `genexus-workwith.md` | WorkWith — Skill de Acción | genexus-workwith-rag.md |
+| `gxbrain-object-history.md` | Historial de Objetos GeneXus — Skill de Acción | gxbrain-object-history-rag.md |
+| `gxbrain-object-version.md` | Versión Histórica de Objeto — Skill de Acción | gxbrain-object-version-rag.md |
+| `gxbrain-session-memory.md` | Session Memory — Skill de Acción | gxbrain-session-memory-rag.md |
 
-| Object Type | Standard | Skill | RAG | Structure |
-|-------------|----------|-------|-----|-----------|
-| **Domain** | domain_standard.md | genexus-domain.md | genexus-domain-rag.md | domain.md |
-| **Attribute** | attribute_standard.md | genexus-attribute.md | genexus-attribute-rag.md | attribute.md |
-| **Transaction** | transaction_standard.md | genexus-transaction.md | genexus-transaction-rag.md | transaction.md |
-| **Procedure** | procedure_standard.md | genexus-procedure.md | genexus-procedure-rag.md | procedure.md |
-| **DataProvider** | dataprovider_standard.md | genexus-dataprovider.md | genexus-dataprovider-rag.md | dataprovider.md |
-| **DataSelector** | dataselector_standard.md | genexus-dataselector.md | genexus-dataselector-rag.md | dataselector.md |
-| **SDT** | sdt_standard.md | genexus-sdt.md | genexus-sdt-rag.md | sdt.md |
-| **BC** | bc_standard.md | genexus-bc.md | genexus-bc-rag.md | bc.md |
-| **WebPanel** | webpanel_standard.md | genexus-webpanel.md | genexus-webpanel-rag.md | webpanel.md |
-| **Panel** | panel_standard.md | genexus-panel.md | genexus-panel-rag.md | panel.md |
-| **WorkWith** | workwith_standard.md | genexus-workwith.md | genexus-workwith-rag.md | workwith.md |
-| **MasterPage** | masterpage_standard.md | genexus-masterpage.md | genexus-masterpage-rag.md | masterpage.md |
-| **Menu** | menu_standard.md | genexus-menu.md | genexus-menu-rag.md | menu.md |
-| **Stencil** | stencil_standard.md | genexus-stencil.md | genexus-stencil-rag.md | stencil.md |
-| **UserControl** | usercontrol_standard.md | genexus-usercontrol.md | genexus-usercontrol-rag.md | usercontrol.md |
-| **File** | file_standard.md | genexus-file.md | genexus-file-rag.md | file.md |
-| **WebComponent** | webcomponent_standard.md | genexus-webcomponent.md | genexus-webcomponent-rag.md | webcomponent.md |
-| **Query** | query_standard.md | genexus-query.md | genexus-query-rag.md | query.md |
-| **DSO** | dso_standard.md | genexus-dso.md | genexus-dso-rag.md | dso.md |
-| **URLRewrite** | urlrewrite_standard.md | genexus-urlrewrite.md | genexus-urlrewrite-rag.md | urlrewrite.md |
-| **API Object** | apiobject_standard.md | genexus-apiobject.md | genexus-apiobject-rag.md | api.md |
-| **Theme** | theme_standard.md | genexus-theme.md | genexus-theme-rag.md | theme.md |
-| **Image** | image_standard.md | genexus-image.md | genexus-image-rag.md | image.md |
-| **Document** | document_standard.md | genexus-document.md | genexus-document-rag.md | document.md |
-| **Folder** | folder_standard.md | genexus-folder.md | genexus-folder-rag.md | folder.md |
-| **Module** | module_standard.md | genexus-module.md | genexus-module-rag.md | module.md |
-| **Report** | report_standard.md | genexus-report.md | genexus-report-rag.md | report.md |
-| **Dashboard** | dashboard_standard.md | genexus-dashboard.md | genexus-dashboard-rag.md | dashboard.md |
-| **BPD** | bpd_standard.md | genexus-bpd.md | genexus-bpd-rag.md | bpd.md |
-| **DataView** | dataview_standard.md | genexus-dataview.md | genexus-dataview-rag.md | dataview.md |
-| **ExternalObject** | externalobject_standard.md | genexus-externalobject.md | genexus-externalobject-rag.md | externalobject.md |
-| **SubTypeGroup** | subtypegroup_standard.md | genexus-subtypegroup.md | genexus-subtypegroup-rag.md | subtypegroup.md |
-| **DeploymentUnit** | deploymentunit_standard.md | genexus-deploymentunit.md | genexus-deploymentunit-rag.md | deploymentunit.md |
-| **Language** | language_standard.md | genexus-language.md | genexus-language-rag.md | language.md |
-| **Table** | table_standard.md | genexus-table.md | genexus-table-rag.md | table.md |
-| **Agent** | agent_standard.md | genexus-agent.md | genexus-agent-rag.md | agent.md |
+## RAG sin skill homónimo (5)
 
-## Concept Skills (cross-cutting, no object type)
+- `d2-syntax-rag.md`
+- `genexus-foreach-definedby-rag.md`
+- `genexus-recycle-bin-rag.md`
+- `genexus-rules-rag.md`
+- `genexus-xpz-rag.md`
 
-| Concept | Standard | Skill | RAG |
-|---------|----------|-------|-----|
-| **Variable** | variable_standard.md | genexus-variable.md | genexus-variable-rag.md |
-| **Event** | event_standard.md | genexus-events.md | genexus-events-rag.md |
-| **Message** | message_standard.md | genexus-messages.md | genexus-messages-rag.md |
-| **Form** | form_standard.md | genexus-form.md | genexus-form-rag.md |
-| **Security** | security_standard.md | genexus-security.md | genexus-security-rag.md |
-| **REST** | rest_standard.md | genexus-api.md | genexus-api-rag.md |
-| **Serialization** | serialization_standard.md | genexus-serialization.md | genexus-serialization-rag.md |
-| **Modules/Folders** | module_standard.md | genexus-modules-folders.md | genexus-modules-folders-rag.md |
-| **Trigger** | trigger_standard.md | genexus-triggers.md | genexus-triggers-rag.md |
-| **Formula** | formula_standard.md | genexus-formula.md | genexus-formula-rag.md |
-| **Syntax** | syntax_standard.md | genexus-sintaxis.md | genexus-sintaxis-rag.md |
-| **Parm** | parm_standard.md | genexus-parm.md | genexus-parm-rag.md |
-| **Logging** | logging_standard.md | genexus-logging.md | genexus-logging-rag.md |
-| **Index** | index_standard.md | genexus-index.md | genexus-index-rag.md |
-| **Session Memory** | memory_standard.md | gxbrain-session-memory.md | gxbrain-session-memory-rag.md |
-| **Object History** | — | gxbrain-object-history.md | gxbrain-object-history-rag.md |
-| **Object Version** | — | gxbrain-object-version.md | gxbrain-object-version-rag.md |
-| **Best Practices** | — | genexus-best-practices.md | genexus-best-practices-rag.md |
-| **Design Principles** | — | genexus-design-principles.md | genexus-design-principles-rag.md |
-| **Chameleon** | — | genexus-chameleon-components.md | — |
-| **GAM WebPanel** | security_standard.md | genexus-gam-webpanel.md | genexus-gam-webpanel-rag.md |
-| **WebPanel Templates** | — | genexus-webpanel-templates.md | — |
-| **Memory/Performance** | — | genexus-memory.md | — |
-| **GxTools Reference** | — | genexus-gxtools.md | genexus-gxtools-rag.md |
+## Totales
 
-## Version
+- Skills: 61 (más `MANIFEST.md` y `README.md`)
+- RAG: 61
 
-- **v6.0** (2026-06-10)
-  - **Corrección mayor**: todos los archivos skill reescritos de formato Educational → Action
-  - Skill = "Saber CÓMO actuar": triggers + secuencia de MCP tools + parámetros + validación
-  - RAG = "Saber QUÉ": propiedades, sintaxis, ejemplos, relaciones (sin instrucciones de acción)
-  - Archivos corregidos: genexus-procedure (era genexus-procedures), genexus-transaction (era genexus-transactions), etc.
-  - Nuevos skills: gxbrain-object-version, genexus-module, genexus-folder, genexus-table, genexus-urlrewrite
-  - Total: 63 skill files (era 55)
+## Versión
 
-- **v5.2** (2026-06-04)
-  - Object History skill + RAG añadidos
-
-- **v5.1** (2026-06-03)
-  - Session Memory skill + RAG añadidos
-
-- **v5.0** (2026-05-27)
-  - 35 object types with full coverage
-  - 14 concept skills
-
----
-**Last updated:** 2026-06-10
-**Format:** Markdown (.md) for RAG systems
-**Encoding:** UTF-8
-**Compatible with:** OpenCode, GeneXus IDE
+- 2026-12-21: índice regenerado a partir de los archivos reales; se eliminaron referencias a archivos inexistentes (`*_standard.md`, estructuras `<tipo>.md`, `genexus-module-rag.md`, `genexus-design-principles-rag.md`, etc.).

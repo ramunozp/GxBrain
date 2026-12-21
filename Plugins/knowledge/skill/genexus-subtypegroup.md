@@ -17,7 +17,7 @@ Activar cuando el usuario pide:
 ### Caso: Crear nuevo SubTypeGroup
 1. `check_object_exists` — verificar que no exista SubTypeGroup con ese nombre
 2. `check_object_exists` — verificar que el atributo base existe en la KB
-3. `create_object` — `type: SubTypeGroup`, `name: <Nombre>`, `folder: <carpeta>`
+3. `create_object` — `objectType: SubTypeGroup`, `objectName: <Nombre>`, `description: <descripción>` (carpeta: `move_object_to_folder` con `targetFolder`)
 4. `update_object_property` — definir el atributo base
 5. `update_object_property` — agregar cada subtipo con su nombre y valor
 6. `update_object_property` — establecer atributo discriminante

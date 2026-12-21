@@ -11,25 +11,25 @@ Activar cuando el usuario pide:
 - "usa ch-smart-grid para la tabla de [entidad]"
 
 ## RAG de referencia
-Leer antes de actuar: `knowledge/rag/genexus-chameleon-components-rag.md`
+No hay RAG propio: la librería Chameleon (`@genexus/chameleon-controls-library`, construida con Stencil.js) se documenta en su repositorio oficial de GeneXus Labs. **Verificado**: es una librería de web components basada en Stencil y existen `ch-edit`, `ch-checkbox` y un combo (`ch-combo-box-render` en el paquete publicado). **No verificado**: las props/eventos de la tabla de mapeo de abajo y el resto de nombres de componentes; confirmarlos contra la versión instalada antes de usarlos.
 
 ## Secuencia de herramientas
 
 ### Caso: Agregar componente Chameleon a WebPanel/Panel existente
 1. `check_object_exists` (objectName, objectType: "WebPanel" o "Panel") → confirmar existencia
-2. `get_events_part` (objectName) → leer eventos actuales
+2. `get_events_part` (objectName, objectType) → leer eventos actuales
 3. Construir código de inicialización del componente en evento Start o Load
 4. `set_part_content` (objectName, partName: "EventsPart", content: código actualizado)
 
 ### Caso: Agregar solo un evento nuevo de componente (sin tocar existentes)
 1. `check_object_exists` → confirmar existencia
-2. `add_event` (objectName, eventName, code: código del evento del componente)
+2. `add_event` (objectName, objectType, eventName, eventCode: código del evento del componente)
 
 ### Caso: Crear WebPanel nuevo con componente Chameleon
 1. `check_object_exists` (objectName) → verificar que no exista
-2. `create_object` (name, type: "WebPanel", description, folder)
-3. `add_variable` para cada variable necesaria del componente
-4. `add_event` (eventName: "Start", code: inicialización del componente)
+2. `create_object` (objectName, objectType: "WebPanel", description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
+3. `add_variable` (objectName, variableName, dataType, description, columnTitle) para cada variable necesaria del componente
+4. `add_event` (objectName, objectType: "WebPanel", eventName: "Start", eventCode: inicialización del componente)
 
 ## Mapeo GeneXus → Chameleon (selección principal)
 

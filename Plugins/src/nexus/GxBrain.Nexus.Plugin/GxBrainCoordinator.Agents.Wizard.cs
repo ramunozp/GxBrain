@@ -26,7 +26,7 @@ namespace GxBrain.Nexus.Plugin
 
         // Catálogo REAL de tools para el wizard — en vivo, desde ToolRegistry (la misma fuente que usa
         // BuildToolLists para chat/terminal). Nunca una lista fija en el prompt: agregar/sacar una tool
-        // del registro se refleja acá solo, sin tocar este método. Cada línea trae nombre con prefijo
+        // del registro se refleja aquí solo, sin tocar este método. Cada línea trae nombre con prefijo
         // gxbrain_ (la convención que usa el campo tools: del YAML), si es lectura o escritura, a qué
         // tipos de objeto aplica, y su descripción real — así el modelo elige con criterio, no adivina.
         private string BuildAgentWizardToolCatalog()
@@ -81,7 +81,7 @@ namespace GxBrain.Nexus.Plugin
             var sb = new StringBuilder();
             if (_agentLoader != null && _agentLoader.All.Count > 0)
             {
-                sb.AppendLine("Agentes YA existentes (podés declarar dependencia con depends_on):");
+                sb.AppendLine("Agentes YA existentes (puedes declarar dependencia con depends_on):");
                 foreach (var a in _agentLoader.All)
                 {
                     var deps = a.DependsOn != null && a.DependsOn.Count > 0
@@ -102,7 +102,7 @@ namespace GxBrain.Nexus.Plugin
             // nombres de tools de memoria, sin nada real delante, así que agentes generados quedaban
             // sin la herramienta que su propia tarea necesitaba (bug real reproducido: un agente que
             // debía "inferir a qué tabla pertenece un atributo" nunca tuvo una tool capaz de
-            // responder eso). Se arma acá el catálogo REAL, en vivo, desde el mismo ToolRegistry que
+            // responder eso). Se arma aquí el catálogo REAL, en vivo, desde el mismo ToolRegistry que
             // usa todo el resto del plugin (chat, terminal, agentes) — nunca una lista fija en el
             // prompt: si mañana se agrega o saca una tool del registro, esto se actualiza solo.
             var toolCatalogCtx = BuildAgentWizardToolCatalog();
@@ -111,7 +111,7 @@ namespace GxBrain.Nexus.Plugin
             // consultaba el RAG (a diferencia del chat normal y de la corrida real de un agente ya
             // creado, que sí usan DynamicContext), por eso inventaba sintaxis de reglas que no existe
             // (ej. NoAccept con un mensaje entre comillas) pese a estar documentada correctamente en
-            // el RAG. Se trae acá el mismo mecanismo de "RAG por mención" (KnowledgeLoader.
+            // el RAG. Se trae aquí el mismo mecanismo de "RAG por mención" (KnowledgeLoader.
             // GetMentionedRag) que ya usa Sentinel, filtrando por las palabras de la descripción.
             string wizardRagCtx = null;
             try
@@ -125,20 +125,20 @@ namespace GxBrain.Nexus.Plugin
                 "[DIRECTIVA INTERNA — NO RESPONDAS A ESTO, NO ES PARTE DEL MENSAJE AL USUARIO]\n" +
                 "IMPORTANTE: esto es un GENERADOR DE ARCHIVOS, no un asistente de chat. NO es una conversación con un\n" +
                 "usuario. NO propongas fases. NO preguntes nada. NO pidas aprobación. NO confirmes.\n" +
-                "Más abajo tenés, bajo '## Herramientas gxbrain_* disponibles', el catálogo REAL y COMPLETO\n" +
+                "Más abajo tienes, bajo '## Herramientas gxbrain_* disponibles', el catálogo REAL y COMPLETO\n" +
                 "de las tools existentes — es la ÚNICA fuente válida de nombres. Están ahí SOLO DE\n" +
                 "REFERENCIA: para que conozcas los nombres reales y elijas los correctos para el campo\n" +
                 "tools: del YAML — NUNCA inventes un nombre que no esté en esa lista.\n" +
                 "NO las invoques — no son para ejecutar, son para COPIAR SUS NOMBRES EXACTOS al archivo .md.\n" +
                 "Tu ÚNICA tarea es generar el texto de un archivo .md con front-matter YAML.\n" +
-                "Respondé ÚNICAMENTE con el contenido del archivo .md, sin markdown fences, sin texto antes ni después.\n" +
+                "Responde ÚNICAMENTE con el contenido del archivo .md, sin markdown fences, sin texto antes ni después.\n" +
                 "[/DIRECTIVA INTERNA]\n\n" +
                 LanguageDirective(_language) + "\n\n" +
-                "Generá la definición de un agente GxBrain en formato Markdown con front-matter YAML.\n\n" +
+                "Genera la definición de un agente GxBrain en formato Markdown con front-matter YAML.\n\n" +
                 "Estructura OBLIGATORIA:\n" +
                 "---\n" +
                 "name: nombre-del-agente (breve, sin espacios, guiones para separar palabras)\n" +
-                "trigger: on_open | on_create | on_modify | on_manual (elegí el que mejor encaje)\n" +
+                "trigger: on_open | on_create | on_modify | on_manual (elige el que mejor encaje)\n" +
                 "objectTypes: [Transaction, Procedure, WebPanel, Panel, SDT, Table] (solo los relevantes)\n" +
                 "tools: [gxbrain_get_transaction_attributes, gxbrain_validate_plan] (nombres EXACTOS de las\n" +
                 "  tools gxbrain_* que el agente necesita. NUNCA uses [read] ni [read, write].)\n" +
@@ -162,7 +162,7 @@ namespace GxBrain.Nexus.Plugin
                 "- Si el agente crea objetos o atributos, DEBE verificar primero si ya existen.\n" +
                 "- NO uses nombres de objetos hardcodeados (ej. \"AuditoriaSeguridad\") a menos que sea parte del diseño.\n" +
                 "- Si abajo hay una sección '## RAG relevante', esa es la ÚNICA fuente válida para sintaxis de\n" +
-                "  GeneXus (reglas, eventos, etc.) — usala tal cual, NUNCA inventes una sintaxis distinta.\n" +
+                "  GeneXus (reglas, eventos, etc.) — úsala tal cual, NUNCA inventes una sintaxis distinta.\n" +
                 "- COHERENCIA instrucciones↔tools (bug real reproducido 2026-07-29): si el cuerpo le pide al\n" +
                 "  agente 'averiguar', 'inferir', 'determinar' o 'buscar' algo sobre la KB (ej. a qué tabla\n" +
                 "  pertenece un atributo, qué nivel tiene una transacción, qué propiedades tiene un objeto),\n" +
@@ -172,10 +172,10 @@ namespace GxBrain.Nexus.Plugin
                 "  Para dudas sobre atributos/tablas/propiedades usa gxbrain_get_object_properties,\n" +
                 "  gxbrain_get_transaction_attributes o gxbrain_search_kb_objects, según corresponda. Si\n" +
                 "  ninguna tool disponible puede resolver esa pregunta, NO le pidas esa inferencia al agente\n" +
-                "  — reescribí las instrucciones para que actúe solo con lo que sí puede consultar.\n\n" +
+                "  — reescribe las instrucciones para que actúe solo con lo que sí puede consultar.\n\n" +
                 existingAgentsCtx + "\n" +
                 "## Herramientas gxbrain_* disponibles (catálogo real, único válido para el campo tools:)\n" +
-                (string.IsNullOrWhiteSpace(toolCatalogCtx) ? "(no se pudo cargar el catálogo — no declares tools inventadas, dejá la lista vacía)\n\n" : toolCatalogCtx + "\n") +
+                (string.IsNullOrWhiteSpace(toolCatalogCtx) ? "(no se pudo cargar el catálogo — no declares tools inventadas, deja la lista vacía)\n\n" : toolCatalogCtx + "\n") +
                 (string.IsNullOrWhiteSpace(wizardRagCtx) ? "" : "## RAG relevante (fuente real, no inventes otra sintaxis)\n" + wizardRagCtx + "\n\n") +
                 "Descripción del usuario:\n" + description;
 
@@ -190,14 +190,14 @@ namespace GxBrain.Nexus.Plugin
                     TimeoutSeconds = 120,
                     StaticContext = "## GENERADOR DE AGENTES (no es un chat)\n" +
                         LanguageDirective(_language) + "\n" +
-                        "Sos un generador de definiciones de agentes GxBrain. Tu única tarea es producir\n" +
+                        "Eres un generador de definiciones de agentes GxBrain. Tu única tarea es producir\n" +
                         "el texto de un archivo .md con front-matter YAML.\n" +
                         "- Las herramientas gxbrain_* en tu contexto son SOLO DE REFERENCIA: úsalas para elegir\n" +
                         "  los nombres correctos en el campo tools: del YAML. NO las invoques — no las ejecutes.\n" +
                         "- NO inspecciones la KB. NO busques objetos.\n" +
                         "- NO propongas fases. NO dividas en pasos fuera del archivo.\n" +
                         "- NO pidas aprobación. NO preguntes nada. NO confirmes.\n" +
-                        "- Respondé ÚNICAMENTE con el contenido del archivo .md, sin texto antes ni después, sin markdown fences.\n"
+                        "- Responde ÚNICAMENTE con el contenido del archivo .md, sin texto antes ni después, sin markdown fences.\n"
                 };
 
                 // Reintento con feedback puntual (bug real reproducido 2026-07-29, modelo
@@ -217,7 +217,7 @@ namespace GxBrain.Nexus.Plugin
                     if (attempt > 1)
                     {
                         promptForAttempt += "\n\nATENCIÓN: tu respuesta anterior no se pudo interpretar " +
-                            "(front-matter incompleto o campo 'name' vacío/inválido). Repetí la generación " +
+                            "(front-matter incompleto o campo 'name' vacío/inválido). Repite la generación " +
                             "asegurándote de incluir el '---' de CIERRE del front-matter antes del cuerpo, " +
                             "y un campo 'name' no vacío.";
                     }
@@ -231,7 +231,7 @@ namespace GxBrain.Nexus.Plugin
                     if (string.IsNullOrEmpty(generatedMd) || generatedMd.Length < 30)
                     {
                         if (attempt == maxAttempts)
-                            return "El LLM no generó una definición válida tras reintentar. Intentá de nuevo con una descripción más detallada.";
+                            return "El LLM no generó una definición válida tras reintentar. Intenta de nuevo con una descripción más detallada.";
                         continue;
                     }
 
@@ -242,7 +242,7 @@ namespace GxBrain.Nexus.Plugin
                     // habían quedado mal formados, así que el .md se grababa igual, se marcaba con
                     // "# @gxbrain" (lo que además apaga ValidateAgentTools, la única red de seguridad que
                     // podía haberlo corregido después) y el agente quedaba INVALID para siempre sin que
-                    // nadie se enterara. Re-parsear acá con la función real, ANTES de grabar y marcar,
+                    // nadie se enterara. Re-parsear aquí con la función real, ANTES de grabar y marcar,
                     // detecta el problema en el momento y evita persistir un agente roto.
                     parsedCheck = AgentLoader.ParseAgent(generatedMd, "<wizard>");
                     agentName = parsedCheck?.Name;
@@ -250,12 +250,12 @@ namespace GxBrain.Nexus.Plugin
                     if (!string.IsNullOrWhiteSpace(agentName)) break;
 
                     if (attempt == maxAttempts)
-                        return "El LLM generó una definición sin nombre de agente válido tras reintentar. Intentá de nuevo.<br><br>Contenido generado:<br><pre>" +
+                        return "El LLM generó una definición sin nombre de agente válido tras reintentar. Intenta de nuevo.<br><br>Contenido generado:<br><pre>" +
                             WebUtility.HtmlEncode(generatedMd.Substring(0, Math.Min(generatedMd.Length, 500))) + "</pre>";
                 }
 
                 if (parsedCheck.Trigger == AgentTrigger.Unknown)
-                    return "El LLM generó un 'trigger' no reconocido (debe ser on_open, on_create, on_modify u on_manual). Intentá de nuevo.<br><br>Contenido generado:<br><pre>" +
+                    return "El LLM generó un 'trigger' no reconocido (debe ser on_open, on_create, on_modify u on_manual). Intenta de nuevo.<br><br>Contenido generado:<br><pre>" +
                         WebUtility.HtmlEncode(generatedMd.Substring(0, Math.Min(generatedMd.Length, 500))) + "</pre>";
 
                 if (!parsedCheck.CanRead && !parsedCheck.CanWrite &&
@@ -263,7 +263,7 @@ namespace GxBrain.Nexus.Plugin
                     return "El LLM generó el campo 'tools' vacío o en un formato que no se pudo interpretar " +
                         "(debe ser <code>tools: [gxbrain_x, gxbrain_y]</code> en una sola línea, o una lista YAML " +
                         "con guiones). El agente quedaría sin ninguna herramienta y no podría hacer nada. " +
-                        "Intentá de nuevo.<br><br>Contenido generado:<br><pre>" +
+                        "Intenta de nuevo.<br><br>Contenido generado:<br><pre>" +
                         WebUtility.HtmlEncode(generatedMd.Substring(0, Math.Min(generatedMd.Length, 500))) + "</pre>";
 
                 // Pedido explícito del usuario (2026-07-29): algunas tools son estructurales para
@@ -382,7 +382,7 @@ namespace GxBrain.Nexus.Plugin
                 case AgentTrigger.OnCreate: return "on_create";
                 case AgentTrigger.OnModify: return "on_modify";
                 case AgentTrigger.OnManual: return "on_manual";
-                // No debería llegar acá — HandleAgentWizardDirect ya rechaza Trigger == Unknown
+                // No debería llegar aquí — HandleAgentWizardDirect ya rechaza Trigger == Unknown
                 // antes de llamar a este método.
                 default: return "on_manual";
             }
@@ -421,15 +421,15 @@ namespace GxBrain.Nexus.Plugin
             try
             {
                 var rewritePrompt = "[DIRECTIVA INTERNA — NO RESPONDAS A ESTO, NO ES PARTE DEL MENSAJE AL USUARIO]\n" +
-                    "IMPORTANTE: sos un reescritor de archivos de agente GxBrain. NO llames herramientas MCP.\n" +
+                    "IMPORTANTE: eres un reescritor de archivos de agente GxBrain. NO llames herramientas MCP.\n" +
                     "NO preguntes. NO pidas aprobación. Tu ÚNICA tarea es reescribir el archivo que te paso,\n" +
                     "agregando en el YAML front-matter el campo 'tools:' con los nombres EXACTOS de las\n" +
                     "tools gxbrain_* que el agente necesita según sus instrucciones.\n" +
                     "IMPORTANTE: si el cuerpo del agente menciona nombres de tools gxbrain_*, ELIMINALOS\n" +
                     "del cuerpo. El cuerpo debe contener ÚNICAMENTE instrucciones de negocio en lenguaje\n" +
                     "natural, sin referencias a tools. Las tools SOLO deben aparecer en el campo 'tools:'\n" +
-                    "del YAML. Mantené TODO el resto del archivo intacto.\n" +
-                    "Respondé ÚNICAMENTE con el contenido completo del archivo .md,\n" +
+                    "del YAML. Mantén TODO el resto del archivo intacto.\n" +
+                    "Responde ÚNICAMENTE con el contenido completo del archivo .md,\n" +
                     "sin markdown fences, sin texto antes ni después.\n" +
                     "[/DIRECTIVA INTERNA]\n\n" +
                     "Archivo actual del agente:\n" + body;
@@ -442,10 +442,10 @@ namespace GxBrain.Nexus.Plugin
                     Purpose = "agent-validate-tools",
                     TimeoutSeconds = 60,
                     StaticContext = "## REESCRITOR DE AGENTES (no es un chat)\n" +
-                        "Reescribí el archivo .md del agente agregando 'tools: [gxbrain_*, ...]' con los\n" +
+                        "Reescribe el archivo .md del agente agregando 'tools: [gxbrain_*, ...]' con los\n" +
                         "nombres exactos de las tools que necesita. NO cambies nada más.\n" +
                         "- NO llames herramientas MCP. NO inspecciones la KB.\n" +
-                        "- Respondé ÚNICAMENTE con el archivo completo, sin texto extra.\n"
+                        "- Responde ÚNICAMENTE con el archivo completo, sin texto extra.\n"
                 };
 
                 _chatTurnActive = true;
@@ -518,7 +518,7 @@ namespace GxBrain.Nexus.Plugin
                             "🎯 <b>Paso 2/7 — ¿Alcance?</b><br><br>" +
                             "• <code>kb</code> — solo en ESTA KB<br>" +
                             "• <code>global</code> — en TODAS las KB que usan este plugin<br><br>" +
-                            "Respondé: <code>kb</code> o <code>global</code>";
+                            "Responde: <code>kb</code> o <code>global</code>";
 
                     case 3:
                         return $"Nombre: <b>{WebUtility.HtmlEncode(_agentWizard.Name)}</b> | Alcance: <b>{_agentWizard.Scope}</b><br><br>" +
@@ -527,7 +527,7 @@ namespace GxBrain.Nexus.Plugin
                             "• <code>on_create</code> — al crear un objeto nuevo<br>" +
                             "• <code>on_modify</code> — al modificar y grabar<br>" +
                             "• <code>on_manual</code> — solo manual: <code>/agent run &lt;nombre&gt;</code><br><br>" +
-                            "Podés elegir varios, separados por coma. Ej: <code>on_create, on_modify</code>";
+                            "Puedes elegir varios, separados por coma. Ej: <code>on_create, on_modify</code>";
 
                     case 4:
                         var triggersText = _agentWizard.Triggers.Count > 0 ? string.Join(", ", _agentWizard.Triggers) : "(ninguno)";
@@ -555,7 +555,7 @@ namespace GxBrain.Nexus.Plugin
                             $"Tipos: <b>{objTypesText}</b><br><br>" +
                             "🎯 <b>Paso 5/7 — ¿Depende de otros agentes?</b><br><br>" +
                             "Nombres de agentes que DEBEN correr antes, separados por coma.<br>" +
-                            "Si no depende de nadie, respondé: <code>ninguno</code>" +
+                            "Si no depende de nadie, responde: <code>ninguno</code>" +
                             existingAgents.ToString();
 
                     case 6:
@@ -564,13 +564,13 @@ namespace GxBrain.Nexus.Plugin
                             "🎯 <b>Paso 6/7 — ¿Código comentado?</b><br><br>" +
                             "• <code>si</code> — el código/reglas se insertan COMENTADOS. El usuario decide si descomentarlos a mano (recomendado).<br>" +
                             "• <code>no</code> — el código se inserta ACTIVO, aplicándose directo en la KB.<br><br>" +
-                            "Respondé: <code>si</code> o <code>no</code>";
+                            "Responde: <code>si</code> o <code>no</code>";
 
                     case 7:
                         return $"Nombre: <b>{WebUtility.HtmlEncode(_agentWizard.Name)}</b><br>" +
                             $"Dependencias: <b>{depsText}</b><br><br>" +
                             "🎯 <b>Paso 7/7 — ¿Qué debe hacer?</b><br><br>" +
-                            "Describí en palabras, con detalle. El LLM lo convertirá en instrucciones formales.<br>" +
+                            "Describe en palabras, con detalle. El LLM lo convertirá en instrucciones formales.<br>" +
                             "Ej: <i>Revisa que toda transacción nueva tenga el atributo EmpresaTenantId. Si no lo tiene, lo agrega.</i>";
 
                     case 8:

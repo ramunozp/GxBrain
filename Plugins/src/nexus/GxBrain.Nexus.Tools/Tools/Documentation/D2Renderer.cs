@@ -56,7 +56,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
         /// estilo dibujado a mano y el tema de color se eligen por diagrama con los selectores del
         /// toolbar (pedido explícito 2026-07-16, como play.d2lang.com), no como opción global al
         /// pedir el reporte — ver RenderBlock. El efecto de sombra pasó a ser un toggle CSS puro
-        /// en el visor (.diagram-canvas.shadow-on), ya no se hornea en el SVG acá.
+        /// en el visor (.diagram-canvas.shadow-on), ya no se hornea en el SVG aquí.
         /// </summary>
         public static string RenderForHtml(string markdown, string reportName)
         {
@@ -155,7 +155,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
         // Misma estructura .diagram/.diagram-toolbar/.diagram-viewport/.diagram-canvas que
         // report-template.html ya usaba para los diagramas Mermaid — el JS de zoom/pan/pantalla
         // completa (attachControls) es genérico sobre cualquier SVG dentro de esa estructura, así
-        // que armarla acá directo evita tocar el JS del visor para D2.
+        // que armarla aquí directo evita tocar el JS del visor para D2.
         private static string RenderBlock(string d2Exe, string code, int index, bool animate, string reportName)
         {
             var variantsHtml = new StringBuilder();

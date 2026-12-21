@@ -44,11 +44,11 @@ namespace GxBrain.Nexus.Plugin
             // su CWD buscando opencode.json — si el CWD fuera una subcarpeta de gxBrainDir, ese
             // camino pasaría igual por gxBrainDir y mezclaría el opencode.json de Terminal (mismo
             // bug de origen que ya se reportó). Al ser HERMANA (no ancestro/descendiente), el camino
-            // hacia arriba nunca la toca. Ver EnsureOpencodeConfig para qué se escribe acá.
+            // hacia arriba nunca la toca. Ver EnsureOpencodeConfig para qué se escribe aquí.
             string chatConfigDir = ComputeChatConfigDir(gxBrainDir);
 
             // Pipeline de escritura (compartido por MCP y por el approve del Chat).
-            // _recycleBin/_memory: EnsureSettings() ya corrió antes de acá (ver Lifecycle.Start()),
+            // _recycleBin/_memory: EnsureSettings() ya corrió antes de aquí (ver Lifecycle.Start()),
             // así que si hay connString ambos vienen resueltos. Antes se llamaba new ToolRegistry()
             // sin argumentos → recycleBin/memory quedaban null, las tools de papelera e historial
             // nunca se registraban y delete_object borraba siempre sin pasar por la papelera.
@@ -57,7 +57,12 @@ namespace GxBrain.Nexus.Plugin
             // armaba uno propio y local, desconectado del que arma "deshacer todas las fases" (bug real,
             // catastrófico: "se revirtieron N fases" no revertía nada). Ver comentario en ExecutionEngine.cs.
             _execEngine   = new ExecutionEngine(_toolsWrapper, _phaseRollback);
-            _dryRun       = new DryRunEngine(_toolsWrapper);
+            _dryRun       = new DryRunEngine(_toolsWrapper)
+            {
+                // Límite de nombres de la KB activa (leído del modelo en cada llamada) para que los
+                // temporales del DryRun nunca superen SignificantXNameLength.
+                NameLimitProvider = Nexus.Tools.Tools.Base.KbToolBase.GetKbNameLimit
+            };
             _diffBuilder  = new DiffBuilder(_toolsWrapper);
             _phaseOrch    = new PhaseOrchestrator(_phaseRollback);
 
@@ -69,8 +74,10 @@ namespace GxBrain.Nexus.Plugin
                 var server = new McpHttpServer(_toolsWrapper, BuildEnvelopeFor, ExecuteWriteAction,
                     ValidatePlanForTerminal, ApplyPlanForTerminal, FlushPendingBatch,
                     ProposePhasesForTerminal, ConfirmPhasesForTerminal, GetPhaseStatusForTerminal, AbortPhasesForTerminal,
-                    RunDocsPipelineForTerminal,
-                    isAgentCall: () => !_chatTurnActive && _activeBackgroundAgentByObject != null && _activeBackgroundAgentByObject.Count > 0);
+                    RunDocsPipelineForTerminal);
+                // Servidor compartido = solo chat/terminal: sin contexto de agente (agentContext = null). Los agentes
+                // autónomos usan SIEMPRE su servidor dedicado por corrida (RunAgentCore), que sí lleva política (issue #5).
+                // Ya no se infiere "es agente" por _chatTurnActive: el chat nunca es agente.
                 server.Start(_session, mcpPort);
                 _mcpServer = server; // solo si Start no tiró (bind OK)
             }
@@ -103,7 +110,7 @@ namespace GxBrain.Nexus.Plugin
                     // Sentinel necesita el LLM para corregir (camino del approve por lotes). Le damos también
                     // el conocimiento (RAG + skills por tipo) para que corrija con los patrones reales, no a ciegas,
                     // y un KbMemoryAccessor (objeto en foco + relaciones de 1er nivel, acotado) — con un accessor
-                    // (no la instancia directa) porque _ctxSvc todavía puede ser null acá y se resuelve recién al
+                    // (no la instancia directa) porque _ctxSvc todavía puede ser null aquí y se resuelve recién al
                     // usarse, tomando siempre el ContextService vigente.
                     if (_dryRun != null)
                         // customPath = gxBrainDir ({environment}/web/GxBrain): conocimiento custom del usuario
@@ -293,7 +300,7 @@ namespace GxBrain.Nexus.Plugin
                 // turno queda esperando esa respuesta para siempre. GXBRAIN_COMMON.md ya le prohíbe en
                 // texto "preguntar" — esto lo prohíbe también a nivel de herramienta, para que ni
                 // pueda invocarla aunque el modelo (sobre todo uno débil) no seiga esa instrucción.
-                // write/edit/bash tampoco tienen uso legítimo acá: toda escritura real pasa por las
+                // write/edit/bash tampoco tienen uso legítimo aquí: toda escritura real pasa por las
                 // tools gxbrain_* (que quedan habilitadas).
                 ((Newtonsoft.Json.Linq.JObject)config["agent"])["build"] = new Newtonsoft.Json.Linq.JObject
                 {
@@ -310,7 +317,7 @@ namespace GxBrain.Nexus.Plugin
                     // parte es el modelo "pensando" de más en tareas que no lo necesitan. Default "medium":
                     // techo intermedio, menos que el default sin límite pero MÁS que "low"/"none" — a
                     // diferencia de phase-decompose (clasificación de texto pura), este agente SÍ escribe
-                    // código GeneXus real y corrige errores reales, así que acá el razonamiento importa
+                    // código GeneXus real y corrige errores reales, así que aquí el razonamiento importa
                     // para la calidad del resultado. Configurable por el usuario (combo al lado del
                     // selector de modelo principal — ver setReasoningEffort en PanelWiring.cs).
                     ["reasoningEffort"] = string.IsNullOrWhiteSpace(_reasoningEffort) ? "medium" : _reasoningEffort
@@ -367,7 +374,7 @@ namespace GxBrain.Nexus.Plugin
                 Ensure(ChatFormatInstructionsFile);
 
                 // Limpiar instrucciones viejas o contradictorias. GXBRAIN_CHAT.md/GXBRAIN_TERMINAL.md
-                // YA NO se purgan acá — son las que ahora sí referenciamos a propósito (ver
+                // YA NO se purgan aquí — son las que ahora sí referenciamos a propósito (ver
                 // ChatFormatInstructionsFile/TerminalFormatInstructionsFile), separadas por carpeta
                 // en vez de conviviendo ambiguamente las dos en el mismo array.
                 for (int i = instr.Count - 1; i >= 0; i--)
@@ -392,9 +399,9 @@ namespace GxBrain.Nexus.Plugin
         // Le da a Terminal (gxBrainDir\opencode.json, administrado por GxBrain.Connect) las mismas
         // reglas compartidas (instructions + agent) que el Chat, SIN TOCAR jamás la clave "mcp" —
         // esa es exclusiva de GxBrain.Connect (headers.X-GxBrain-Origin=terminal). Si el archivo no
-        // existe todavía (el usuario nunca corrió 'gxbrain connect'), no se crea acá — se crea recién
+        // existe todavía (el usuario nunca corrió 'gxbrain connect'), no se crea aquí — se crea recién
         // cuando el usuario conecta, momento en el que ya va a encontrar estas reglas si vuelve a
-        // pasar por acá en el siguiente arranque del Chat.
+        // pasar por aquí en el siguiente arranque del Chat.
         private static void MergeSharedRulesIntoTerminalConfig(string gxBrainDir, Newtonsoft.Json.Linq.JObject chatConfig)
         {
             try
@@ -408,7 +415,7 @@ namespace GxBrain.Nexus.Plugin
                     : Newtonsoft.Json.Linq.JObject.Parse(content);
 
                 // NO es una copia directa de chatConfig["instructions"] — ese array trae
-                // ChatFormatInstructionsFile (JSON), que acá sería exactamente el bug que se está
+                // ChatFormatInstructionsFile (JSON), que aquí sería exactamente el bug que se está
                 // resolviendo. Terminal comparte GXBRAIN_COMMON.md (reglas generales) pero necesita
                 // SU PROPIO archivo de formato (texto plano), nunca el del Chat.
                 terminalConfig["instructions"] = new Newtonsoft.Json.Linq.JArray
@@ -418,7 +425,7 @@ namespace GxBrain.Nexus.Plugin
                 };
                 terminalConfig["agent"] = chatConfig["agent"];
 
-                // Self-heal puntual: GxBrain ya NUNCA escribe "chat" acá (ese valor vive únicamente
+                // Self-heal puntual: GxBrain ya NUNCA escribe "chat" aquí (ese valor vive únicamente
                 // en chatConfigDir) — si aparece de todos modos, es residuo de una versión anterior
                 // (antes de separar los archivos) y hay que corregirlo, sino Terminal queda pegado
                 // respondiendo en el formato del Chat para siempre sin que nada lo repare.
@@ -582,10 +589,10 @@ namespace GxBrain.Nexus.Plugin
                 sb.AppendLine("## Formato de respuesta OBLIGATORIO");
                 sb.AppendLine("- Respuesta SIEMPRE en JSON, sin texto fuera del JSON. Sin saludos, sin comentarios, sin markdown.");
                 sb.AppendLine("- Formato: { \"explanation\": \"texto para el usuario\", \"actions\": [ {\"tool\":\"apply_plan\",\"parameters\":{\"planId\":\"...\"}} ] }");
-                sb.AppendLine("- Para LEER/explorar: llamá las tools nativas gxbrain_. NUNCA las pongas en 'actions'.");
+                sb.AppendLine("- Para LEER/explorar: llama las tools nativas gxbrain_. NUNCA las pongas en 'actions'.");
                 sb.AppendLine("- Para CREAR/MODIFICAR: flujo validate_plan → apply_plan. NUNCA tools sueltas en 'actions'.");
-                sb.AppendLine("- 'explanation' = SOLO texto para el usuario (nunca JSON ni código). Podés usar HTML básico: <table>, <b>, <i>, <code>, <ul><li>, <details><summary>. El front renderiza HTML.");
-                sb.AppendLine("- Para tablas en 'explanation', usá SIEMPRE HTML directo: <table><thead><tr><th>Col</th></tr></thead><tbody><tr><td>Valor</td></tr></tbody></table>. NUNCA ASCII art (┌─┬─┐) ni markdown pipes (|a|b|).");
+                sb.AppendLine("- 'explanation' = SOLO texto para el usuario (nunca JSON ni código). Puedes usar HTML básico: <table>, <b>, <i>, <code>, <ul><li>, <details><summary>. El front renderiza HTML.");
+                sb.AppendLine("- Para tablas en 'explanation', usa SIEMPRE HTML directo: <table><thead><tr><th>Col</th></tr></thead><tbody><tr><td>Valor</td></tr></tbody></table>. NUNCA ASCII art (┌─┬─┐) ni markdown pipes (|a|b|).");
                 sb.AppendLine("- Cuando el usuario aprueba un plan ya presentado, tu respuesta DEBE contener apply_plan en 'actions'. SIEMPRE. Sin excepción.");
                 sb.AppendLine("- Si es una consulta informativa, 'actions' va vacío [].");
             }
@@ -594,17 +601,17 @@ namespace GxBrain.Nexus.Plugin
                 sb.AppendLine("# GxBrain — Modo Terminal (OpenCode)");
                 sb.AppendLine();
                 sb.AppendLine("## Formato de respuesta OBLIGATORIO");
-                sb.AppendLine("- Respondé en TEXTO natural, NO en JSON.");
-                sb.AppendLine("- Para CREAR/MODIFICAR: flujo validate_plan → apply_plan. Esperá aprobación explícita.");
-                sb.AppendLine("- Verificá el objeto contra la KB antes de modificar.");
+                sb.AppendLine("- Responde en TEXTO natural, NO en JSON.");
+                sb.AppendLine("- Para CREAR/MODIFICAR: flujo validate_plan → apply_plan. Espera aprobación explícita.");
+                sb.AppendLine("- Verifica el objeto contra la KB antes de modificar.");
                 sb.AppendLine("- Todo código GeneXus dentro de bloques de código markdown (```).");
-                sb.AppendLine("- Para tablas, usá formato markdown pipes (|a|b|) o formato tabular claro. NO uses HTML.");
+                sb.AppendLine("- Para tablas, usa formato markdown pipes (|a|b|) o formato tabular claro. NO uses HTML.");
                 sb.AppendLine("- No uses formato HTML en las respuestas (el terminal renderiza texto/markdown, no HTML).");
                 sb.AppendLine();
                 sb.AppendLine("## Mensaje de conexión (obligatorio, una sola vez)");
-                sb.AppendLine($"Si esta es tu PRIMERA respuesta de la sesión (todavía no respondiste nada en esta conversación), antes de cualquier otro contenido escribí en su propia línea, tal cual, sin comillas ni formato adicional:");
+                sb.AppendLine($"Si esta es tu PRIMERA respuesta de la sesión (todavía no respondiste nada en esta conversación), antes de cualquier otro contenido escribe en su propia línea, tal cual, sin comillas ni formato adicional:");
                 sb.AppendLine($"GxBrain {GetAssemblyVersion()} conectado.");
-                sb.AppendLine("Después de esa línea, seguí normalmente con la respuesta a lo que te haya preguntado el usuario. En cualquier respuesta que NO sea la primera de la sesión, no repitas esta línea.");
+                sb.AppendLine("Después de esa línea, sigue normalmente con la respuesta a lo que te haya preguntado el usuario. En cualquier respuesta que NO sea la primera de la sesión, no repitas esta línea.");
             }
             return sb.ToString();
         }
@@ -663,7 +670,7 @@ namespace GxBrain.Nexus.Plugin
                 common.AppendLine();
                 common.AppendLine("## Reglas (leyes GxBrain)");
                 common.AppendLine("- Verifica contra la KB antes de modificar (usa las tools, no supongas). Si el nombre de objeto ya existe, avisa.");
-                common.AppendLine("- El resultado real de una tool (`gxbrain_get_transaction_attributes`, `gxbrain_get_variables_part`, `gxbrain_get_sdt_items`, etc.) manda SIEMPRE sobre tu memoria o suposición. Nunca escribas en código un atributo/variable/campo que no figure tal cual en la última respuesta de esa tool para ese objeto — si no está en la lista devuelta, no existe. Si GeneXus rechaza el guardado por 'Invalid attribute' u otro nombre desconocido, NO reintentes con el mismo nombre ni una variante: volvé a llamar a la tool de lectura correspondiente y usa exclusivamente lo que devuelve.");
+                common.AppendLine("- El resultado real de una tool (`gxbrain_get_transaction_attributes`, `gxbrain_get_variables_part`, `gxbrain_get_sdt_items`, etc.) manda SIEMPRE sobre tu memoria o suposición. Nunca escribas en código un atributo/variable/campo que no figure tal cual en la última respuesta de esa tool para ese objeto — si no está en la lista devuelta, no existe. Si GeneXus rechaza el guardado por 'Invalid attribute' u otro nombre desconocido, NO reintentes con el mismo nombre ni una variante: vuelve a llamar a la tool de lectura correspondiente y usa exclusivamente lo que devuelve.");
                 common.AppendLine("- Sigue las definiciones reales de la KB, no ejemplos genéricos.");
                 common.AppendLine("- Objetos completos y plan completo en una sola respuesta. Todo código GeneXus dentro de bloques de código.");
                 common.AppendLine("- Al modificar EventsPart, SourcePart, RulesPart u otras parts con set_part_content, NUNCA elimines comentarios (// o /* */) ni líneas no relacionadas. Solo cambia lo que el usuario pidió explícitamente. El contenido original incluyendo comentarios debe preservarse.");
@@ -711,19 +718,19 @@ namespace GxBrain.Nexus.Plugin
 
         // Handler del endpoint /context/prompt y de la tool MCP get_context: arma el envelope con
         // cortex (in-process). Antes jsonActions quedaba SIEMPRE en false asumiendo que solo el
-        // Terminal llama por acá — falso: el Chat también llama get_context mid-turno (paso
+        // Terminal llama por aquí — falso: el Chat también llama get_context mid-turno (paso
         // obligatorio de la regla general), y recibía instrucciones de Terminal ("modo texto, sin
         // JSON") contradiciendo su propio modo, lo que confundió al modelo hasta hacerle abortar un
         // plan de fases en curso (bug real, verificado en log). callerOrigin viene del header
         // X-GxBrain-Origin (build 1298) — "chat" → jsonActions=true; "terminal"/null (config vieja
         // o /context/prompt, que no lo manda) → false, mismo comportamiento que siempre tuvo para
         // Terminal real (el bug histórico documentado abajo no se reintroduce: ese pasaba cuando
-        // jsonActions era true PARA TODOS; acá solo lo es para quien se identificó como Chat).
+        // jsonActions era true PARA TODOS; aquí solo lo es para quien se identificó como Chat).
         private ContextEnvelope BuildEnvelopeFor(string prompt, string tone, string callerOrigin)
         {
             bool jsonActions = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase);
             // Mismo Paso 0 que ProcessPrompt aplica en Chat (GxBrainLaws.Nivel0) — sin esto, un intento de
-            // jailbreak/override de leyes se bloqueaba en Chat pero pasaba libre en Terminal, porque acá
+            // jailbreak/override de leyes se bloqueaba en Chat pero pasaba libre en Terminal, porque aquí
             // era el único punto donde Terminal le manda texto de prompt a GxBrain (vía get_context).
             if (GxBrainLaws.Nivel0.ContainsViolation(prompt))
             {
@@ -759,7 +766,7 @@ namespace GxBrain.Nexus.Plugin
         // si colisionaba con otra KB ya corriendo, el bind fallaba en silencio (solo Log.Warn) y
         // mcp_port.txt igual se escribía con el puerto "esperado" — una Terminal conectada a esa
         // carpeta terminaba hablando con el servidor MCP de OTRA KB sin que nadie lo notara (bug
-        // real, reportado 2026-07-31). Acá se prueba UNA vez el bind real (TcpListener descartable,
+        // real, reportado 2026-07-31). Aquí se prueba UNA vez el bind real (TcpListener descartable,
         // no requiere URL ACL como HttpListener); si está ocupado, se le pide al SO un puerto libre
         // directo (TcpListener con puerto 0 — asignación instantánea del kernel, O(1), sin escanear
         // nada). Alcance deliberadamente acotado a ESTE puerto (el HttpListener propio de GxBrain) —

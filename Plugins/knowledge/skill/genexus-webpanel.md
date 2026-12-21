@@ -19,14 +19,14 @@ Leer antes de actuar: `knowledge/rag/genexus-webpanel-rag.md`
 ### Caso: Crear WebPanel nuevo
 
 1. `check_object_exists` (objectName, objectType: "WebPanel") → verificar que no exista
-2. `create_object` (name, type: "WebPanel", [folder])
+2. `create_object` (objectName, objectType: "WebPanel", description) → carpeta: `move_object_to_folder` (targetFolder)
 3. `get_variables_part` → verificar variables existentes
-4. Para variables primitivas: `add_variable` (variableName, type, length)
-5. Para variables SDT: `add_sdt_variable` (variableName, sdtName, sdtModule, isCollection)
+4. Para variables primitivas: `add_variable` (objectName, variableName, dataType, length, description, columnTitle)
+5. Para variables SDT: `add_sdt_variable` (objectName, variableName, sdtName, sdtModule, isCollection, description)
 6. Construir eventos Start, Refresh, Load con `add_event` para cada uno
-7. Si hay reglas parm: `add_rule` (content: "parm(in: &pVar);")
+7. Si hay reglas parm: `add_rule` (objectName, rule: "parm(in: &pVar);")
 8. Para el layout/grilla del formulario: `set_webform_content` (objectName, content: GxMultiForm XML) —
-   NUNCA `set_part_content` con partName "WebFormPart", esa combinación no existe y GeneXus la rechaza
+   NUNCA `set_part_content` con partName "WebFormPart" ni "SourcePart" (WebPanel no tiene SourcePart): GeneXus la rechaza
 
 ### Caso: Agregar evento a WebPanel existente
 

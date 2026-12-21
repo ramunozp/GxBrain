@@ -17,7 +17,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
     /// (2026-07-16) el modelo no aplicó el 'style.font-color' pedido para el título de cabecera
     /// de cada tabla, que sin eso queda con el color de borde de la clase (ej. "#1c64f2" sobre
     /// fondo "#cfe8ff") — visualmente todo-azul, reportado como feo/ilegible por el usuario en
-    /// tecnico_diagrama_5.svg. Acá el color queda fijo en código, sin depender de que el LLM siga
+    /// tecnico_diagrama_5.svg. Aquí el color queda fijo en código, sin depender de que el LLM siga
     /// la instrucción al pie de la letra.
     /// </summary>
     internal static class DataModelDiagramBuilder

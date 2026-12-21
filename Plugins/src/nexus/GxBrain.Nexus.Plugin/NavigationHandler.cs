@@ -78,7 +78,7 @@ namespace GxBrain.Nexus.Plugin
                             Log.Info($"[NavigationHandler] Tipo '{typeDesc.Name}': {ofType.Count} objetos — listando.");
                             return JsonConvert.SerializeObject(new
                             {
-                                explanation = $"Hay {ofType.Count} objeto(s) de tipo {typeDesc.Name}: {names}. Indicá cuál abrimos.",
+                                explanation = $"Hay {ofType.Count} objeto(s) de tipo {typeDesc.Name}: {names}. Indica cuál abrimos.",
                                 actionsJson = (string)null,
                                 tokensIn = _sessionTokensIn,
                                 tokensOut = _sessionTokensOut,

@@ -23,4 +23,4 @@ Módulos encapsulan objetos con control de visibilidad. Carpetas organizan sin e
 - No crear módulos duplicados
 
 ## Referencias
-- Skills TDD: `module_standard.md`, `folder_standard.md`
+

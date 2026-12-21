@@ -39,7 +39,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         // Por eso esto ya NO se acumula agregando líneas con un tope duro (MaxSummaryLines, versión
         // anterior): GxBrainCoordinator.FireBackgroundTurnSummary le pasa al LLM el resumen actual +
         // el turno nuevo completo (sin truncar) y le pide un resumen actualizado que integre ambos —
-        // es el propio modelo quien decide qué sigue siendo relevante. Acá solo se guarda el resultado
+        // es el propio modelo quien decide qué sigue siendo relevante. Aquí solo se guarda el resultado
         // de ese merge, reemplazando el anterior entero.
         private readonly Dictionary<string, string> _sessionSummaries =
             new Dictionary<string, string>(StringComparer.Ordinal);
@@ -110,16 +110,16 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
 
         private string CreateOpenCodeSession(LlmRunOptions options, CancellationToken externalToken)
         {
-            // opencode ≥1.16 no acepta 'model' en POST /session — solo 'agent'
+            // API 2.x: POST /api/session acepta 'agent'; el modelo se fija luego con /session/{id}/model
             var body = new JObject();
             if (!string.IsNullOrWhiteSpace(options.AgentType))
                 body["agent"] = options.AgentType;
 
-            var url  = $"{_serve.ServeUrl}session";
+            var url  = ApiUrl("session");
             var json = PostJson(url, body.ToString(Formatting.None), externalToken, timeoutSecondsOverride: options.TimeoutSeconds);
 
             var obj = JObject.Parse(json);
-            var id  = obj["id"]?.ToString();
+            var id  = obj["data"]?["id"]?.ToString();
             if (string.IsNullOrWhiteSpace(id))
                 throw new InvalidOperationException($"opencode no retornó session ID. Respuesta: {json}");
 

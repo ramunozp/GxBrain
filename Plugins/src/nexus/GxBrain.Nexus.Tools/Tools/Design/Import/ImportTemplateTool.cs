@@ -122,7 +122,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design.Import
                     tokens = plan.Tokens, menu = plan.Menu,
                     cardsDetected = plan.Cards.Count, tableRowsDetected = plan.TableRows.Count,
                     steps, notes = plan.Notes,
-                    next = "Regenerá/Run en GeneXus para ver el render con la identidad de la plantilla."
+                    next = "Regenera/Run en GeneXus para ver el render con la identidad de la plantilla."
                 });
             }
             catch (Exception ex)

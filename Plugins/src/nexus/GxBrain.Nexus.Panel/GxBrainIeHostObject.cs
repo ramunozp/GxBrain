@@ -23,6 +23,7 @@ namespace GxBrain.Nexus.Panel
                 switch (type)
                 {
                     case "htmlReady":
+                    case "getModels":
                     case "init":
                     case "log":
                         OnProcessMessage?.Invoke(json);

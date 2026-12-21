@@ -15,7 +15,7 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear Theme nuevo
 1. `check_object_exists` — verificar que no exista
-2. `create_object` (name, type=Theme, folder)
+2. `create_object` (objectName, objectType=Theme, description) → carpeta: `move_object_to_folder` (targetFolder)
 3. `get_object_properties` — revisar propiedades base del Theme creado
 4. `update_object_property` — configurar colores, fuentes, breakpoints y clases de controles
 
@@ -28,7 +28,7 @@ Activar cuando el usuario pide:
 1. `check_object_exists` (Theme)
 2. `check_object_exists` (objeto destino)
 3. `get_object_properties` (objeto destino)
-4. `update_object_property` — asignar propiedad `Theme` en el objeto destino
+4. `update_object_property` (propertyName="Theme", propertyValue=<nombre del Theme>) — asignar en el objeto destino
 
 ## Nota sobre partes del Theme
 El objeto Theme **no tiene EventsPart, RulesPart ni VariablesPart modificables vía MCP**. Toda su configuración (colores, fuentes, clases de controles, breakpoints) se gestiona mediante `get_object_properties` y `update_object_property`.

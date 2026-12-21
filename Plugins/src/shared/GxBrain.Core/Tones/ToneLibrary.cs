@@ -316,7 +316,7 @@ namespace GxBrain.Core.Tones
                 ["homer"]         = F("Mmm... pensando... aaaargh.", "Mmm... código... uuuuuh...", "D-oh! ¿Qué estaba haciendo? Ah, sí... procesando..."),
                 ["gollum"]        = F("Sss... Gollum piensa, sí...", "Sss... Gollum busca respuesta... preciosa...", "Sss... Gollum no quiere... pero Gollum procesa..."),
                 ["matrix"]        = F("Ya lo sé. Solo espera...", "El código ya estaba escrito. Solo lo estoy leyendo...", "¿Galleta? No. Respuesta. Espera."),
-                ["doctor_who"]    = F("¡Calculando! ¡Allons-y!", "El TARDIS está procesando... ¡aguantá!", "¡Fantástico! Ya casi... ¡Geronimo!"),
+                ["doctor_who"]    = F("¡Calculando! ¡Allons-y!", "El TARDIS está procesando... ¡aguanta!", "¡Fantástico! Ya casi... ¡Geronimo!"),
                 ["hermione"]      = F("Consultando el libro estándar...", "Según Hogwarts: Una Historia, capítulo 12... procesando...", "Es Leviosá, no Leviosa. Y tu código... ya casi está."),
                 ["walter_white"]  = F("El peligro... procesa.", "99.1% de pureza... calculando...", "Say my name. Soy el que compila. Esperá."),
                 ["spongebob"]    = F("¡Soy listo! ¡Pensando!", "¡Estoy listo! ¡Estoy listo! ¡Estoy pro-ce-san-do!", "¡Cangreburguer de código! Ya casi sale..."),

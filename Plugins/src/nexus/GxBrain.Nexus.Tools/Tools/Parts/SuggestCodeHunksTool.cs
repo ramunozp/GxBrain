@@ -46,7 +46,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Required("hunks", "string",
                 "Array JSON (como STRING, ej. \"[{...}, {...}]\") con la lista de cambios puntuales. " +
                 "Cada item: {\"op\": \"insert_after\"|\"insert_before\"|\"replace\"|\"delete\", " +
-                "\"anchor\": \"texto EXACTO de una o más líneas que YA existen en la part (releela antes si no estás seguro)\", " +
+                "\"anchor\": \"texto EXACTO de una o más líneas que YA existen en la part (relee la antes si no estás seguro)\", " +
                 "\"content\": \"código nuevo a proponer (vacío en delete)\"}. " +
                 "insert_after/insert_before agregan Content comentado junto al anchor sin tocarlo. " +
                 "replace/delete dejan el anchor activo intacto y agregan una nota comentada al lado " +
@@ -105,7 +105,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     var detail = string.Join("\n", errors.Select(e =>
                         $"- anchor \"{Truncate(e.Hunk?.Anchor)}\": {e.Reason}"));
 
-                    // El sufijo genérico ("usá texto EXACTO como anchor") solo aplica a errores de
+                    // El sufijo genérico ("usa texto EXACTO como anchor") solo aplica a errores de
                     // anclaje real (anchor vacío/no encontrado/ambiguo/superpuesto) contra una part
                     // CON contenido. Cuando el rechazo viene del camino de part vacía (replace/delete
                     // sobre RulesPart/EventsPart sin código), el Reason de CodeHunkApplier ya es
@@ -118,7 +118,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                         e.Reason == null ||
                         (!e.Reason.Contains("insert_after") && !e.Reason.Contains("insert_before")));
                     var suffix = needsAnchorHint
-                        ? "\nReleé la part con la tool de lectura correspondiente y usá texto EXACTO como anchor."
+                        ? "\nReleé la part con la tool de lectura correspondiente y usa texto EXACTO como anchor."
                         : string.Empty;
 
                     return ToolResult.Fail(
@@ -126,7 +126,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 }
 
                 // Todos los hunks ya estaban propuestos (con el mismo contenido, sin importar qué
-                // agente los dejó) — no hay nada nuevo que grabar. No tocar obj.Save() acá evita un
+                // agente los dejó) — no hay nada nuevo que grabar. No tocar obj.Save() aquí evita un
                 // Save() sin cambios reales y le avisa al llamador que esto era pura repetición.
                 if (string.Equals(newContent, currentContent, StringComparison.Ordinal))
                     return ToolResult.Ok(new { objectName = name, partName = part, hunksApplied = 0, duplicates = duplicateCount });

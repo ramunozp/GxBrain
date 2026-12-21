@@ -80,7 +80,7 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                         needsDisambiguation = true,
                         candidates,
                         message = $"Hay {matches.Count} objetos cuyo nombre contiene '{nameFilter}', pero ninguno se llama exactamente así. " +
-                                  "Mostrale la lista al usuario y preguntale cuál abrir (que lo indique por su nombre exacto). NO abras ninguno todavía."
+                                  "Muéstrale la lista al usuario y pregúntale cuál abrir (que lo indique por su nombre exacto). NO abras ninguno todavía."
                     });
                 }
                 // (sin exacto y un solo candidato → se abre ese, abajo)

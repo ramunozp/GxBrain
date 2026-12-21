@@ -55,7 +55,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                         // este backstop, la corrida quedaba colgada para siempre (bug real, reproducido
                         // en vivo repetidas veces 2026-07-22/23: el log nunca mostraba ni "Timeout en
                         // intento" pese a superar largamente el timeout configurado, y el semáforo de
-                        // agentes quedaba tomado con todo lo demás en cola detrás). El Task.Delay de acá
+                        // agentes quedaba tomado con todo lo demás en cola detrás). El Task.Delay de aquí
                         // NO depende de cts.Token a propósito — tiene que dispararse SIEMPRE a los
                         // timeoutSec, incluso si SendAsync ignora la cancelación por completo.
                         var sendTask = _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
@@ -80,7 +80,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                                 delay = TimeSpan.FromSeconds(delay.TotalSeconds * 2);
                                 continue;
                             }
-                            throw new InvalidOperationException($"opencode serve respondió {(int)response.StatusCode}: {errorBody}");
+                            throw new InvalidOperationException($"opencode serve respondió {(int)response.StatusCode} a POST {url}: {(string.IsNullOrWhiteSpace(errorBody) ? "(cuerpo vacío)" : errorBody)}");
                         }
 
                         // Streaming response with progressive timeout and heartbeat.
@@ -226,7 +226,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 var response = await _http.SendAsync(request, cts.Token);
                 var body = await response.Content.ReadAsStringAsync();
                 if (!response.IsSuccessStatusCode)
-                    throw new InvalidOperationException($"opencode serve respondió {(int)response.StatusCode}: {body}");
+                    throw new InvalidOperationException($"opencode serve respondió {(int)response.StatusCode} a GET {url}: {(string.IsNullOrWhiteSpace(body) ? "(cuerpo vacío)" : body)}");
                 return body;
             }
         }

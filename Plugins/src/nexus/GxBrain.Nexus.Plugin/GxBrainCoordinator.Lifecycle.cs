@@ -45,6 +45,9 @@ namespace GxBrain.Nexus.Plugin
             IsRunning = true;
             _engineReady.Set();
             Log.Info("[GxBrain] Coordinator iniciado.");
+            // Filtro de modelos gratis: _llmClient ya existe (InitAgentEngine). Crea el checker (carga la
+            // caché de disco, así el filtro aplica ya con datos de sesiones previas) y chequea en background.
+            StartFreeModelCheck();
             // Fire-and-forget: nunca debe demorar ni romper el arranque (ver GitHubNoticesChecker,
             // falla silenciosa ante cualquier problema de red/GitHub).
             Task.Run(() => CheckGitHubNoticesAsync());
@@ -155,6 +158,7 @@ namespace GxBrain.Nexus.Plugin
         {
             IsRunning = false;
             _engineReady.Reset();
+            StopFreeModelCheck();
             try { DisposeAgentEngine(); } catch (Exception ex) { Log.Warn("[GxBrain] Stop agents: " + ex.Message); }
             try { _ctxTimer?.Dispose(); _ctxTimer = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop timer: " + ex.Message); }
             try { _mcpServer?.Stop(); _mcpServer = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop mcp: " + ex.Message); }

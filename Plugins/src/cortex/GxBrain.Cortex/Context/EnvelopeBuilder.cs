@@ -26,6 +26,7 @@ namespace GxBrain.Cortex.Context
                 Section("typeSkill",     input.TypeSkill),
                 Section("phaseObjectsRag", input.PhaseObjectsRag),
                 Section("mentionedRag",  input.MentionedRag),
+                Section("mentionedSkill", input.MentionedSkill),
                 Section("sdtDefinitions",input.SdtDefinitions),
                 Section("learnedErrors", input.LearnedErrors),
                 Section("objectContent", input.ObjectContent),

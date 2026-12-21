@@ -58,7 +58,7 @@ EndFor
 
 Reglas para determinar el nombre de tabla desde `find_attribute_usage`:
 1. Si los atributos del `For Each` pertenecen a varios niveles de la misma Transaction (levelIndex mixtos 0 y 1+), la tabla base es el nombre de la Transaction directamente: `For Each <transaction>` (ej. `For Each AsignacionViaje`).
-2. Si TODOS los atributos pertenecen a un subnivel específico (mismo levelIndex > 0), usá notación con punto: `For Each <transaction>.<LevelName>` (ej. `For Each Invoice.Line`). El `LevelName` se obtiene de `get_transaction_levels`, NO del campo `table`.
+2. Si TODOS los atributos pertenecen a un subnivel específico (mismo levelIndex > 0), usa notación con punto: `For Each <transaction>.<LevelName>` (ej. `For Each Invoice.Line`). El `LevelName` se obtiene de `get_transaction_levels`, NO del campo `table`.
 3. **NUNCA** uses el valor del campo `table` de `find_attribute_usage` directamente — GeneXus rechazará el código con `'<tableName>' is not a transaction or transaction level`.
 
 Ejemplo real de error:
@@ -116,7 +116,6 @@ EndFor
 
 ## Referencias
 - Fuente oficial: `nexa/references/object-procedure.md`
-- Skill TDD: `skills-templates/skills/procedure_standard.md`
 
 
 ---

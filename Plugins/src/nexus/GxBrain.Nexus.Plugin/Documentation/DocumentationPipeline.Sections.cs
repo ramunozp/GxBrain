@@ -23,7 +23,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
                         "'## 1. Resumen ejecutivo y objetivo de negocio' (qué hace la solución y " +
                         "qué valor aporta, en lenguaje de negocio) y '## 2. Alcance y contexto' " +
                         "con un diagrama de contexto C4 nivel 1 (D2: el sistema al centro, " +
-                        "actores humanos y sistemas externos alrededor). Basate en TODOS los " +
+                        "actores humanos y sistemas externos alrededor). Básate en TODOS los " +
                         "módulos de DATOS para que el resumen cubra la solución COMPLETA, no solo " +
                         "una parte.",
                 IsGlobalSynthesis = true,
@@ -137,7 +137,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
                         "detectados' listándolos (K2BTools, WorkWithPlus, etc.), sin inventar " +
                         "ninguno que no esté en DATOS; si viene vacío, omitir esa fila; y '## 2. " +
                         "Contexto técnico' con diagrama C4 nivel 1 técnico (sistema, actores " +
-                        "técnicos, sistemas externos). Basate en TODOS los grupos de DATOS para " +
+                        "técnicos, sistemas externos). Básate en TODOS los grupos de DATOS para " +
                         "que la ficha cubra la solución COMPLETA, no solo una parte.",
                 IsGlobalSynthesis = true,
                 ItemsKey = "modulos",
@@ -284,9 +284,9 @@ namespace GxBrain.Nexus.Plugin.Documentation
                     })),
                 // Bug real 2026-07-14 (KB HubContable2): 'frameworkUsed' crudo (objetos completos,
                 // no solo nombres) midió 194.000 caracteres él solo — el 70% de un prompt de
-                // 279KB — porque acá, a diferencia de SummaryExtras, se pasaba la lista completa
+                // 279KB — porque aquí, a diferencia de SummaryExtras, se pasaba la lista completa
                 // sin resumir. 'orphans' y 'sinDescription' tampoco tenían límite (crecen con la
-                // cantidad de objetos de la KB). Los tres se acotan acá igual que mostReferenced/
+                // cantidad de objetos de la KB). Los tres se acotan aquí igual que mostReferenced/
                 // mostDependencies (ya capados a 10 en GenerateKbDocumentationTool).
                 Extras = jo =>
                 {

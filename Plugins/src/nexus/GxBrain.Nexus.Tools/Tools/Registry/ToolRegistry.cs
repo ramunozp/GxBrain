@@ -29,6 +29,9 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
         private static readonly GxLogger Log = GxLogger.For<ToolRegistry>();
 
         private readonly Dictionary<string, IKbTool> _tools;
+        // Tools internas (ocultas al LLM): invocables con Get/Invoke pero ausentes de GetAll/GetForObjectType/GetForPart.
+        private readonly Dictionary<string, IKbTool> _internalTools =
+            new Dictionary<string, IKbTool>(StringComparer.OrdinalIgnoreCase);
         private readonly IRecycleBinRepository _recycleBin;
         private readonly IMemoryService _memory;
 
@@ -164,6 +167,9 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new GenerateKbDocumentationTool());
             Register(new SaveKbDocumentationTool());
             Register(new GetFormLayoutTool());
+
+            // Internas (ocultas al LLM, ver InternalToolNames)
+            RegisterInternal(new CopyVariablesTool());
         }
 
         private void Register(IKbTool tool)
@@ -176,9 +182,16 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Log.Debug($"Tool registrada: {tool.Name}");
         }
 
+        private void RegisterInternal(IKbTool tool)
+        {
+            _internalTools[tool.Name] = tool;
+            Log.Debug($"Tool interna registrada (oculta al LLM): {tool.Name}");
+        }
+
         public IKbTool Get(string name)
         {
-            return _tools.TryGetValue(name, out var tool) ? tool : null;
+            if (_tools.TryGetValue(name, out var tool)) return tool;
+            return _internalTools.TryGetValue(name, out var internalTool) ? internalTool : null;
         }
 
         public IReadOnlyList<IKbTool> GetAll() =>
@@ -209,7 +222,9 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
                 .AsReadOnly();
         }
 
-        public bool Exists(string name) => _tools.ContainsKey(name);
+        public bool Exists(string name) => _tools.ContainsKey(name) || _internalTools.ContainsKey(name);
+
+        public bool IsInternal(string name) => _internalTools.ContainsKey(name);
 
         public int Count => _tools.Count;
     }

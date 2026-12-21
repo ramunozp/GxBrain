@@ -13,7 +13,7 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
 
         public override string Description =>
             "Dado un nombre de atributo, devuelve a qué tablas y Transactions pertenece. " +
-            "Usala para determinar la tabla base de un For Each, resolver navegación entre " +
+            "Úsala para determinar la tabla base de un For Each, resolver navegación entre " +
             "atributos y tablas, o encontrar qué Transaction contiene un atributo específico. " +
             "Si el atributo pertenece a múltiples Transactions, devuelve todas.";
 

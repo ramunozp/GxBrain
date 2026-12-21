@@ -25,7 +25,7 @@ namespace GxBrain.Nexus.Plugin
         // ── Regla global: "los agentes proponen, el usuario decide" ─────────────────────────────
         // Ningún agente aplica código activo, nunca — ni sobre un objeto existente ni sobre uno que
         // este mismo plan crea. Toda 'action' que escriba código (set_part_content/add_rule/
-        // add_event) se convierte acá: el código propuesto queda como comentario, atribuido al
+        // add_event) se convierte aquí: el código propuesto queda como comentario, atribuido al
         // agente, y el código activo original (si lo había) NO se toca. create_object y demás
         // acciones no-código (add_variable, etc.) pasan sin cambios — la regla es sobre CÓDIGO.
         private const string AgentSuggestionTag = "GxBrain Agente:";
@@ -63,17 +63,17 @@ namespace GxBrain.Nexus.Plugin
         // .md "se porte bien".
         // Instrucciones de MECÁNICA (qué tool usar y cómo) para un agente con permiso de escritura —
         // se inyectan SIEMPRE en código, nunca dependen de que el .md del agente las mencione. Un
-        // agente lo escribe un humano en lenguaje de negocio ("agregá X si pasa Y") y no tiene por
+        // agente lo escribe un humano en lenguaje de negocio ("agrega X si pasa Y") y no tiene por
         // qué conocer nombres de tools internas de GxBrain — pedido explícito del usuario
         // (2026-07-22). Mismo criterio que el harness de alcance (ChangesExistingLines): lo mecánico
         // vive en código/harness, lo de negocio vive en el .md.
         private const string AgentWriteMechanicsInstructions =
-            "Para proponer cualquier cambio de código (agregar, reemplazar o eliminar), usá SIEMPRE " +
-            "la tool suggest_code_hunks — es la única forma de proponer código que tenés, nunca " +
+            "Para proponer cualquier cambio de código (agregar, reemplazar o eliminar), usa SIEMPRE " +
+            "la tool suggest_code_hunks — es la única forma de proponer código que tienes, nunca " +
             "set_part_content/add_rule/add_event. Parámetros: objectName, objectType, partName " +
             "(SourcePart/RulesPart/EventsPart), y hunks: un array JSON (como STRING) de objetos " +
             "{\"op\": \"insert_after\"|\"insert_before\"|\"replace\"|\"delete\", \"anchor\": \"texto " +
-            "EXACTO de una o más líneas que YA existen en la part — copialo literal, no lo reescribas " +
+            "EXACTO de una o más líneas que YA existen en la part — cópialo literal, no lo reescribas " +
             "de memoria\", \"content\": \"código nuevo (vacío en delete)\"}. insert_after/insert_before " +
             "agregan Content comentado junto al anchor sin tocarlo; replace/delete dejan el anchor " +
             "activo intacto y agregan una nota comentada al lado — nunca reescribas la part entera ni " +
@@ -82,16 +82,16 @@ namespace GxBrain.Nexus.Plugin
         // Variante cuando el agente tiene commented: false — el código debe quedar ACTIVO.
         // Las tools varían según el tipo de cambio; el LLM elige la correcta según contexto.
         private const string AgentWriteMechanicsActiveInstructions =
-            "Para código ACTIVO (commented: false), elegí la tool según lo que necesites:\n" +
-            "- Agregar REGLA nueva: usá add_rule (Transaction, WebPanel, Panel).\n" +
-            "- Agregar EVENTO nuevo: usá add_event (Transaction, WebPanel, Panel, Procedure).\n" +
-            "- Modificar o eliminar reglas/eventos existentes: leé la part completa con " +
-            "get_rules_part o get_events_part, hacé tus cambios sobre el texto, y reescribila " +
+            "Para código ACTIVO (commented: false), elige la tool según lo que necesites:\n" +
+            "- Agregar REGLA nueva: usa add_rule (Transaction, WebPanel, Panel).\n" +
+            "- Agregar EVENTO nuevo: usa add_event (Transaction, WebPanel, Panel, Procedure).\n" +
+            "- Modificar o eliminar reglas/eventos existentes: lee la part completa con " +
+            "get_rules_part o get_events_part, haz tus cambios sobre el texto, y reescríbela " +
             "completa con set_part_content (objectName, objectType, partName, content).\n" +
-            "- Modificar CÓDIGO FUENTE: leé con get_source_part, editá, reescribí completo con " +
+            "- Modificar CÓDIGO FUENTE: lee con get_source_part, edita, reescribe completo con " +
             "set_part_content.\n" +
-            "- NUNCA uses suggest_code_hunks (inserta código comentado, y acá debe ser activo).\n" +
-            "IMPORTANTE: sea cual sea la tool que uses, solo modificá lo necesario. El resto del " +
+            "- NUNCA uses suggest_code_hunks (inserta código comentado, y aquí debe ser activo).\n" +
+            "IMPORTANTE: sea cual sea la tool que uses, solo modifica lo necesario. El resto del " +
             "contenido debe quedar IDÉNTICO a como lo leíste — no reescribas, no reformatees, " +
             "no cambies indentación de líneas que no estás tocando.\n\n";
 
@@ -110,7 +110,7 @@ namespace GxBrain.Nexus.Plugin
                 var result = (_writeTools ?? new List<string>())
                     .Where(t => !AgentFullRewriteTools.Contains(t)).ToList();
                 // suggest_code_hunks está excluido de _writeTools (BuildToolLists, exclusivo de chat) —
-                // se agrega acá porque es la ÚNICA vía de escritura de código que un agente de fondo
+                // se agrega aquí porque es la ÚNICA vía de escritura de código que un agente de fondo
                 // tiene permitida en modo comentado.
                 result.Add("suggest_code_hunks");
                 return result;
@@ -167,25 +167,35 @@ namespace GxBrain.Nexus.Plugin
                 }
                 sb.AppendLine($"Motivo: Agente autónomo '{agent.Name}' ({agent.Trigger}).");
 
+                // Issue #4: DocumentationPart está soportado por get_part_content/set_part_content (SDK
+                // verificado). Se revisa Success de AMBAS llamadas: un error de lectura NO se confunde con
+                // "documentación vacía" (si no se pudo leer, no se escribe — se perdería lo existente).
                 string existingDoc = "";
-                try
+                var getResult = _toolsWrapper.Invoke("get_part_content",
+                    new Dictionary<string, object> { { "objectName", objName }, { "objectType", objType ?? "" }, { "partName", GxPart.Documentation } }, _session);
+                if (getResult == null || !getResult.Success)
                 {
-                    var getResult = _toolsWrapper.Invoke("get_part_content",
-                        new Dictionary<string, object> { { "objectName", objName }, { "objectType", objType ?? "" }, { "partName", "DocumentationPart" } }, _session);
-                    if (getResult?.Success == true && getResult.Data != null)
-                    {
-                        var jo = Newtonsoft.Json.Linq.JObject.FromObject(getResult.Data);
-                        existingDoc = jo["content"]?.ToString() ?? "";
-                    }
+                    Log.Warn($"[GxBrain] Agente '{agent.Name}': historial no persistido en {objType}:{objName} — no se pudo leer DocumentationPart: {getResult?.Error ?? "sin respuesta"}");
+                    return;
                 }
-                catch { }
+                if (getResult.Data != null)
+                {
+                    var jo = Newtonsoft.Json.Linq.JObject.FromObject(getResult.Data);
+                    existingDoc = jo["content"]?.ToString() ?? "";
+                }
 
+                // Preserva lo existente: la entrada nueva va arriba, lo anterior queda intacto debajo.
                 var newDoc = string.IsNullOrWhiteSpace(existingDoc)
                     ? sb.ToString().Trim()
                     : sb.ToString().Trim() + "\n\n" + existingDoc.Trim();
 
-                _toolsWrapper.Invoke("set_part_content",
-                    new Dictionary<string, object> { { "objectName", objName }, { "objectType", objType ?? "" }, { "partName", "DocumentationPart" }, { "content", newDoc } }, _session);
+                var setResult = _toolsWrapper.Invoke("set_part_content",
+                    new Dictionary<string, object> { { "objectName", objName }, { "objectType", objType ?? "" }, { "partName", GxPart.Documentation }, { "content", newDoc } }, _session);
+                if (setResult == null || !setResult.Success)
+                {
+                    Log.Warn($"[GxBrain] Agente '{agent.Name}': historial no persistido en {objType}:{objName} — falló la escritura de DocumentationPart: {setResult?.Error ?? "sin respuesta"}");
+                    return;
+                }
 
                 Log.Info($"[GxBrain] Agente '{agent.Name}': documentación escrita en DocumentationPart de {objType}:{objName}.");
             }
@@ -193,6 +203,86 @@ namespace GxBrain.Nexus.Plugin
             {
                 Log.Warn($"[GxBrain] Agente '{agent.Name}': no se pudo escribir documentación en {objType}:{objName}: {ex.Message}");
             }
+        }
+
+        // Issue #9: cabecero y cuerpo salen del resultado REAL por acción del flush — nunca se promete
+        // un efecto que no se confirmó. Casos: solo comentadas, solo activas/estructurales, mixto,
+        // solo duplicadas, rechazadas con su causa, reencoladas por concurrencia.
+        private (string header, string body) BuildAgentFlushCard(AgentDefinition agent, string objType, string objName,
+            AgentFlushResult flush, string explanation)
+        {
+            var applied  = flush.ActionsWith(AgentActionOutcome.Applied);
+            var noOps    = flush.ActionsWith(AgentActionOutcome.NoOp);
+            var failed   = flush.Results.Where(r => r.Outcome == AgentActionOutcome.Failed).ToList();
+            var requeued = flush.Results.Where(r => r.Outcome == AgentActionOutcome.Requeued).ToList();
+
+            // "Comentada" = la acción se insertó como comentario atribuido al agente (no ejecuta nada).
+            // Con commented: false esas mismas tools se aplican ACTIVAS.
+            int commented = agent.Commented
+                ? applied.Count(a => AgentSafeAfterConversionTools.Contains(a?.Tool ?? string.Empty))
+                : 0;
+            int active = applied.Count - commented;
+
+            var body = new List<string>();
+            string header;
+
+            if (applied.Count > 0)
+            {
+                if (active == 0)
+                {
+                    header = $"dejé {(commented == 1 ? "una sugerencia comentada" : commented + " sugerencias comentadas")} en {objType}:{objName} para que la revises";
+                    body.Add("No se activó nada: es solo un comentario atribuido a mí. Aplícala a mano si corresponde.");
+                }
+                else if (commented == 0)
+                {
+                    header = $"apliqué {active} cambio(s) en {objType}:{objName}";
+                    body.Add("Cambios aplicados en la KB: " + string.Join(", ", applied.Select(DescribeAppliedAction)) + ".");
+                }
+                else
+                {
+                    header = $"apliqué {active} cambio(s) y dejé {commented} sugerencia(s) comentada(s) en {objType}:{objName}";
+                    body.Add("Cambios aplicados en la KB: " +
+                        string.Join(", ", applied.Where(a => !(agent.Commented && AgentSafeAfterConversionTools.Contains(a?.Tool ?? string.Empty))).Select(DescribeAppliedAction)) + ".");
+                    body.Add($"Las {commented} sugerencia(s) de código quedaron como comentario atribuido a mí: no se activó ese código, aplícalo a mano si corresponde.");
+                }
+            }
+            else if (failed.Count > 0)
+            {
+                header = $"la propuesta para {objType}:{objName} no pasó la validación — la descarté";
+            }
+            else if (requeued.Count > 0)
+            {
+                header = $"no pude procesar la propuesta para {objType}:{objName} ahora";
+                body.Add("Había otra corrección en curso; la propuesta quedó en cola y se procesará en el próximo ciclo. No se aplicó nada todavía.");
+            }
+            else
+            {
+                header = $"revisé {objType}:{objName} — sin novedad";
+                body.Add("La sugerencia que iba a dejar ya estaba aplicada, no hay nada nuevo.");
+            }
+
+            if (noOps.Count > 0 && applied.Count > 0)
+                body.Add($"{noOps.Count} acción(es) más ya estaban aplicadas y no se repitieron.");
+            if (failed.Count > 0)
+            {
+                var reasons = failed.Select(r => r.Reason).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct();
+                body.Add((applied.Count > 0 ? "No se aplicó: " : "") + string.Join("<br>", reasons));
+            }
+            if (requeued.Count > 0 && applied.Count > 0)
+                body.Add($"{requeued.Count} acción(es) quedaron en cola por otro proceso en curso; no se aplicaron todavía.");
+            if (!string.IsNullOrWhiteSpace(explanation))
+                body.Add(explanation);
+
+            return (header, string.Join("<br><br>", body));
+        }
+
+        private static string DescribeAppliedAction(ToolCallEntry a)
+        {
+            var tool = a?.Tool ?? "?";
+            string P(string k) => a?.Parameters != null && a.Parameters.TryGetValue(k, out var v) ? v?.ToString() : null;
+            var target = P("attributeName") ?? (P("variableName") != null ? "&" + P("variableName") : null)
+                ?? P("partName") ?? P("objectName");
+            return string.IsNullOrWhiteSpace(target) ? tool : $"{tool} ({target})";
         }
 
         private (string header, string body) BuildNoActionableChangeCard(AgentDefinition agent, string objType, string objName, string explanation)
@@ -259,7 +349,7 @@ namespace GxBrain.Nexus.Plugin
                 var tool = a.Tool;
                 bool isHunks = string.Equals(tool, "suggest_code_hunks", StringComparison.OrdinalIgnoreCase);
                 bool isFullRewrite = AgentFullRewriteTools.Contains(tool ?? string.Empty);
-                if (!isHunks && !isFullRewrite) continue; // no es una acción de código, nada que validar acá
+                if (!isHunks && !isFullRewrite) continue; // no es una acción de código, nada que validar aquí
 
                 try
                 {
@@ -277,7 +367,7 @@ namespace GxBrain.Nexus.Plugin
                         catch (Exception ex)
                         {
                             Log.Warn($"[GxBrain] ValidateAgentProposedCode: no se pudo parsear 'hunks' de '{agent.Name}' para {actionObjType}:{actionObjName}: {ex.Message}");
-                            continue; // no se puede prevalidar acá; suggest_code_hunks lo rechazará igual si el hunk es inválido
+                            continue; // no se puede prevalidar aquí; suggest_code_hunks lo rechazará igual si el hunk es inválido
                         }
 
                         var isNewHunkObject = actionObjName != null && createdInPlan.Contains(actionObjName);
@@ -495,7 +585,7 @@ namespace GxBrain.Nexus.Plugin
         // Heurística de alcance: ¿el contenido propuesto MODIFICA o BORRA alguna línea del código
         // activo, en vez de solo agregar líneas nuevas? Una línea del original que no aparece igual
         // (ni en contenido ni en posición relativa da igual, solo importa "sigue existiendo tal cual")
-        // en lo propuesto significa que se tocó o se eliminó — "preservá todo lo demás" es lo primero
+        // en lo propuesto significa que se tocó o se eliminó — "preserva todo lo demás" es lo primero
         // que las instrucciones en texto de un agente piden, y lo primero que ni el LLM ni la
         // corrección de Sentinel garantizan. No detecta reordenamientos puros de líneas idénticas
         // (falso negativo aceptable: no rompe nada, solo no lo marca como riesgo).

@@ -11,8 +11,8 @@ namespace GxBrain.Cortex.Context
         public static string BuildFilterPrompt(string historySummary, string userPrompt)
         {
             return
-@"Del siguiente RESUMEN de conversación anterior, extraé SOLO los párrafos o frases que sean RELEVANTES para el nuevo pedido del usuario.
-Si nada es relevante, devolvé la palabra 'NONE'.
+@"Del siguiente RESUMEN de conversación anterior, extrae SOLO los párrafos o frases que sean RELEVANTES para el nuevo pedido del usuario.
+Si nada es relevante, devuelve la palabra 'NONE'.
 NO agregues explicación, solo el texto filtrado.
 
 RESUMEN:

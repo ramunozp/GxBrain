@@ -202,7 +202,7 @@ namespace GxBrain.Nexus.Plugin
         // LLM debe relayar al usuario, con la consigna de no reproducirlas — pero confiar en que CUALQUIER
         // modelo obedezca esa consigna es frágil (más aún con modelos chicos/gratuitos). Esta función es
         // el único embudo por el que pasa todo texto antes de tocar el chat (respuesta directa, plan de
-        // fases, historial cacheado, historial re-renderizado), así que cortar acá garantiza el filtrado
+        // fases, historial cacheado, historial re-renderizado), así que cortar aquí garantiza el filtrado
         // sin importar qué modelo generó el texto. NO tocar el texto que va de vuelta al LLM por MCP
         // (FormatProposedPhasesText/FormatAutoPhasesText se devuelven tal cual como resultado de tool call
         // — ahí la instrucción interna es necesaria para que el LLM sepa qué hacer).

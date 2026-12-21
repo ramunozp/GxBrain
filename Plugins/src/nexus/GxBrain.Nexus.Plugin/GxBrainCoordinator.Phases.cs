@@ -75,7 +75,7 @@ namespace GxBrain.Nexus.Plugin
 
         // Punto de resolución de plan (D2/C7): al completar la última fase o abortar el orquestador,
         // los objetos de 'phase' dejan de estar bloqueados por _phaseOrch (su CurrentPhase ya cambió
-        // o quedó en null tras Abort()) — re-despachar acá cualquier corrida de agente pospuesta que
+        // o quedó en null tras Abort()) — re-despachar aquí cualquier corrida de agente pospuesta que
         // esperaba a alguno de esos objetos. Best-effort, nunca debe interrumpir el flujo de fases.
         private void ReleaseAgentsForPhase(PhaseDefinition phase)
         {
@@ -101,7 +101,7 @@ namespace GxBrain.Nexus.Plugin
         // 2+ fases quedaba encolado para siempre, sin correr jamás — confirmado en log real (inyector-
         // aislamiento-tenant/auditor-datos-sensibles sobre TarjetaCliente, dos corridas seguidas).
         // DEBE llamarse con el snapshot de AllPhases tomado ANTES de _phaseOrch.Abort() (que vacía el
-        // estado interno del orquestador) — por eso recibe la lista ya capturada, no lee _phaseOrch acá.
+        // estado interno del orquestador) — por eso recibe la lista ya capturada, no lee _phaseOrch aquí.
         private void ReleaseAgentsForAllPhases(System.Collections.Generic.IReadOnlyList<PhaseDefinition> allPhases)
         {
             if (allPhases == null) return;
@@ -158,7 +158,7 @@ namespace GxBrain.Nexus.Plugin
         // espera UN solo objeto que todavía NO existe en la KB (se va a CREAR en esta fase) y el plan
         // trae exactamente UN create_object cuyo tipo coincide con el declarado aunque el nombre sea
         // otro, se acepta ese nombre como el "real" de la fase — mismo criterio de nombre corto que
-        // ya se le exige al modelo, solo tolerado acá en vez de descartado.
+        // ya se le exige al modelo, solo tolerado aquí en vez de descartado.
         //
         // Factorizado (fix 1a, corrida 2026-07-23_222309 — Problema 1): antes este cálculo vivía
         // inline SOLO en FilterActionsToCurrentPhase, y ActionsMatchCurrentPhase hacía una
@@ -265,7 +265,7 @@ namespace GxBrain.Nexus.Plugin
         private void TryAdvancePhaseAfterApply(System.Collections.Generic.List<ToolCallEntry> actions, string appliedMsg)
         {
             // Camino A (tarea terminada): no hay orquestador de fases, o ya no queda ninguna fase
-            // activa — es un plan SIN fases, o el plan de fases ya cerró por otro camino. Acá SÍ
+            // activa — es un plan SIN fases, o el plan de fases ya cerró por otro camino. Aquí SÍ
             // corresponde apagar /autoaccept y barrer residuos: la TAREA COMPLETA terminó.
             if (_phaseOrch == null || !_phaseOrch.IsActive)
             {
@@ -280,7 +280,7 @@ namespace GxBrain.Nexus.Plugin
             // a la fase en curso (botón viejo de una fase ya resuelta por otro camino, o un no-match
             // transitorio — ver ActionsMatchCurrentPhase). ANTES esta rama se mezclaba con el Camino A
             // y apagaba /autoaccept + corría el barrido de residuos aunque la TAREA no hubiera
-            // terminado (confirmado dos veces en log real, ver 02_researcher_findings.md) — acá NUNCA
+            // terminado (confirmado dos veces en log real, ver 02_researcher_findings.md) — aquí NUNCA
             // se toca /autoaccept ni se barre nada: solo se corta (ActionsMatchCurrentPhase ya deja el
             // detalle diagnóstico vía Log.Warn), para que /autoaccept sobreviva a las fases siguientes.
             if (!ActionsMatchCurrentPhase(actions))
@@ -305,7 +305,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 // ExecuteNextPhase dispara el motor LLM embebido de Chat — si la fase la inició Terminal,
                 // es el propio opencode externo el que conduce la fase siguiente (validate_plan/apply_plan
-                // por su cuenta); llamarlo acá también generaba una segunda ejecución en paralelo sobre el
+                // por su cuenta); llamarlo aquí también generaba una segunda ejecución en paralelo sobre el
                 // mismo objeto, con el motor de Chat escribiendo en el panel sin que nadie se lo pidiera.
                 if (isChatOrigin)
                     System.Threading.Tasks.Task.Run(() => ExecuteNextPhase());
@@ -456,7 +456,7 @@ namespace GxBrain.Nexus.Plugin
         // misma — un viaje de ida y vuelta al LLM que además, reproducido en vivo, el modelo se
         // equivocó DOS VECES seguidas incluso habiendo llamado a esa tool (probó 'AsignacionViajeEntregas'
         // y después 'Entregas', ninguno de los dos sirve como blanco de un For Each — ver RAG actualizado
-        // sobre niveles subordinados). Ahora esto RESUELVE el nombre real acá mismo, del lado de GxBrain
+        // sobre niveles subordinados). Ahora esto RESUELVE el nombre real aquí mismo, del lado de GxBrain
         // (server-side, sin costo de otro turno de LLM), y se lo entrega ya confirmado en el resumen —
         // la fase siguiente nunca tiene que preguntarlo ni adivinarlo.
         private string BuildPhaseContextSummary(System.Collections.Generic.List<ToolCallEntry> actions)
@@ -489,7 +489,7 @@ namespace GxBrain.Nexus.Plugin
                             break;
                         case "add_transaction_level":
                         {
-                            // Resuelto ACÁ, server-side, contra la KB real — no como aviso para que la
+                            // Resuelto AQUÍ, server-side, contra la KB real — no como aviso para que la
                             // fase siguiente lo pregunte. Ver comentario grande arriba del método.
                             var requestedLevelName = P(a, "levelName");
                             string realLevelName = null;
@@ -561,11 +561,11 @@ namespace GxBrain.Nexus.Plugin
             var phase = _phaseOrch.CurrentPhase;
             if (phase == null) return;
             var prevCtx = _phaseOrch.GetPreviousPhasesContext();
-            // Bug real, reproducido repetidas veces: el modelo respondía preguntando "¿confirmás que
+            // Bug real, reproducido repetidas veces: el modelo respondía preguntando "¿confirmas que
             // arranquemos con la Fase N?" en vez de llamar validate_plan directo — no entendía que esta
             // ejecución de fase YA ES la continuación automática de un plan que el usuario aprobó al
             // confirmar la tarjeta de fases; no hay una segunda aprobación pendiente en este punto.
-            // Mismo patrón que en DecomposeIntoPhases (que sí tiene esta aclaración) pero acá faltaba.
+            // Mismo patrón que en DecomposeIntoPhases (que sí tiene esta aclaración) pero aquí faltaba.
             // Bug real: la Description de la fase a veces no menciona textualmente TODOS los objetos
             // (ej. "agregar FechaFactura a Factura" no dice "WwbConsFactura" aunque esté en ObjectNames).
             // Sin esta línea, ContextService.BuildPromptContext nunca ve esos nombres en el prompt y no
@@ -608,7 +608,7 @@ namespace GxBrain.Nexus.Plugin
                         nameLimitLines.Add(
                             $"  - \"{objName}\" ocupa {objName.Length} de los {attrNameMax} caracteres máximos.\n" +
                             $"    CORRECTO: \"{exampleGood}\" ({(shortPrefix + "Fecha").Length} chars). INCORRECTO: \"{exampleBad}\" ({exampleBad.Length} chars).\n" +
-                            $"    Usá prefijos CORTOS (máx {remaining} chars más) o nombres sin prefijo — NUNCA combines \"{objName}\" completo + sufijo.");
+                            $"    Usa prefijos CORTOS (máx {remaining} chars más) o nombres sin prefijo — NUNCA combines \"{objName}\" completo + sufijo.");
                     }
                 }
             }
@@ -628,7 +628,7 @@ namespace GxBrain.Nexus.Plugin
                 : "\n\nDetalle EXACTO pedido por el usuario para los objetos de esta fase (usar tal cual, " +
                   "no inventar ni omitir campos): " + phase.RequestedDetails;
             var tasksLine = phase.Tasks != null && phase.Tasks.Count > 0
-                ? "\n\nTareas de esta fase (dividí tu plan en estos pasos):\n" +
+                ? "\n\nTareas de esta fase (divide tu plan en estos pasos):\n" +
                   string.Join("\n", phase.Tasks.Select(t => $"  {t.Number}. {t.Description} [{t.Action}]"))
                 : "";
             var phasePrompt = $"[FASE {phase.Number}/{_phaseOrch.TotalPhases}] {phase.Description}" + tasksLine + objectsLine +
@@ -657,7 +657,7 @@ namespace GxBrain.Nexus.Plugin
             // Una fase nueva no debe depender de una tarjeta de plan de un turno anterior — si quedó
             // un _pendingPlan huérfano (ej. la fase previa se aplicó vía apply_plan en vivo mientras su
             // propia respuesta final también traía una tarjeta), el guardia de ProcessPrompt bloquearía
-            // esta fase antes de arrancar, devolviendo "tenés un plan pendiente" en vez de trabajarla.
+            // esta fase antes de arrancar, devolviendo "tienes un plan pendiente" en vez de trabajarla.
             ClearPendingPlan();
             Log.Info($"[GxBrain/Phase] Ejecutando fase {phase.Number}/{_phaseOrch.TotalPhases}: {phase.Description}");
             PostPhaseThinking(phase.Number, _phaseOrch.TotalPhases, phase.Description);
@@ -676,7 +676,7 @@ namespace GxBrain.Nexus.Plugin
                 // en el plan de ESTA fase. Aislada, solo ve la descripción de esta fase + el resumen
                 // explícito de las fases anteriores ya completadas (que sí viaja en phasePrompt).
                 // El RunId (único por CORRIDA de fases, generado en PhaseOrchestrator.StartPhases) es
-                // imprescindible acá: sin él, "Fase 1" de HOY y "Fase 1" de un pedido de hace una semana
+                // imprescindible aquí: sin él, "Fase 1" de HOY y "Fase 1" de un pedido de hace una semana
                 // comparten la misma clave de sesión opencode (antes era solo chatSessionId + número de
                 // fase) y el modelo heredaba el historial completo de la fase 1 vieja — bug real, reportado
                 // por el usuario ("se confundió con la fase 1 de una modificación anterior").
@@ -703,7 +703,7 @@ namespace GxBrain.Nexus.Plugin
                     // Bug real, reproducido 2026-07-19: este mismo chequeo también dispara cuando la fase
                     // se ABORTÓ (no "avanzó por otro camino") y, en esa misma respuesta atrasada, el modelo
                     // alcanzó a llamar propose_phases con un plan NUEVO — ProcessPrompt ya le adjuntó la
-                    // tarjeta real (phasePlanJson) a 'result' porque nadie más la mostró. Descartar acá
+                    // tarjeta real (phasePlanJson) a 'result' porque nadie más la mostró. Descartar aquí
                     // perdía esa tarjeta para siempre: el usuario veía el texto en el chat pero ningún
                     // botón. Si 'result' trae un phasePlanJson real, se publica igual en vez de tirarse.
                     if (string.IsNullOrEmpty(result) || result.IndexOf("\"phasePlanJson\":\"", StringComparison.Ordinal) < 0)
@@ -786,7 +786,7 @@ namespace GxBrain.Nexus.Plugin
                         var tokensIn = phaseResult.Value<int?>("tokensIn") ?? 0;
                         // Antes de asumir "ya satisfecha" solo por texto, confirmar contra la KB real.
                         // Bug reproducido con log real: el modelo respondió sin acciones, re-preguntando
-                        // "¿Aprobás el plan?" (confundido sobre si el usuario ya había confirmado) — esa
+                        // "¿Apruebas el plan?" (confundido sobre si el usuario ya había confirmado) — esa
                         // respuesta también es "sin acciones + explicación larga", pero NO significa que
                         // el objeto de la fase ya esté creado. Sin este chequeo, la fase se marcaba como
                         // aplicada igual y el orquestador avanzaba a la fase siguiente sin haber creado
@@ -870,7 +870,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 Log.Error($"[GxBrain/Phase] ExecuteNextPhase fase {phase.Number}.", ex);
                 // ExecutionEngine ya deshace por su cuenta cualquier escritura a medias de ESTA fase antes
-                // de devolver el fallo (rollback local por checkpoint) — una excepción que llega hasta acá
+                // de devolver el fallo (rollback local por checkpoint) — una excepción que llega hasta aquí
                 // no debería dejar nada roto de la fase actual. No revertir fases ANTERIORES ya aplicadas
                 // con éxito: perder trabajo real por un error de ESTA fase es peor que dejarlo aplicado.
                 var totalBeforeRollback = _phaseOrch.TotalPhases;
@@ -885,7 +885,7 @@ namespace GxBrain.Nexus.Plugin
 
         // Backstop determinístico para DecomposeIntoPhases (ver comentario grande en el prompt, más
         // abajo): el modelo puede seguir omitiendo de 'objectNames' un objeto EXISTENTE que el propio
-        // 'scope'/'description' de la fase menciona como dependencia — acá se detecta por código,
+        // 'scope'/'description' de la fase menciona como dependencia — aquí se detecta por código,
         // sin depender de otra llamada al LLM. Solo agrega objetos que YA EXISTEN en la KB (inventario
         // real, ver ContextService.GetKnownObjectNames) — un objeto NUEVO que la fase va a crear no
         // aparece ahí, así que nunca se agrega a ciegas algo que el modelo no pidió declarar.
@@ -945,13 +945,13 @@ namespace GxBrain.Nexus.Plugin
                 "Cada fase debe ser atómica, completa en sí misma, y la fase N puede depender del resultado de la fase N-1. " +
                 instruccion + " " +
                 // Este es un llamado interno de UN SOLO turno (no una conversación con el usuario final).
-                // Las reglas de GXBRAIN_COMMON.md ("esperá la aprobación explícita antes de proceder")
-                // se aplican igual acá porque opencode inyecta 'instructions' global para todos los
+                // Las reglas de GXBRAIN_COMMON.md ("espera la aprobación explícita antes de proceder")
+                // se aplican igual aquí porque opencode inyecta 'instructions' global para todos los
                 // agentes sin excepción — sin esta aclaración, el modelo a veces prioriza esa regla y
                 // responde preguntando "¿procedo?" en vez del JSON, esperando una respuesta que jamás
                 // llega (la aprobación real ya la pide GxBrain en el chat, DESPUÉS de esta llamada).
                 "IMPORTANTE: ignora cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
-                "NO es aplicable acá, no hay usuario esperando tu pregunta en este turno. NO preguntes " +
+                "NO es aplicable aquí, no hay usuario esperando tu pregunta en este turno. NO preguntes " +
                 "nada, NO pidas permiso, NO expliques qué vas a hacer. Devuelve DIRECTAMENTE y ÚNICAMENTE " +
                 "el array JSON pedido, sin texto antes ni después.\n\n" +
                 "En 'description' y 'scope' NUNCA uses jerga técnica interna del SDK (SourcePart, " +
@@ -977,7 +977,7 @@ namespace GxBrain.Nexus.Plugin
                 // Bug real, reproducido 2026-07-23 (TarjetaCliente/AuditoriaSeguridad): 'description'/
                 // 'scope' resumían el pedido a un título genérico ("con los campos solicitados"), perdiendo
                 // los campos/atributos concretos que el usuario había escrito. La fase siguiente corre en
-                // sesión aislada, SIN el pedido original — sin el detalle verbatim acá, el modelo de esa
+                // sesión aislada, SIN el pedido original — sin el detalle verbatim aquí, el modelo de esa
                 // fase no tenía forma de saber cuáles eran esos campos, y terminó preguntándole al usuario
                 // en vez de generar el plan.
                 "'requestedDetails' es OBLIGATORIO en cada fase y debe transcribir VERBATIM (copiar literal, " +
@@ -990,10 +990,10 @@ namespace GxBrain.Nexus.Plugin
                 // (descomposición en fases) NO recibía el límite de longitud de nombres de la KB —
                 // inventaba nombres de objeto "descriptivos" sin límite (33 caracteres), y cuando la
                 // fase se ejecutaba de verdad, ESE otro paso (que sí conoce el límite) lo acortaba por su
-                // cuenta a un nombre DISTINTO — el nombre real ya no coincidía con el declarado acá, y
+                // cuenta a un nombre DISTINTO — el nombre real ya no coincidía con el declarado aquí, y
                 // el filtro de alcance de la fase descartaba todo el plan como "fuera de alcance" hasta
                 // abortarla. Se le pasa el mismo bloque de límites que ya recibe la ejecución real de la
-                // fase, para que el nombre que declare ACÁ ya venga corto desde el origen — no hay que
+                // fase, para que el nombre que declare AQUÍ ya venga corto desde el origen — no hay que
                 // corregirlo después en otro paso que no se entera de este.
                 (KbToolBase.BuildKbLimitsContextBlock() is string kbLimitsForPhases && !string.IsNullOrEmpty(kbLimitsForPhases)
                     ? kbLimitsForPhases + "\n\nLos nombres en 'objectNames' DEBEN respetar estos límites desde YA — no los declares largos asumiendo que se acortan después.\n\n"
@@ -1007,7 +1007,7 @@ namespace GxBrain.Nexus.Plugin
                 // ejecutar cada fase.
                 "NO necesitas determinar si los objetos ya existen en la KB o si hubo intentos previos — " +
                 "eso NO es parte de tu respuesta y se verifica automáticamente después, fase por fase. " +
-                "Ignorá esa duda por completo: describí las fases en base al pedido tal cual está " +
+                "Ignora esa duda por completo: describe las fases en base al pedido tal cual está " +
                 "redactado, sin dedicar razonamiento a decidir crear-vs-modificar.\n\n" +
                 "Responde SOLO con un array JSON válido, sin texto adicional ni markdown: " +
                 "[{\"number\":1,\"description\":\"descripcion breve\",\"objectNames\":[\"NombreObjeto\"]," +
@@ -1075,7 +1075,7 @@ namespace GxBrain.Nexus.Plugin
 
                 // Backstop de código: no confiar en que el modelo haya obedecido la instrucción
                 // "máximo N objeto(s) por fase" — si igual devolvió una fase con más objetos de los
-                // que el tier tolera, se parte acá mismo por código (determinístico, no depende de
+                // que el tier tolera, se parte aquí mismo por código (determinístico, no depende de
                 // otra llamada al LLM que también podría fallar en un modelo gratuito).
                 arr = SplitOversizedPhases(arr, limits.maxObj);
                 arr = EnsureMentionedKnownObjectsInScope(arr);

@@ -154,11 +154,16 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                 case "update_variable":
                 {
                     var varName  = GetParam(action, "variableName") ?? string.Empty;
-                    var dataType = GetParam(action, "dataType")     ?? string.Empty;
+                    var current  = ReadVariableEntry(objName, objType, varName, session);
+                    // dataType/description son opcionales: lo que no viene se conserva del valor actual.
+                    var dataType = GetParam(action, "dataType");
+                    if (string.IsNullOrWhiteSpace(dataType)) dataType = (string)current?["dataType"] ?? string.Empty;
+                    var newDesc  = GetParam(action, "description");
+                    if (string.IsNullOrWhiteSpace(newDesc)) newDesc = (string)current?["description"];
                     var length   = GetParam(action, "length");
                     var typeStr  = !string.IsNullOrEmpty(length) && int.TryParse(length, out var ulen) && ulen > 0
                         ? $"{dataType}({length})" : dataType;
-                    var newLine  = $"&{varName} ({typeStr})";
+                    var newLine  = FormatVariableLine(varName, typeStr, newDesc);
                     var before   = ReadVariableList(objName, objType, session);
                     var after    = ReplaceLineContaining(before, "&" + varName, newLine);
                     return MakeDiff(objName, objType, "VariablesPart", before, after);

@@ -16,20 +16,20 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear DSO nuevo
 1. `check_object_exists` — verificar que no exista
-2. `create_object` (name, type=DesignSystem, folder)
-3. `get_object_properties` — revisar propiedades del DSO creado
-4. `update_object_property` — agregar/modificar tokens (`#colors`, `#spacing`, etc.) y estilos
+2. `create_object` (objectName, objectType=DesignSystem, description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
+3. `get_object_properties` (objectName, objectType) — revisar propiedades del DSO creado
+4. `update_object_property` (objectName, propertyName, propertyValue) — agregar/modificar tokens (`#colors`, `#spacing`, etc.) y estilos
 
 ### Caso: Modificar tokens o estilos de DSO existente
 1. `check_object_exists`
 2. `get_object_properties`
-3. `update_object_property` — modificar la propiedad correspondiente (tokens, styles, description)
+3. `update_object_property` (objectName, propertyName, propertyValue) — modificar la propiedad correspondiente (tokens, styles, description)
 
 ### Caso: Asignar DSO a Panel o WebPanel
 1. `check_object_exists` (DSO)
 2. `check_object_exists` (Panel/WebPanel destino)
 3. `get_object_properties` (Panel/WebPanel)
-4. `update_object_property` — asignar propiedad `Style` = nombre del DSO
+4. `update_object_property` (objectName: Panel/WebPanel, propertyName: "Style", propertyValue: nombre del DSO) — asignar propiedad `Style`
 
 ## Restricciones críticas
 - R1: Debe tener sección `tokens` con al menos `#colors` y `#spacing`

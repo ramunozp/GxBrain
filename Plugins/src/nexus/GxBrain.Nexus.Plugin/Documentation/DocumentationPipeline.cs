@@ -55,7 +55,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
 
         // Nombres de objetos (además de GAM/Control/Logs_Save/Logs_Session, siempre excluidos)
         // que el usuario tipeó en Ajustes ⚙ para sacar del reporte FUNCIONAL. Case-insensitive,
-        // match exacto de nombre (no substring — a diferencia de GAM, acá el usuario elige
+        // match exacto de nombre (no substring — a diferencia de GAM, aquí el usuario elige
         // objetos puntuales por nombre real).
         private readonly HashSet<string> _excludedObjectNames;
 
@@ -117,9 +117,9 @@ namespace GxBrain.Nexus.Plugin.Documentation
             public Func<JObject, JObject> Extras;           // campos fijos, iguales en todos los bloques (chico, no crece con la KB)
 
             // Secciones de SÍNTESIS GLOBAL (Resumen ejecutivo, Ficha técnica): necesitan ver TODA
-            // la KB de una mirada para no contradecirse — trocear por objeto acá produce varios
+            // la KB de una mirada para no contradecirse — trocear por objeto aquí produce varios
             // resúmenes distintos e incoherentes entre sí (bug real 2026-07-14, KB HubContable2:
-            // 3 resúmenes ejecutivos contradictorios, uno hasta con el país equivocado). Items acá
+            // 3 resúmenes ejecutivos contradictorios, uno hasta con el país equivocado). Items aquí
             // NO es la lista de objetos sino ModuleGroups(jo) — acotada por cantidad de MÓDULOS
             // (chica y estable), no por cantidad de objetos. Si aun así no entra en un bloque
             // (KB con muchísimos módulos), se hace un paso de "notas cortas" por bloque (Map) y
@@ -141,7 +141,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
         // completo con ejemplos). D2 usa UN SOLO lenguaje (nodo→arista, anidado con llaves) para
         // todo tipo de diagrama — no hay una sintaxis distinta por tipo como en Mermaid, así que
         // la categoría de bug más común que tuvimos con Mermaid (confundir la sintaxis de un
-        // tipo de diagrama con la de otro) no debería repetirse igual acá.
+        // tipo de diagrama con la de otro) no debería repetirse igual aquí.
         // Idioma del reporte: una sola directiva de máxima prioridad en vez de traducir las
         // reglas de redacción/D2 a 3 idiomas — evita triplicar contenido técnico largo y es
         // consistente con la misma estrategia usada en SystemPromptBuilder para el chat.
@@ -176,7 +176,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
             "Inmediatamente después de CADA diagrama, un párrafo '**Cómo leerlo:**' explicando " +
             "qué representa cada símbolo (cajas, flechas, colores). " +
             "SALTO DE LÍNEA dentro de una etiqueta: usar '\\n' literal (en D2 SÍ es un salto real " +
-            "— a diferencia de Mermaid, acá NO se usa '<br/>'). " +
+            "— a diferencia de Mermaid, aquí NO se usa '<br/>'). " +
             "TEXTO CON CARACTERES ESPECIALES en una etiqueta (dos puntos, comillas): encerrar " +
             "TODO el texto entre comillas dobles — 'A -> B: \"texto: con dos puntos\"'.";
 
@@ -194,7 +194,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
             "pantalla ABRE con el objetivo de negocio en lenguaje llano — qué logra, quién lo " +
             "dispara y por qué le importa a la organización (ej. 'Antes de habilitar la cuenta, " +
             "el sistema confirma que el cliente aprobó los términos y que el monto solicitado " +
-            "está dentro de lo que puede otorgar sin autorización adicional') — y RECIÉN " +
+            "está dentro de lo que puede otorgar sin autorización adicional') — y SOLO " +
             "DESPUÉS cita el dato técnico exacto de (b) como evidencia de esa afirmación de " +
             "negocio, nunca al revés; el nombre de variable, procedimiento o condición interna " +
             "JAMÁS es el sujeto de la oración ('el sistema valida que el monto no supere el " +
@@ -249,11 +249,11 @@ namespace GxBrain.Nexus.Plugin.Documentation
             " IMPORTANTE: esto es la CONTINUACIÓN de la misma sección para MÁS objetos (la KB es " +
             "grande y se partió en varios pedidos) — NO repitas el título de la sección, NO " +
             "repitas diagramas de contexto ya generados en el bloque anterior, NO repitas el " +
-            "párrafo 'Cómo leerlo'. Escribí SOLO las filas de tabla / el contenido ADICIONAL para " +
+            "párrafo 'Cómo leerlo'. Escribe SOLO las filas de tabla / el contenido ADICIONAL para " +
             "los objetos de ESTE bloque, en el mismo formato que ya se venía usando.";
 
         // Paso "Map" de las secciones de síntesis global cuando ni siquiera ModuleGroups entra
-        // en un bloque (KB con muchísimos módulos, caso extremo): NO se pide el resumen final acá
+        // en un bloque (KB con muchísimos módulos, caso extremo): NO se pide el resumen final aquí
         // — eso produciría el mismo problema de N resúmenes contradictorios. Se pide solo una
         // nota corta y objetiva por bloque; el resumen real se redacta después, en un único paso
         // "Reduce" que ve todas las notas ya condensadas (siempre chico, sin importar la escala).
@@ -542,9 +542,9 @@ namespace GxBrain.Nexus.Plugin.Documentation
                 TimeoutSeconds = _timeoutSeconds,
             };
 
-            // UN solo intento acá: OpenCodeHttpClient.PostJsonAsync ya reintenta 3 veces con
+            // UN solo intento aquí: OpenCodeHttpClient.PostJsonAsync ya reintenta 3 veces con
             // backoff (300s + 90s + 90s = 480s) antes de tirar la excepción. Repetir todo el
-            // ciclo una segunda vez acá arriba (como hacía antes con attempt<=2) DUPLICABA el
+            // ciclo una segunda vez aquí arriba (como hacía antes con attempt<=2) DUPLICABA el
             // peor caso a 16 minutos por bloque sin agregar resiliencia real — si el proveedor
             // estuvo colgado 8 minutos derecho, repetir el mismo ciclo completo no ayuda (bug
             // real 2026-07-14, confirmado en el log: 16 min/bloque en KB HubContable2).
@@ -559,7 +559,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
                     // secciones de flujo, pero nada insertaba el marcador '<!--d2:flow-->' que
                     // D2Renderer/D2FlowAnimator buscan para animar — la bandera nunca se leía en
                     // ningún lado, así que la animación de flujo jamás se activaba pese a estar
-                    // implementada. Se inserta acá, justo antes de cada fence '```d2'.
+                    // implementada. Se inserta aquí, justo antes de cada fence '```d2'.
                     if (s.IsFlowSection && _animate) cleaned = FlowMarkerRx.Replace(cleaned, "<!--d2:flow-->\n```d2");
                     return cleaned;
                 }
@@ -580,7 +580,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
         private static readonly System.Text.RegularExpressions.Regex ConversationalLeakRx =
             new System.Text.RegularExpressions.Regex(
                 @"^(I'll |I will |Let me |Sure[,.]|Voy a generar|Aquí (tienes|está|va)|" +
-                @"¿(Confirmás|Autorizás|Continúo|Procedo|Querés que)|" +
+                @"¿(Confirmas|Autorizas|Continúo|Procedo|Quieres que)|" +
                 @"Would you (like|authorize)|Should I proceed|Let me know).*$",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase |
                 System.Text.RegularExpressions.RegexOptions.Multiline);
@@ -601,7 +601,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
             }
             // El saneo/validación real de los diagramas D2 vive en D2RepairService (Nexus.Tools),
             // que corre sobre el .md completo al final del pipeline (ver SaveKbDocumentationTool)
-            // — acá solo se limpia texto de charla que a veces se cuela en la respuesta.
+            // — aquí solo se limpia texto de charla que a veces se cuela en la respuesta.
             return ConversationalLeakRx.Replace(t, "").Trim();
         }
 

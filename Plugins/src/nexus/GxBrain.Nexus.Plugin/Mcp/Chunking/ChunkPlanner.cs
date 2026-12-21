@@ -29,14 +29,14 @@ namespace GxBrain.Nexus.Plugin.Mcp.Chunking
             if (index == null) throw new ArgumentNullException(nameof(index));
 
             var prompt =
-                "Sos un planificador de ediciones de código GeneXus. Te doy el ÍNDICE de bloques de " +
-                "un archivo (no el contenido) y el pedido del usuario. Elegí qué bloques EXISTENTES " +
+                "Eres un planificador de ediciones de código GeneXus. Te doy el ÍNDICE de bloques de " +
+                "un archivo (no el contenido) y el pedido del usuario. Elige qué bloques EXISTENTES " +
                 "hay que modificar ('targets') y, si el pedido necesita código NUEVO que no reemplaza " +
-                "ningún bloque existente, indicá después de qué línea insertarlo ('newBlocksAfterLine'). " +
+                "ningún bloque existente, indica después de qué línea insertarlo ('newBlocksAfterLine'). " +
                 "Un pedido puede necesitar VARIOS targets no contiguos — no elijas uno solo si el " +
                 "pedido en verdad toca varios puntos del archivo.\n\n" +
                 "IMPORTANTE: no expliques nada, no preguntes nada, no generes código todavía — solo " +
-                "identificás DÓNDE hay que actuar. El código real se pide en un paso posterior.\n\n" +
+                "identificas DÓNDE hay que actuar. El código real se pide en un paso posterior.\n\n" +
                 "Responde SOLO con un objeto JSON válido, sin texto adicional ni markdown:\n" +
                 "{\"targets\":[{\"startLine\":N,\"endLine\":M,\"reason\":\"...\"}]," +
                 "\"newBlocksAfterLine\":[{\"afterLine\":N,\"reason\":\"...\"}]}\n\n" +

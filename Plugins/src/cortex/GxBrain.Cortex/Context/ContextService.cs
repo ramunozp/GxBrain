@@ -19,6 +19,9 @@ namespace GxBrain.Cortex.Context
         private readonly ContextStore _store;
         private readonly IContextProgress _progress;
         private readonly IObjectContentReader _contentReader;
+        // Tope global (chars) del bloque RAG+skills por prompt — ver KnowledgeBudget.
+        internal const int MaxKnowledgeChars = 60000;
+
         private readonly KnowledgeLoader _knowledge;
 
         private ContextBuildResult _last;
@@ -234,7 +237,7 @@ namespace GxBrain.Cortex.Context
                 IsAgent = isAgent
             });
 
-            return EnvelopeBuilder.Build(detected, new ContextAssemblyInput
+            var assemblyInput = new ContextAssemblyInput
             {
                 SystemPrompt = systemPrompt,
                 KbManifestSummary = manifestSummary,
@@ -243,13 +246,16 @@ namespace GxBrain.Cortex.Context
                 Rag = detectedType != null ? _knowledge?.GetTypeRag(detectedType) : null,
                 TypeSkill = detectedType != null ? _knowledge?.GetTypeSkill(detectedType) : null,
                 MentionedRag = pruneMentionedRag ? null : _knowledge?.GetMentionedRag(prompt, detectedType),
+                MentionedSkill = pruneMentionedRag ? null : _knowledge?.GetMentionedSkills(prompt, detectedType),
                 PhaseObjectsRag = BuildPhaseObjectsRag(phaseObjectTypes, detectedType),
                 SdtDefinitions = NeedsSdtContext(agentObjectTypes, detectedType)
                     ? BuildSdtDefinitions(prompt, detected, r) : null,
                 LearnedErrors = LearnedErrorsStore.LoadForContext(objectType: detectedType),
                 ObjectContent = objectContent,
                 History = string.IsNullOrWhiteSpace(recentHistory) ? null : recentHistory
-            });
+            };
+            KnowledgeBudget.Apply(assemblyInput, MaxKnowledgeChars, prompt?.ToLowerInvariant());
+            return EnvelopeBuilder.Build(detected, assemblyInput);
         }
 
         // RAG de los tipos declarados por la fase activa (PhaseDefinition.ObjectTypes) que no sea el tipo

@@ -21,7 +21,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Optional("objectType", "string", "Tipo del objeto (Transaction, Procedure, WebPanel, etc.). Si se omite, se auto-detecta.", null),
             Required("partName",   "string",
                 "Part a obtener: SourcePart, RulesPart, EventsPart, VariablesPart, " +
-                "WebFormPart, FormPart, TablePart, IndexPart, SDTPart")
+                "WebFormPart, FormPart, TablePart, IndexPart, SDTPart, DocumentationPart")
         );
 
         protected override ToolResult ExecuteCore(SessionContext session,
@@ -94,6 +94,16 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     case GxPart.DesignElements:
                         content = obj.Parts.Get<DesignElementsPart>()?.Source ?? string.Empty;
                         break;
+                    case GxPart.Documentation:
+                    {
+                        // Pestaña Documentation (DocumentationPart, SDK verificado). Si el objeto no la
+                        // expone es un error, NO contenido vacío — el llamador debe poder distinguirlos.
+                        var docPart = obj.Parts.Get<DocumentationPart>();
+                        if (docPart == null)
+                            return ToolResult.Fail($"'{type}:{name}' no expone DocumentationPart en este SDK.");
+                        content = docPart.Content ?? string.Empty;
+                        break;
+                    }
                     default:
                         return ToolResult.Fail($"get_part_content para '{part}' aún no soportado. Usar la tool específica.");
                 }

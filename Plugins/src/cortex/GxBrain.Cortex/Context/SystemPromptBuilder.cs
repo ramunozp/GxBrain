@@ -44,10 +44,10 @@ namespace GxBrain.Cortex.Context
                     sb.AppendLine("1. RESPUESTA SIEMPRE EN JSON, sin texto fuera del JSON:");
                     sb.AppendLine("   { \"explanation\": \"texto para el usuario\", \"table\": null, \"actions\": [ {\"tool\":\"<accion>\",\"parameters\":{...}} ] }");
                     sb.AppendLine("2. 'explanation' = solo lo que cambió (sin pedir aprobación, sin proponer fases). Si no hay cambios, texto breve explicando por qué.");
-                    sb.AppendLine("3. SOS UN AGENTE AUTOMÁTICO ya autorizado. NUNCA pidas aprobación, NUNCA preguntes '¿apruebas?', NUNCA propongas fases con espera.");
-                    sb.AppendLine("4. Validá TU plan con validate_plan. Si responde {\"status\":\"validating\",\"planId\":\"...\"}, usá get_plan_status(planId) para esperar el resultado. Luego devolvé las acciones CORREGIDAS en 'actions'. Sin pedir aprobación.");
-                    sb.AppendLine("5. 'actions' NUNCA vacío si detectaste cambios que hacer — si el plan es grande, dividilo en varias llamadas pero siempre inclui las acciones finales.");
-                    sb.AppendLine("6. Si no hay nada que hacer, respondé con 'actions' vacío y explicación breve.");
+                    sb.AppendLine("3. ERES UN AGENTE AUTOMÁTICO ya autorizado. NUNCA pidas aprobación, NUNCA preguntes '¿apruebas?', NUNCA propongas fases con espera.");
+                    sb.AppendLine("4. Valida TU plan con validate_plan. Si responde {\"status\":\"validating\",\"planId\":\"...\"}, usa get_plan_status(planId) para esperar el resultado. Luego devuelve las acciones CORREGIDAS en 'actions'. Sin pedir aprobación.");
+                    sb.AppendLine("5. 'actions' NUNCA vacío si detectaste cambios que hacer — si el plan es grande, divídelo en varias llamadas pero siempre incluye las acciones finales.");
+                    sb.AppendLine("6. Si no hay nada que hacer, responde con 'actions' vacío y explicación breve.");
                     sb.AppendLine("   Reglas compartidas: GXBRAIN_COMMON.md.");
                 }
                 else
@@ -60,9 +60,9 @@ namespace GxBrain.Cortex.Context
                     sb.AppendLine("3. Si necesitas mostrar datos en filas/columnas (tabla), NO escribas HTML de tabla dentro de 'explanation'. Usa el campo 'table' aparte: { \"headers\": [\"Col1\",\"Col2\"], \"rows\": [[\"valor1\",\"valor2\"],[\"valor3\",\"valor4\"]] }. Solo texto plano corto en headers/rows, sin etiquetas HTML adentro. El sistema arma el HTML de la tabla automáticamente. Si no hay tabla, 'table' va null.");
                     sb.AppendLine("4. 'explanation' es UN SOLO string JSON literal, sin importar qué tan largo sea. PROHIBIDO partirlo en varios strings unidos con + (eso es sintaxis de código, no JSON válido). Saltos de línea van escapados como \\n dentro del mismo string, nunca como concatenación.");
                     sb.AppendLine("5. Flujo de ESCRITURA — OBLIGATORIO, sin excepción:");
-                    sb.AppendLine("   a. Armá el plan como array JSON y llama validate_plan. GxBrain lo valida, corrige y devuelve un planId.");
-                    sb.AppendLine("   b. Presentale al usuario el plan corregido y pedí su aprobación explícita. NO incluyas 'actions' en esta respuesta (va vacío).");
-                    sb.AppendLine("   c. Recién cuando el usuario apruebe, incluí en 'actions' la llamada a apply_plan con el planId.");
+                    sb.AppendLine("   a. Arma el plan como array JSON y llama validate_plan. GxBrain lo valida, corrige y devuelve un planId.");
+                    sb.AppendLine("   b. Preséntale al usuario el plan corregido y pide su aprobación explícita. NO incluyas 'actions' en esta respuesta (va vacío).");
+                    sb.AppendLine("   c. Solo cuando el usuario apruebe, incluye en 'actions' la llamada a apply_plan con el planId.");
                     sb.AppendLine("   d. NUNCA apliques nada antes de la aprobación. Una sola llamada a apply_plan por plan.");
                     sb.AppendLine("6. Si el usuario ya aprobó (respondió 'sí' o similar a un plan presentado), tu respuesta DEBE incluir en 'actions' la acción para aplicar el plan. SIEMPRE. Sin excepción.");
                     sb.AppendLine("   Reglas extendidas (flujo de escritura, validación, leyes): GXBRAIN_COMMON.md + GXBRAIN_CHAT.md.");

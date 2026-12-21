@@ -61,7 +61,7 @@ namespace GxBrain.Nexus.Plugin
 
         // Arma el JSON que el chat usa para mostrar la tarjeta de selección de secciones antes de
         // arrancar — el picker le pega a Documentation.DocumentationPipeline.SectionInfo(vista),
-        // no a una lista hardcodeada acá, así nunca queda desactualizado si cambian las secciones.
+        // no a una lista hardcodeada aquí, así nunca queda desactualizado si cambian las secciones.
         // Cada ítem trae título + descripción (qué información va a traer esa sección), para que
         // el usuario elija con criterio y no a ciegas por el nombre solo.
         private static string BuildDocsPickerJson(string view)

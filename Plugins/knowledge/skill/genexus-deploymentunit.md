@@ -15,15 +15,15 @@ Activar cuando el usuario pide:
 ## Secuencia de herramientas
 
 ### Caso: Crear nueva DeploymentUnit
-1. `check_object_exists` — verificar que no exista DPU con ese nombre
-2. `create_object` — `type: DeploymentUnit`, `name: <Nombre>`, `folder: <carpeta>`
-3. `update_object_property` — `property: Category`, `value: backend|frontend|services`
-4. `update_object_property` — por cada objeto a asignar: agregar referencia al objeto
+1. `check_object_exists` (objectName, objectType: "DeploymentUnit") — verificar que no exista DPU con ese nombre
+2. `create_object` — `objectType: DeploymentUnit`, `objectName: <Nombre>`, `description` → si hay carpeta destino: `move_object_to_folder` (targetFolder)
+3. `update_object_property` — `propertyName: Category`, `propertyValue: backend|frontend|services`
+4. `update_object_property` (propertyName, propertyValue) — por cada objeto a asignar: agregar referencia al objeto
 
 ### Caso: Agregar objetos a DPU existente
 1. `check_object_exists` — verificar que la DPU existe
 2. `check_object_exists` — verificar que cada objeto a asignar existe en la KB
-3. `update_object_property` — agregar cada objeto a la DPU
+3. `update_object_property` (objectName, propertyName, propertyValue) — agregar cada objeto a la DPU
 
 ### Caso: Listar objetos de una DPU
 1. `get_object_properties` — obtener propiedades y objetos asignados

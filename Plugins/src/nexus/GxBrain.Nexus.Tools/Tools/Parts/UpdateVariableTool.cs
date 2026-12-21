@@ -14,13 +14,16 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         public override bool IsReadOnly => false;
 
         public override string Description =>
-            "Modifica el tipo de dato, longitud y/o decimales de una variable existente en el VariablesPart de un objeto.";
+            "Modifica una variable existente en el VariablesPart de un objeto: su descripción y/o su tipo de dato, " +
+            "longitud y decimales. Todos los cambios son opcionales pero debe venir al menos uno " +
+            "(solo descripción, solo tipo, o ambos).";
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName",   "string",  "Nombre del objeto"),
             Optional("objectType",   "string",  "Tipo del objeto. Si se omite, se auto-detecta.", null),
             Required("variableName", "string",  "Nombre de la variable (sin prefijo &)"),
-            Required("dataType",     "string",  "Nuevo tipo de dato: VarChar, Numeric, Date, DateTime, Boolean, GUID"),
+            Optional("dataType",     "string",  "Nuevo tipo de dato: VarChar, Numeric, Date, DateTime, Boolean, GUID. Omitir si solo cambia la descripción."),
+            Optional("description",  "string",  "Nueva descripción de la variable (qué almacena y su propósito). Máximo 256 caracteres — se rechaza sin truncar si se supera. Omitir si solo cambia el tipo."),
             Optional("length",       "integer", "Nueva longitud total. Para Numeric(12,2) usar length=12", 0),
             Optional("decimals",     "integer", "Decimales (solo para Numeric). Para Numeric(12,2) usar decimals=2", 0)
         );
@@ -37,6 +40,11 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             string dataType = GetString(parameters, "dataType");
             int    length   = GetInt(parameters,    "length");
             int    decimals = GetInt(parameters,    "decimals", 0);
+            string desc     = GetString(parameters, "description", string.Empty);
+
+            var changes = UpdateVariableChangeSet.From(dataType, length, decimals, desc);
+            if (!changes.HasAnyChange)
+                return ToolResult.Fail(UpdateVariableChangeSet.NoChangesError);
 
             if (!string.IsNullOrWhiteSpace(type))
             {
@@ -44,10 +52,19 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (earlyValidation != null) return earlyValidation;
             }
 
-            var edbType = MapDataType(dataType);
-            if (edbType == null)
-                return ToolResult.Fail(
-                    $"Tipo de dato desconocido: '{dataType}'. Use: VarChar, Numeric, Date, DateTime, Boolean, GUID.");
+            eDBType? edbType = null;
+            if (changes.ChangesType)
+            {
+                edbType = MapDataType(dataType);
+                if (edbType == null)
+                    return ToolResult.Fail(
+                        $"Tipo de dato desconocido: '{dataType}'. Use: VarChar, Numeric, Date, DateTime, Boolean, GUID.");
+            }
+            if (changes.ChangesDescription)
+            {
+                var descLenError = ValidateDescriptionLength(desc, $"variable '&{varName}'");
+                if (descLenError != null) return ToolResult.Fail(descLenError);
+            }
 
             Log.Info($"[Sesión {session.SessionId}] Actualizando '&{varName}' en '{name}' tipo='{type}' → {dataType}.");
             try
@@ -78,28 +95,34 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     return ToolResult.Fail($"Variable '&{varName}' no encontrada en '{type}:{name}'.");
 
                 var prevType = variable.Type;
-                variable.Type = edbType.Value;
+                var prevDesc = variable.Description;
+                if (edbType != null)
+                    variable.Type = edbType.Value;
                 if (length > 0)
                     variable.Length = length;
                 if (decimals > 0)
                     variable.Decimals = decimals;
+                if (changes.ChangesDescription)
+                    variable.Description = desc;
 
                 obj.Save();
 
-                Log.Info($"update_variable '&{varName}' en '{type}:{name}': {prevType} → {edbType.Value}, Length={variable.Length}, Decimals={variable.Decimals}.");
+                Log.Info($"update_variable '&{varName}' en '{type}:{name}': {prevType} → {variable.Type}, descripción '{prevDesc}' → '{variable.Description}', Length={variable.Length}, Decimals={variable.Decimals}.");
                 return ToolResult.Ok(new
                 {
                     variableName = $"&{varName}",
                     previousType = prevType.ToString(),
-                    newType      = edbType.Value.ToString(),
+                    newType      = variable.Type.ToString(),
                     length       = variable.Length,
+                    previousDescription = prevDesc,
+                    description  = variable.Description,
                     objectName   = name,
                     objectType   = type
                 });
             }
             catch (Exception ex)
             {
-                Log.Error($"Error en update_variable '&{varName}' en '{type}:{name}'. Intentado: dataType='{dataType}' length={length} decimals={decimals}.", ex);
+                Log.Error($"Error en update_variable '&{varName}' en '{type}:{name}'. Intentado: dataType='{dataType}' description='{desc}' length={length} decimals={decimals}.", ex);
                 return ToolResult.Fail(BuildSaveError($"actualizar variable '&{varName}' en '{type}:{name}'", ex));
             }
         }

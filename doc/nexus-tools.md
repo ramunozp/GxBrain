@@ -1,6 +1,6 @@
 # nexus-tools (GxBrain.Nexus.Tools)
 
-Contiene las tools MCP que ejecutan operaciones reales sobre el SDK Artech de GeneXus: leer/crear/modificar objetos de la Knowledge Base. Alrededor de 105 archivos .cs, con ~66 tools registradas manualmente en `ToolRegistry`.
+Contiene las tools MCP que ejecutan operaciones reales sobre el SDK Artech de GeneXus: leer/crear/modificar objetos de la Knowledge Base. Alrededor de 105 archivos .cs, con 80 tools registradas (74 fijas + 6 condicionales) manualmente en `ToolRegistry`.
 
 ## Estructura de carpetas
 
@@ -38,7 +38,7 @@ Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 17 subcarpetas
 
 - **`KbToolBase`** (`Tools\Tools\Base\KbToolBase.cs`): implementación base que envuelve `Execute` con try/catch, logging y validación de parámetros requeridos, delegando a un `ExecuteCore` abstracto que cada tool concreta implementa. Provee helpers comunes: `GetString/GetBool/GetInt`, `ValidatePart` (delega en `KbObjectPartRegistry`), `FindObject`, `Params/Required/Optional`, `GetCurrentModel()` (vía `UIServices.KB.CurrentKB.DesignModel`), y validaciones de longitud de nombre/descripción leídas en vivo del modelo activo (p. ej. `SignificantAttributeNameLength`), acotadas a un techo físico de 128 caracteres.
 
-- **`ToolRegistry`** (`Tools\Tools\Registry\ToolRegistry.cs`): registro manual, sin reflexión — el constructor llama a `RegisterAll()`, que hace ~66 llamadas explícitas `Register(new XTool())` agrupadas por categoría en comentarios. Expone `Get`, `GetAll`, `GetForObjectType` (filtra por `ApplicableTypes`), `GetForPart`, `Exists`, `Count`. Las tools de `RecycleBin` y `Memory` solo se registran si el repositorio/servicio correspondiente fue inyectado al construir el registro (dependen de infraestructura opcional).
+- **`ToolRegistry`** (`Tools\Tools\Registry\ToolRegistry.cs`): registro manual, sin reflexión — el constructor llama a `RegisterAll()`, que hace 80 llamadas explícitas `Register(new XTool())` (74 fijas + 6 condicionales) agrupadas por categoría en comentarios, más `RegisterInternal(...)` para las tools internas (ver más abajo). Expone `Get`, `GetAll`, `GetForObjectType` (filtra por `ApplicableTypes`), `GetForPart`, `Exists`, `IsInternal`, `Count`. Las tools de `RecycleBin` y `Memory` solo se registran si el repositorio/servicio correspondiente fue inyectado al construir el registro (dependen de infraestructura opcional).
 
 - **`KbObjectPartRegistry`** (`Tools\Tools\Registry\KbObjectPartRegistry.cs`): diccionario estático tipo de objeto → conjunto de Parts válidas (`GxPart.Source/Rules/Events/Variables/Table/Index/Form/WebForm/Sdt/ServiceSource/Documentation/EXOStructure/DesignTokens/DesignStyles/DesignElements`). Su método clave, `ValidatePartForType(objectType, part)`, retorna un mensaje de error o `null`, y es la fuente de verdad invocada desde `KbToolBase.ValidatePart`.
 
@@ -49,6 +49,31 @@ Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 17 subcarpetas
 - **Navigation — `SearchKbObjectsTool`**: búsqueda de solo lectura por nombre/tipo/descripción parcial sobre `model.Objects.GetAll()`.
 
 Estas tres cubren los patrones típicos del resto de categorías: escritura de contenido crudo (Parts), escritura estructurada e idempotente sobre el modelo (Transaction, Sdt, UiTools), y lectura/búsqueda (Navigation, Ide, History).
+
+## Tools internas (`RegisterInternal`)
+
+`ToolRegistry.RegisterInternal` guarda la tool en un diccionario aparte (`_internalTools`). `Get(name)` y `Exists(name)` la encuentran y `IsInternal(name)` la identifica, pero `GetAll()` y los filtros `GetForObjectType`/`GetForPart` no la incluyen, y `Count` no la cuenta. Los nombres internos se declaran en `InternalToolNames` (`GxBrain.Core\Models`). Una tool interna no aparece en `tools/list`, y el servidor MCP la rechaza en `tools/call` (`McpHttpServer.WriteFlowTools.cs`); solo se invoca por código (`IGxToolsWrapper.Invoke`), por ejemplo desde el DryRun.
+
+### `copy_variables` (interna)
+
+Copia las variables de un objeto real a un temporal de validación del DryRun (`DryRunEngine.SeedVariables.cs`), conservando el tipo completo (SDT, colección, External Object, tipos de usuario) mediante `Variable.Clone`, con `MoveToPart` como respaldo por variable.
+
+| Parámetro | Obligatorio | Descripción |
+|---|---|---|
+| `sourceObjectName` | Sí | Objeto origen |
+| `sourceObjectType` | No | Tipo del objeto origen |
+| `targetObjectName` | Sí | Objeto destino; debe empezar con `GxBTmp_` |
+| `targetObjectType` | No | Tipo del objeto destino |
+
+- Solo DryRun: un destino sin prefijo `GxBTmp_` se rechaza (`TempObjectNameGuard`), así que nunca modifica objetos reales. El origen no se toca.
+- Omite variables estándar/implícitas y las que ya existen en el destino.
+- Desmarca `idIsAutoDefinedVariable` en la copia: sin esto GeneXus quitaba las variables auto-definidas al guardar el temporal sin source.
+- Hace un único `Save()` al final y relee cada variable; las que GeneXus quitó al guardar se informan en `notCopied`.
+- Respuesta: `copiedCount`, `copied`, `notCopied` (`name` + `reason`), `sourceObjectName`, `targetObjectName`.
+
+## `get_variables_part`: campos de tipo
+
+Además de los campos ya existentes, cada variable devuelve: `isCollection`, `typeName` (nombre del tipo personalizado, si lo tiene), `sdtName` (igual a `typeName` cuando el tipo base es SDT; si no, `null`) y `typeModule` (módulo del objeto del tipo).
 
 ## Tests (`GxBrain.Nexus.Tools.Test`)
 

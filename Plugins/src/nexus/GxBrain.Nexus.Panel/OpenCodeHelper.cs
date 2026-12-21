@@ -89,17 +89,13 @@ namespace GxBrain.Nexus.Panel
             if (Path.IsPathRooted(exeName) && File.Exists(exeName))
                 return exeName;
 
-            // Ubicación estándar de npm global en Windows (per-user)
-            var userProfile = Environment.GetEnvironmentVariable("USERPROFILE");
-            if (!string.IsNullOrEmpty(userProfile))
+            if (string.Equals(exeName, "opencode", StringComparison.OrdinalIgnoreCase))
             {
-                var npmExe = Path.Combine(userProfile, "AppData", "Roaming", "npm",
-                                          "node_modules", "opencode-ai", "bin", exeName + ".exe");
-                if (File.Exists(npmExe))
-                    return npmExe;
+                var located = OpenCodeLocator.Locate();
+                if (located != null) return located;
             }
 
-            Log.Warn($"[OpenCodeHelper] No se encontró '{exeName}' en npm global. Usando nombre literal como fallback.");
+            Log.Error("[OpenCodeHelper] " + OpenCodeLocator.NotFoundHint + ". Usando nombre literal como fallback.");
             return exeName;
         }
     }

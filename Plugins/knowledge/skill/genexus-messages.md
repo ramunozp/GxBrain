@@ -27,7 +27,8 @@ Leer antes de actuar: `knowledge/rag/genexus-messages-rag.md`
      variableName: "Message",
      sdtName: "Messages.Message",
      sdtModule: "GeneXus.Common",
-     isCollection: false
+     isCollection: false,
+     description: "Mensaje individual (Id, Type, Description) para reportar resultados"
    )
    ```
 4. Si `&Messages` falta:
@@ -37,14 +38,15 @@ Leer antes de actuar: `knowledge/rag/genexus-messages-rag.md`
      variableName: "Messages",
      sdtName: "Messages",
      sdtModule: "GeneXus.Common",
-     isCollection: true
+     isCollection: true,
+     description: "Colección de mensajes acumulados durante la operación"
    )
    ```
 5. Leer el part donde irá el código:
    - Procedure → `get_source_part`
    - WebPanel/Transaction → `get_events_part`
 6. Construir bloque de mensaje (ver RAG para estructura exacta)
-7. `set_part_content` (partName: SourcePart o EventsPart, content: código actualizado)
+7. `set_part_content` (objectName, partName: "SourcePart" o "EventsPart", content: código actualizado)
 
 ### Caso: Verificar Success() después de Save() o BC
 

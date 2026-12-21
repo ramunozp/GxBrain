@@ -1,20 +1,16 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # Theme RAG — GeneXus
 
 ## Definición
-Define apariencia visual: colores, fuentes, estilos y breakpoints.
+El **Theme** define la apariencia visual de la aplicación (clases de estilo aplicadas a controles). En el flujo moderno de GeneXus 18 el estilo se concentra en el **Design System Object (DSO)**: *tokens* (colores, tipografías, espaciados) y *styles* (clases CSS-like) enlazados por la propiedad `Style` del objeto.
 
-## Ejemplo
-```geneexus
-Theme MiTema
-  Color PrimaryColor = #1A73E8
-  Font Family = 'Segoe UI, sans-serif'
-  @media (max-width: 768px)
-    Font Size = 12px
-```
+## Qué hacer
+- Para estilos de objetos nuevos, usar el DSO: ver `genexus-dso-rag.md`.
+- Las clases usadas en un layout deben existir en el Design System asociado a ese objeto.
+- Herramientas de tema: `add_theme_color`, `add_theme_style`.
 
-## Reglas TDD clave
-- Clases CSS para controles base
-- Variables con valores por defecto
-- Breakpoints responsivos
-- Contraste suficiente
+## No verificado
+La sintaxis textual de un `Theme` (propiedades, breakpoints, formato de colores) no se documenta porque no se encontró fuente; la forma `Theme MiTema / Color PrimaryColor = ...` de versiones anteriores era inventada. Consultar la KB con `describe_design` / `get_design_class` antes de editar.
+
+## Fuente
+Nexa `object-design-system.md`.

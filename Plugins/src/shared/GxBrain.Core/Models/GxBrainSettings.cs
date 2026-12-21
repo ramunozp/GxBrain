@@ -28,12 +28,16 @@ namespace GxBrain.Core.Models
 
         // Nombres de objetos (separados por coma) que el reporte FUNCIONAL excluye siempre,
         // además de GAM/Control/Logs_Save/Logs_Session (hardcodeados en DocumentationPipeline).
-        // Se parsea con .Split(',') donde se usa — acá queda tal cual la tipeó el usuario.
+        // Se parsea con .Split(',') donde se usa — aquí queda tal cual la tipeó el usuario.
         public string DocsExcludedObjects { get; set; } = "";
 
         // Última cantidad de videos contada en la sección "## Videos" del README de GitHub.
         // null = todavía no se chequeó nunca (primer chequeo solo establece la línea base, sin
         // avisar) — no confundir con 0 (chequeado, cero videos encontrados).
         public int? VideoCount { get; set; }
+
+        // Última versión de release de GitHub notificada al usuario (tag_name sin prefijo 'v').
+        // null = nunca se notificó. Se persiste en BD para evitar avisos repetidos cada arranque.
+        public string LastNotifiedVersion { get; set; }
     }
 }

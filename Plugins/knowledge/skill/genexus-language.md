@@ -16,7 +16,7 @@ Leer antes de actuar: `knowledge/rag/genexus-language-rag.md`
 
 ### Caso: Crear Language nuevo
 1. `check_object_exists` (objectName, objectType: "Language") → verificar que no exista
-2. `create_object` (name, type: "Language", description)
+2. `create_object` (objectName, objectType: "Language", description)
 3. `get_object_context` → confirmar creación
 
 > **Nota:** Las traducciones de los mensajes y el código ISO del idioma se configuran en el IDE de GeneXus, no vía MCP.

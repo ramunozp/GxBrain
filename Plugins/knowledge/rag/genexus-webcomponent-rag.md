@@ -191,7 +191,7 @@ Un componente robusto debería:
 - **Recuperarse de errores internos**: No quedar inutilizable por errores temporales o condiciones inesperadas
 - **Comunicar problemas**: Informar al padre cuando ocurra algo que impida su funcionamiento normal (a través de eventos o parámetros de salida especiales)
 
-## Relación con Otros Conceptos GeneXus
+## Integración con el Modelo de Desarrollo y Estándares Web
 
 ### Integración con el Modelo de Desarrollo de GeneXus
 Los Web Components se integran naturalmente con el enfoque de desarrollo de GeneXus:

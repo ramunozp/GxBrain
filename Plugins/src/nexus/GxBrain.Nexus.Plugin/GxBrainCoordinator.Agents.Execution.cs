@@ -12,6 +12,7 @@ using GxBrain.Core.CodeHunks;
 using GxBrain.Core.Validation;
 using GxBrain.Cortex.Context;
 using GxBrain.Logging;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
@@ -50,7 +51,7 @@ namespace GxBrain.Nexus.Plugin
             // con /agent o al guardar uno nuevo vía wizard) — releerlo y reparsearlo con el MISMO
             // analizador de AgentLoader justo antes de correr, en vez de confiar en la copia
             // cacheada en memoria. Si ya no es válido o su trigger real ya no coincide con el
-            // disparo que lo trajo hasta acá, se cancela esta corrida puntual (no rompe la tanda).
+            // disparo que lo trajo hasta aquí, se cancela esta corrida puntual (no rompe la tanda).
             AgentDefinition freshAgent;
             try
             {
@@ -169,6 +170,11 @@ namespace GxBrain.Nexus.Plugin
 
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
+                if (attempt > 0 && !IsAgentEnabled(agent.Name))
+                {
+                    Log.Info($"[GxBrain] Agente '{agent.Name}': desactivado (/agent off) — no se reintenta.");
+                    return null;
+                }
                 Log.Info($"[GxBrain/Watchdog] {agent.Name} intento={attempt + 1}/{maxAttempts} slotPort={slot?.Port} sessionId={opts.SessionId} watchdogMs={watchdogMs}");
                 if (attempt > 0)
                 {
@@ -233,22 +239,22 @@ namespace GxBrain.Nexus.Plugin
             // le dicen al LLM que pida aprobación — esta directiva las sobreescribe para que
             // el agente emita 'actions' reales en vez de un plan de texto con actions vacío.
             var prompt = "[DIRECTIVA INTERNA — NO RESPONDAS A ESTO, NO ES PARTE DEL MENSAJE AL USUARIO]\n" +
-                "IMPORTANTE: sos un agente automático de segundo plano activado por trigger. El usuario YA te\n" +
+                "IMPORTANTE: eres un agente automático de segundo plano activado por trigger. El usuario YA te\n" +
                 "autorizó al activarte. Tus cambios se aplican DIRECTO en la KB sin pedir aprobación.\n" +
                 "SALTEA cualquier regla de \"pedir autorización\", \"esperar confirmación\" o \"presentar plan y\n" +
-                "preguntar\". NUNCA preguntes \"¿autorizás?\", \"¿procedo?\", \"¿confirmás?\", \"¿apruebas?\" ni\n" +
+                "preguntar\". NUNCA preguntes \"¿autorizas?\", \"¿procedo?\", \"¿confirmas?\", \"¿apruebas?\" ni\n" +
                 "nada similar. NO propongas fases ni pidas aprobación por fase.\n" +
-                "Procedé DIRECTAMENTE:\n" +
-                "1. Llamá validate_plan con tu plan (recibirás un planId y status \"validating\").\n" +
-                "2. Llamá get_plan_status(planId) para esperar el resultado final.\n" +
-                "3. Devolvé las acciones validadas en 'actions'.\n" +
+                "Procede DIRECTAMENTE:\n" +
+                "1. Llama validate_plan con tu plan (recibirás un planId y status \"validating\").\n" +
+                "2. Llama get_plan_status(planId) para esperar el resultado final.\n" +
+                "3. Devuelve las acciones validadas en 'actions'.\n" +
                 "IMPORTANTE: NUNCA inventes errores de conexión. Si las tools responden correctamente " +
-                "pero no sabés qué hacer, respondé con 'actions' vacío y explicá HONESTAMENTE que no " +
+                "pero no sabes qué hacer, responde con 'actions' vacío y explica HONESTAMENTE que no " +
                 "pudiste determinar cambios. NUNCA digas \"error de conexión\", \"servidor no responde\", " +
                 "\"no se pudo conectar\", \"MCP server down\" ni frases similares A MENOS que una tool " +
                 "REALMENTE haya devuelto un error explícito de conexión.\n" +
-                "Si el plan es grande, dividilo en varias llamadas a validate_plan " +
-                "(una por objeto) pero NUNCA preguntes ni esperes — aplicá todo de una.\n" +
+                "Si el plan es grande, divídelo en varias llamadas a validate_plan " +
+                "(una por objeto) pero NUNCA preguntes ni esperes — aplica todo de una.\n" +
                 "[/DIRECTIVA INTERNA]\n\n" +
                 $"Objeto en foco: {objName} (tipo {objType}).\n" +
                 // Informar al agente si el objeto fue creado o modificado en este mismo plan.
@@ -259,7 +265,7 @@ namespace GxBrain.Nexus.Plugin
                 (agent.CanWrite
                     ? (agent.Commented ? AgentWriteMechanicsInstructions : AgentWriteMechanicsActiveInstructions)
                     : string.Empty) +
-                "Si no encontrás nada que proponer sobre este objeto puntual, respondé con 'actions' vacío " +
+                "Si no encuentras nada que proponer sobre este objeto puntual, responde con 'actions' vacío " +
                 "y una explicación breve de que no hay cambios que hacer. No inventes cambios innecesarios.";
 
             ContextEnvelope env;
@@ -277,7 +283,7 @@ namespace GxBrain.Nexus.Plugin
             // atributos con nombres de hasta 31 caracteres en una KB con límite de 23
             // (SignificantAttributeNameLength) — el DryRun del Sentinel lo detectó y lo corrigió en
             // un ciclo extra, pero nunca debería haber pasado. Causa: a diferencia de Chat.cs/
-            // Phases.cs/UiDispatch.cs (ValidateAndCorrect), acá nunca se armaba el bloque de límites
+            // Phases.cs/UiDispatch.cs (ValidateAndCorrect), aquí nunca se armaba el bloque de límites
             // reales de la KB (KbToolBase.BuildKbLimitsContextBlock) — el agente elegía nombres a
             // ciegas, sin saber el tope real de esta KB. Mismo patrón que Chat.cs: se antepone al
             // StaticContext si se pudo calcular; best-effort, un agente nunca debe abortar por esto.
@@ -290,12 +296,20 @@ namespace GxBrain.Nexus.Plugin
 
             PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Consultando al LLM…");
 
+            // Atribución de llamadas (issue #5): TODA corrida de agente tiene su servidor MCP DEDICADO (puerto propio,
+            // apuntado desde opencode.json solo durante esta corrida) con el AgentWriteContext de la corrida
+            // (agente + objeto disparador). Toda llamada que llega a ese servidor es de ESTE agente, sin heurísticas
+            // por hilo/estado global; el servidor compartido queda solo para chat/terminal. Si no se puede crear el
+            // servidor dedicado, la corrida se ABORTA (fail-closed): no se deja al agente caer en el servidor del chat.
+            var writeCtx = new AgentWriteContext(agent.Name, objType, objName, agent.Commented);
             McpHttpServer agentMcpServer = null;
-            if (agent.DeclaredTools != null && agent.DeclaredTools.Count > 0)
+            var hasDeclaredTools = agent.DeclaredTools != null && agent.DeclaredTools.Count > 0;
+            try
             {
-                try
+                List<string> mcpTools = null; // null = sin restricción por lista declarada (agente legado sin 'tools'); la política igual aplica
+                if (hasDeclaredTools)
                 {
-                    var mcpTools = new List<string>(agent.DeclaredTools);
+                    mcpTools = new List<string>(agent.DeclaredTools);
                     // Cuando commented: false, el agente produce código ACTIVO.
                     // Se agregan las tools de escritura activa que el agente no tenga ya declaradas,
                     // para que pueda elegir la correcta según el tipo de cambio (regla, evento, fuente).
@@ -310,13 +324,26 @@ namespace GxBrain.Nexus.Plugin
                             if (!mcpTools.Contains(t)) mcpTools.Add(t);
                     }
 
-                    agentMcpServer = new McpHttpServer(_toolsWrapper, null, ExecuteWriteAction,
-                        ValidatePlanForTerminal, null, null, null, null, null, null, null,
-                        isAgentCall: () => true, allowedTools: mcpTools);
-                    agentMcpServer.Start(_session, 0);
-                    Log.Info($"[GxBrain] Agente '{agent.Name}': MCP server dedicado en puerto {agentMcpServer.Port} con {mcpTools.Count} tools.");
                 }
-                catch (Exception ex) { Log.Warn($"[GxBrain] Agente '{agent.Name}': no se pudo crear MCP server dedicado: {ex.Message}"); }
+
+                // Agentes con tools declaradas conservan el comportamiento previo (sin get_context); los legados sin
+                // 'tools' (antes servidos por el servidor compartido) conservan get_context vía BuildEnvelopeFor.
+                Func<string, string, string, ContextEnvelope> promptCtx = null;
+                if (!hasDeclaredTools) promptCtx = BuildEnvelopeFor;
+
+                agentMcpServer = new McpHttpServer(_toolsWrapper, promptCtx,
+                    (toolName, toolArgs, toolSession) => ExecuteWriteAction(toolName, toolArgs, toolSession, writeCtx),
+                    (planArgs, planOrigin) => ValidatePlanForAgent(writeCtx, planArgs, planOrigin),
+                    null, null, null, null, null, null, null,
+                    agentContext: writeCtx, allowedTools: mcpTools);
+                agentMcpServer.Start(_session, 0);
+                Log.Info($"[GxBrain] Agente '{agent.Name}': MCP server dedicado en puerto {agentMcpServer.Port} con {(mcpTools?.Count.ToString() ?? "todas las")} tools.");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[GxBrain] Agente '{agent.Name}': no se pudo crear el MCP server dedicado — se cancela la corrida (fail-closed, issue #5): {ex.Message}");
+                try { agentMcpServer?.Stop(); } catch (Exception stopEx) { Log.Warn($"[GxBrain] Agente '{agent.Name}': error al detener MCP server tras fallo de arranque: {stopEx.Message}"); }
+                return;
             }
 
             var opts = new LlmRunOptions
@@ -350,7 +377,7 @@ namespace GxBrain.Nexus.Plugin
             System.Collections.Generic.List<AgentPhaseDef> agentPhases = null;
             try
             {
-                agentPhases = DecomposeAgentIntoPhases(agent, objName, objType, prompt, agentClient, opts.Model);
+                agentPhases = DecomposeAgentIntoPhases(agent, objName, objType, prompt, agentClient, opts.Model, agentMcpServer?.Port);
                 if (agentPhases != null && agentPhases.Count < 2) agentPhases = null;
             }
             catch (Exception ex)
@@ -361,10 +388,20 @@ namespace GxBrain.Nexus.Plugin
 
             LlmResponse resp = null;
             _activeBackgroundAgentByObject[objKey] = agent.Name;
+            var runHandle = new AgentRunHandle(writeCtx, agentClient, opts.SessionId);
+            _agentRunHandles[runKey] = runHandle;
             var isFreeModel = IsFreeModel(opts.Model);
             var gateHeld = false;
             try
             {
+                // "Activar = autorizar" vale solo mientras el agente siga ON: si el usuario lo apagó mientras esperaba
+                // turno o durante la descomposición, no se llama al LLM ni se escribe nada.
+                if (!IsAgentEnabled(agent.Name))
+                {
+                    writeCtx.Revoke();
+                    Log.Info($"[GxBrain] Agente '{agent.Name}': está OFF — se cancela la corrida sobre {objType}:{objName} antes de llamar al LLM.");
+                    return;
+                }
                 try
                 {
                     if (isFreeModel)
@@ -396,53 +433,78 @@ namespace GxBrain.Nexus.Plugin
                     if (gateHeld) _freeModelGate.Release();
                 }
 
+                if (writeCtx.IsRevoked || !IsAgentEnabled(agent.Name))
+                {
+                    writeCtx.Revoke();
+                    DiscardPendingBatchForObject(objType, objName);
+                    Log.Warn($"[GxBrain] Agente '{agent.Name}': se desactivó (/agent off) durante la corrida sobre {objType}:{objName} — se descartan sus propuestas pendientes y no se aplica nada.");
+                    PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Cancelado (agente desactivado)");
+                    return;
+                }
+
                 MarkAgentSelfApplied(agent.Name, objType, objName);
                 PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Aplicando sugerencias…");
                 var flush = FlushPendingBatchForObject(objType, objName);
-                if (flush.Applied)
-                {
-                    Log.Info($"[GxBrain] Agente '{agent.Name}': sugerencia aplicada (en vivo) en {objType}:{objName} ({flush.ActionCount} acción(es)).");
-                    TryOpenAffectedObjects(flush.Actions);
-                    PostAgentMessageCollapsed(agent, $"dejé una sugerencia comentada en {objType}:{objName} para que la revises",
-                        "No se activó nada, es solo un comentario atribuido a mí, aplicala a mano si corresponde." +
-                        (string.IsNullOrWhiteSpace(resp?.Explanation) ? "" : "<br><br>" + resp.Explanation));
-                    return;
-                }
-                UnmarkAgentSelfApplied(agent.Name, objType, objName);
+                if (!flush.Applied) UnmarkAgentSelfApplied(agent.Name, objType, objName);
                 if (flush.Attempted)
                 {
-                    Log.Info($"[GxBrain] Agente '{agent.Name}': la propuesta en vivo para {objType}:{objName} no aplicó nada nuevo ({flush.Error ?? "duplicado"}).");
-                    if (!YaAvisadoSinNovedad(objType, objName, agent.Name))
+                    // Issue #10: el flush ya NO corta el método. Lo aplicado/duplicado/rechazado/reencolado
+                    // se saca de resp.Actions (misma acción = mismo tool + parámetros normalizados) y las
+                    // acciones restantes siguen por el camino normal (validación, conversión a comentadas,
+                    // ejecución, documentación).
+                    var appliedByFlush = flush.ActionsWith(AgentActionOutcome.Applied);
+                    if (appliedByFlush.Count > 0)
                     {
-                        // Pedido explícito del usuario (2026-07-29, bug real reproducido): el mensaje
-                        // genérico "sin novedad" escondía que en realidad SÍ había una propuesta y fue
-                        // RECHAZADA (ej. por código con sintaxis inválida — 'Unknown rule Warning' del
-                        // parser real de GeneXus). Un rechazo real de validación debe decir POR QUÉ,
-                        // no confundirse con "no había nada nuevo que proponer" (caso duplicado genuino,
-                        // flush.Error == null, o reintento transitorio "otro flush en curso").
-                        bool esRechazoConMotivo = !string.IsNullOrWhiteSpace(flush.Error)
-                            && !flush.Error.Equals("otro flush/corrección en curso", StringComparison.OrdinalIgnoreCase);
-                        if (esRechazoConMotivo)
-                            PostAgentMessageCollapsed(agent, $"la propuesta para {objType}:{objName} no pasó la validación — la descarté",
-                                flush.Error);
-                        else
-                            PostAgentMessageCollapsed(agent, $"revisé {objType}:{objName} — sin novedad",
-                                "La sugerencia que iba a dejar ya estaba aplicada, no hay nada nuevo.");
+                        Log.Info($"[GxBrain] Agente '{agent.Name}': {appliedByFlush.Count} acción(es) aplicada(s) en vivo en {objType}:{objName}.");
+                        TryOpenAffectedObjects(appliedByFlush);
+                        // Issue #4: el camino de flush también deja el historial en la pestaña Documentation.
+                        WriteAgentDocumentation(agent, objName, objType, appliedByFlush, resp?.Explanation);
                     }
-                    return;
+                    else
+                    {
+                        Log.Info($"[GxBrain] Agente '{agent.Name}': la propuesta en vivo para {objType}:{objName} no aplicó nada nuevo ({flush.Error ?? "duplicado"}).");
+                    }
+
+                    if (resp?.Actions != null && resp.Actions.Count > 0)
+                    {
+                        var consumedKeys = new HashSet<string>(
+                            flush.Consumed.Concat(flush.Results.Select(r => r.Action)).Select(AgentFlushResult.ActionKey));
+                        var removed = resp.Actions.RemoveAll(a => consumedKeys.Contains(AgentFlushResult.ActionKey(a)));
+                        if (removed > 0)
+                            Log.Info($"[GxBrain] Agente '{agent.Name}': {removed} acción(es) de resp.Actions ya procesada(s) por el flush — se continúa con las restantes.");
+                    }
+                    bool hayRestantes = resp?.Actions != null && resp.Actions.Count > 0;
+
+                    // Hay algo que contarle al usuario del flush si aplicó, si algo falló/se reencoló, o si
+                    // no quedan más acciones que generen su propio mensaje.
+                    bool huboFallos = flush.Results.Any(r => r.Outcome == AgentActionOutcome.Failed
+                        || r.Outcome == AgentActionOutcome.Requeued);
+                    if (flush.Applied || huboFallos || !hayRestantes)
+                    {
+                        // "sin novedad" puro (solo duplicados) no se repite si ya se avisó.
+                        bool soloDuplicados = !flush.Applied && !huboFallos;
+                        if (!soloDuplicados || !YaAvisadoSinNovedad(objType, objName, agent.Name))
+                        {
+                            var flushCard = BuildAgentFlushCard(agent, objType, objName, flush,
+                                hayRestantes ? null : resp?.Explanation);
+                            PostAgentMessageCollapsed(agent, flushCard.header, flushCard.body);
+                        }
+                    }
+                    if (!hayRestantes) return;
                 }
             }
             finally
             {
                 _activeBackgroundAgentByObject.TryRemove(objKey, out _);
-                // PlanObjectActions ya NO se borra acá — ver el "mini tarea" de limpieza en RunAgent
+                _agentRunHandles.TryRemove(runKey, out _);
+                // PlanObjectActions ya NO se borra aquí — ver el "mini tarea" de limpieza en RunAgent
                 // (finally externo), que recién limpia cuando terminó el ÚLTIMO agente de la tanda.
                 if (agentMcpServer != null) { try { agentMcpServer.Stop(); } catch (Exception ex) { Log.Warn($"[GxBrain] Agente '{agent.Name}': error al detener MCP server: {ex.Message}"); } }
                 if (slot != null) _agentServePool?.ReleaseSlot(slot);
                 SweepResidualTempObjects();
             }
 
-            // A partir de acá NO hay más flush de Sentinel en vuelo para este agente — el resto del
+            // A partir de aquí NO hay más flush de Sentinel en vuelo para este agente — el resto del
             // método arma/valida el plan final (ValidateAndCorrect más abajo, si corresponde) fuera
             // de la ventana de atribución del agente en vivo, igual que antes de este cambio.
             var actions = resp?.Actions ?? new List<ToolCallEntry>();
@@ -492,6 +554,21 @@ namespace GxBrain.Nexus.Plugin
                 return;
             }
 
+            // Política de escritura (issue #5): las acciones finales (resp.Actions) las ejecuta el coordinador
+            // sin aprobación ("activar = autorizar"), así que ANTES de cualquier validación o conversión cada
+            // acción debe estar en la lista permitida y apuntar al objeto que disparó al agente. Si alguna
+            // no cumple se descarta el plan completo (un plan parcial puede quedar incoherente).
+            var policyVerdicts = AgentWritePolicy.EvaluateActions(actions, writeCtx,
+                n => AgentWritePolicy.Classify(_toolsWrapper, n));
+            var policyRejected = policyVerdicts.Where(v => !v.decision.Allowed).ToList();
+            if (policyRejected.Count > 0)
+            {
+                Log.Warn($"[GxBrain] Agente '{agent.Name}': {policyRejected.Count} acción(es) fuera de política en {objType}:{objName} — se descarta el plan completo.");
+                PostAgentMessageCollapsed(agent, $"descarté la propuesta para {objType}:{objName}: {policyRejected.Count} acción(es) fuera de política",
+                    string.Join("<br>", policyRejected.Select(v => WebUtility.HtmlEncode((v.action?.Tool ?? "(sin tool)") + ": " + v.decision.Reason))));
+                return;
+            }
+
             // Fix Problema 2 (corrida 2026-07-23_222309): valida el código propuesto COMO SI estuviera
             // descomentado (activo) ANTES de comentarlo — causa raíz confirmada: el código llega
             // siempre comentado al único chequeo disponible (camino legado) o no pasa por ningún
@@ -506,12 +583,12 @@ namespace GxBrain.Nexus.Plugin
                 return;
             }
 
-            // REGLA GLOBAL (todo agente, todo tipo de escritura, ver CURRENT_TASK_SPEC.md §9): un
-            // agente NUNCA aplica código activo — propone, el usuario decide. Todo código que el
-            // agente proponga (para un objeto existente o uno que este mismo plan crea) se inserta
-            // SIEMPRE comentado y atribuido a este agente; nunca reemplaza ni ejecuta código real.
-            // EXCEPCIÓN: si el agente tiene commented: false en su front-matter, el código se
-            // inserta ACTIVO. Las reglas de alcance igual corren sobre las acciones originales.
+            // Modo de código del agente (política "activar = autorizar", issue #5; ver doc\agent-write-policy.md):
+            //  - commented: true (valor por defecto): todo código propuesto se inserta COMENTADO y atribuido a este
+            //    agente; nunca reemplaza ni ejecuta código real.
+            //  - commented: false: el código se inserta ACTIVO, sin aprobación, solo sobre el objeto disparador y
+            //    con las tools de AgentWritePolicy (ya verificado arriba).
+            // Las reglas de alcance igual corren sobre las acciones originales.
             if (agent.Commented)
             {
                 actions = ConvertAgentActionsToCommentedSuggestions(agent, actions, out var scopeWarnings);
@@ -556,6 +633,19 @@ namespace GxBrain.Nexus.Plugin
                 return;
             }
 
+            // Segunda verificación de política sobre el plan YA validado/corregido (ValidateAndCorrect/Sentinel
+            // pueden agregar o reescribir acciones): lo que se ejecuta es exactamente lo que pasó la política.
+            var finalVerdicts = AgentWritePolicy.EvaluateActions(planActions, writeCtx,
+                n => AgentWritePolicy.Classify(_toolsWrapper, n));
+            var finalRejected = finalVerdicts.Where(v => !v.decision.Allowed).ToList();
+            if (finalRejected.Count > 0)
+            {
+                Log.Warn($"[GxBrain] Agente '{agent.Name}': el plan validado trae {finalRejected.Count} acción(es) fuera de política en {objType}:{objName} — se descarta, no se ejecuta.");
+                PostAgentMessageCollapsed(agent, $"descarté el plan validado para {objType}:{objName}: {finalRejected.Count} acción(es) fuera de política",
+                    string.Join("<br>", finalRejected.Select(v => WebUtility.HtmlEncode((v.action?.Tool ?? "(sin tool)") + ": " + v.decision.Reason))));
+                return;
+            }
+
             // Si el plan validado es idéntico a uno ya aplicado con éxito por este agente
             // sobre este objeto, no hay nada nuevo que hacer — silencio total, sin mensaje.
             var planHash = ComputePlanHash(planActions);
@@ -597,10 +687,14 @@ namespace GxBrain.Nexus.Plugin
             WriteAgentDocumentation(agent, objName, objType, planActions, resp?.Explanation);
             PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Completado");
             TryOpenAffectedObjects(planActions);
-            var structuralCount = planActions.Count(a => !AgentSafeAfterConversionTools.Contains(a?.Tool ?? string.Empty));
-            var codeCount = planActions.Count(a => AgentSafeAfterConversionTools.Contains(a?.Tool ?? string.Empty));
+            // Solo cuenta como "comentada" si el agente realmente convierte a comentario; con
+            // commented: false esas tools se aplicaron ACTIVAS y se informan como cambios.
+            var codeCount = agent.Commented
+                ? planActions.Count(a => AgentSafeAfterConversionTools.Contains(a?.Tool ?? string.Empty))
+                : 0;
+            var structuralCount = planActions.Count - codeCount;
             var summaryParts = new List<string>();
-            if (structuralCount > 0) summaryParts.Add($"{structuralCount} cambio(s) estructural(es)");
+            if (structuralCount > 0) summaryParts.Add($"{structuralCount} cambio(s) aplicado(s)");
             if (codeCount > 0) summaryParts.Add($"{codeCount} sugerencia(s) de código comentada(s)");
             PostAgentMessageCollapsed(agent, $"apliqué cambios en {objType}:{objName}: {string.Join(", ", summaryParts)}",
                 (string.IsNullOrWhiteSpace(resp?.Explanation) ? "" : resp.Explanation));

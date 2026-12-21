@@ -17,20 +17,20 @@ Leer antes de actuar: `knowledge/rag/genexus-index-rag.md`
 
 ### Caso: Crear índice en Transaction
 1. `check_object_exists` (objectName: nombre de la Transaction, objectType: "Transaction") → confirmar que la Transaction existe
-2. `get_transaction_attributes` (transactionName) → verificar que los campos del índice existen en la Transaction
-3. `table_manage_index` (transactionName, action: "create", indexName: "idx_<tabla>_<campo>", fields: [...])
+2. `get_transaction_attributes` (objectName, objectType: "Transaction") → verificar que los campos del índice existen en la Transaction
+3. `table_manage_index` (objectName, objectType: "Transaction", action: "create", indexName: "U<tabla><campo>", columns: "campo1,campo2" — atributos separados por coma; opcional isUnique, levelIndex)
 
 ### Caso: Crear índice compuesto
 1. `check_object_exists` (objectName, objectType: "Transaction")
 2. `get_transaction_attributes` → verificar todos los campos que formarán el índice
-3. `table_manage_index` (transactionName, action: "create", indexName: "idx_<tabla>_<campo1>_<campo2>", fields: [campo_mas_selectivo_primero, ...])
+3. `table_manage_index` (objectName, objectType: "Transaction", action: "create", indexName: "U<tabla><campo1><campo2>", columns: "campo_mas_selectivo_primero,campo2")
 
 ### Caso: Eliminar índice
 1. `check_object_exists` (objectName, objectType: "Transaction")
-2. `table_manage_index` (transactionName, action: "delete", indexName)
+2. `table_manage_index` (objectName, objectType: "Transaction", action: "drop", indexName) — para ver los índices existentes usar action: "list"
 
 ## Restricciones críticas
-- Nombre siempre con prefijo `idx_` — ej. `idx_cliente_email` (R1)
+- Los índices de usuario llevan prefijo `U` (los `I` son automáticos y no se crean ni modifican) — ej. `UClienteEmail` (R1; fuente Nexa `object-table.md`)
 - FK deben tener índice — sin él los joins degradan performance (R2)
 - En índices compuestos, el campo más selectivo va primero (R4)
 - No crear índices redundantes sobre el mismo campo (R5)

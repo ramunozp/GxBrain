@@ -100,7 +100,7 @@ namespace GxBrain.Nexus.Plugin
         // No-op defensivo: no hay ninguna suscripción que dar de alta todavía (ver
         // comentario de cabecera). Se deja como punto de enganche único para que,
         // cuando el coordinador/usuario decida el próximo paso (documentación externa
-        // del SDK o prueba empírica en el IDE), la implementación real entre acá sin
+        // del SDK o prueba empírica en el IDE), la implementación real entre aquí sin
         // tener que tocar GxBrainCoordinator.Agents.cs de nuevo.
         private void InitAgentImportHook()
         {

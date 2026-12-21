@@ -15,9 +15,21 @@ namespace GxBrain.Nexus.Panel
 
             // Toolbar
             s.Append("#toolbar{padding:6px 8px;border-bottom:1px solid #313244;background:#181825;overflow:hidden}");
-            s.Append("#dot{width:8px;height:8px;border-radius:50%;background:#a6e3a1;float:left;margin:6px 6px 0 0}");
-            s.Append("#mdl,#reasoningLvl{float:left;background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:4px 6px;border-radius:4px;font-size:12px;width:auto;min-width:80px;max-width:220px;margin-right:6px}");
-            s.Append("#reasoningLblWrap{float:left;font-size:11px;color:#6c7086;margin:7px 4px 0 0}");
+            // Toolbar en una sola fila (tabla: robusta en el WebBrowser IE11): punto | modelo (ancho libre) | pensamiento | botones
+            s.Append("#tbTbl{width:100%;border-collapse:collapse}");
+            s.Append("#tbTbl td{vertical-align:middle;padding:0}");
+            s.Append("#tbTbl .tbDot{width:14px}");
+            s.Append("#tbTbl .tbMdl{width:100%;padding-right:6px}");
+            s.Append("#tbTbl .tbRsn{padding-right:2px}");
+            s.Append("#tbTbl .tbBtns{white-space:nowrap}");
+            s.Append("#tbTbl .tbBtn{float:none;padding:4px 8px}");
+            s.Append("#dot{display:block;width:8px;height:8px;border-radius:50%;background:#a6e3a1;margin:0 6px 0 0}");
+            s.Append("#mdl,#reasoningLvl{background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:4px 6px;border-radius:4px;font-size:12px;height:26px}");
+            s.Append("#mdl{width:100%;min-width:80px}");
+            s.Append("#reasoningLvl{width:auto}");
+            s.Append("#mdl optgroup,#mdlAgent optgroup{color:#89b4fa;font-style:normal;font-weight:bold}");
+            s.Append("#mdl option,#mdlAgent option{color:#cdd6f4;font-weight:normal}");
+            s.Append("#mdlRetry{float:none;margin:4px 0 0 0}");
             s.Append(".tbBtn{float:right;background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:4px 9px;border-radius:4px;cursor:pointer;font-size:12px;margin-left:4px}");
             s.Append(".tbBtn:hover{background:#45475a}");
 
@@ -157,7 +169,7 @@ namespace GxBrain.Nexus.Panel
             // top:0/bottom:0/left:0/right:0, SIN background) queda apilado ARRIBA de este div aunque
             // venga después en el HTML — es transparente, así que el texto del aviso se veía igual,
             // pero los clicks los recibía la caja invisible de #welcomeScreen, nunca el <a> real de
-            // acá abajo (bug real, reportado: el aviso aparecía pero el click no hacía nada).
+            // aquí abajo (bug real, reportado: el aviso aparecía pero el click no hacía nada).
             s.Append("#noticesArea{display:none;text-align:center;padding:4px 12px 8px;position:relative;z-index:10}");
             s.Append("#noticesArea a{display:block;font-size:11px;color:#89b4fa;text-decoration:none;margin:2px 0;cursor:pointer}");
             s.Append("#noticesArea a:hover{text-decoration:underline}");
@@ -202,17 +214,18 @@ namespace GxBrain.Nexus.Panel
 
             // ── HTML ──────────────────────────────────────────────────────────
             s.Append("<div id='toolbar'>");
-            s.Append("<span id='dot'></span>");
-            s.Append("<select id='mdl' onchange='onMdlChange(this.value)'><option id='mdlLoadingOpt' value=''>Cargando modelos...</option></select>");
-            s.Append("<span id='reasoningLblWrap' title='Nivel de razonamiento del modelo al responder'>Pensamiento:</span>");
-            s.Append("<select id='reasoningLvl' title='Nivel de razonamiento del modelo al responder' onchange='onReasoningChange(this.value)'>" +
-                "<option value='none'>Sin razonamiento</option>" +
-                "<option value='low'>Bajo</option>" +
-                "<option value='medium' selected>Medio</option>" +
-                "<option value='high'>Alto</option>" +
-                "</select>");
-            s.Append("<button id='sessionBtn' class='tbBtn' onclick='newSess()'>&#8635; Sesi&#243;n</button>");
-            s.Append("<button class='tbBtn' onclick='openCfg()'>&#9881;</button>");
+            s.Append("<table id='tbTbl'><tr>");
+            s.Append("<td class='tbDot'><span id='dot'></span></td>");
+            s.Append("<td class='tbMdl'><select id='mdl' title='Modelo del chat' onchange='onMdlChange(this.value)'><option id='mdlLoadingOpt' value=''>Cargando modelos...</option></select></td>");
+            s.Append("<td class='tbRsn'><select id='reasoningLvl' title='Nivel de razonamiento del modelo al responder' onchange='onReasoningChange(this.value)'>" +
+                "<option value='none'>Sin pensar</option>" +
+                "<option value='low'>Pensar: bajo</option>" +
+                "<option value='medium' selected>Pensar: medio</option>" +
+                "<option value='high'>Pensar: alto</option>" +
+                "</select></td>");
+            s.Append("<td class='tbBtns'><button class='tbBtn' title='Configuraci&#243;n' onclick='openCfg()'>&#9881;</button>");
+            s.Append("<button id='sessionBtn' class='tbBtn' title='Nueva sesi&#243;n' onclick='newSess()'>&#8635;</button></td>");
+            s.Append("</tr></table>");
             s.Append("</div>");
 
             s.Append("<div id='stats'><span class='stat'>&uarr; <span id='stIn'>0</span></span><span class='stat'>&darr; <span id='stOut'>0</span></span><span class='stat'>$<span id='stCost'>0.0000</span></span></div>");
@@ -370,7 +383,9 @@ namespace GxBrain.Nexus.Panel
             s.Append("log('gxOnMsg-type:'+json.type);");
             s.Append("switch(json.type){");
             s.Append("case'response':var p=_pmap[json.id];if(p){delete _pmap[json.id];try{p[0](JSON.parse(json.json))}catch(e){p[1](e)}}break;");
-            s.Append("case'initModels':populateModels(json.models);break;");
+            s.Append("case'initModels':populateModels(json.models,json.error,json.hidden);break;");
+            // Aviso de cambio automático de modelo (el elegido dejó de responder): mensaje en el chat; si el chat aún no arrancó, se antepone al primer mensaje.
+            s.Append("case'modelNotice':if(json.text){if(_chatStarted){addMsg('a',json.text,null)}else{_firstMsg=(_firstMsg?_firstMsg+'\\n\\n':'')+json.text}}break;");
             s.Append("case'initSettings':gxInitSettings(json.settings);break;");
             s.Append("case'initHistory':gxRestoreHistory(json.history);break;");
             s.Append("case'contextProgress':gxContextProgress(json.detail,!!json.done);break;");
@@ -399,7 +414,7 @@ namespace GxBrain.Nexus.Panel
             // simple y suficiente, la lista de corridas simultáneas es siempre chica.
             s.Append("case'agentStatus':{_agentStatusRunning=json.running||[];_agentStatusWaiting=json.waiting||0;renderAgentFooter();if((_agentStatusRunning.length||_agentStatusWaiting)&&!_agentStatusTimer){_agentStatusTimer=setInterval(renderAgentFooter,2000)}else if(!_agentStatusRunning.length&&!_agentStatusWaiting&&_agentStatusTimer){clearInterval(_agentStatusTimer);_agentStatusTimer=null}break}");
             s.Append("case'agentProgress':{break}");
-            // href/target='_blank' no sirve acá: el panel corre en el control WebBrowser (IE embebido),
+            // href/target='_blank' no sirve aquí: el panel corre en el control WebBrowser (IE embebido),
             // que no tiene ventana propia para abrir un popup externo — el link se veía pero el click
             // no hacía nada (bug real, reportado). Un href='javascript:void(0)' tampoco: la zona de
             // seguridad del control bloquea la navegación javascript: antes de que el onclick llegue a
@@ -550,7 +565,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("g.appendChild(row)}");
             s.Append("box.appendChild(g)}");
             s.Append("grp('funcional',payload.funcional);grp('tecnico',payload.tecnico);");
-            // Estilo (sketch) y sombra de los diagramas D2 DEJARON de preguntarse acá: ahora cada
+            // Estilo (sketch) y sombra de los diagramas D2 DEJARON de preguntarse aquí: ahora cada
             // diagrama del visor HTML trae su propio selector de tema/estilo y un toggle de sombra
             // en el toolbar (pedido explícito 2026-07-16, como el selector de play.d2lang.com) —
             // ya no hace falta elegir una opción global fija antes de generar el reporte.
@@ -697,10 +712,16 @@ namespace GxBrain.Nexus.Panel
             s.Append("function discCancel(){document.getElementById('discOverlay').className='';document.getElementById('chkReadonly').checked=true;_cfg.readonly=true}");
 
             // Model management
-            s.Append("function populateModels(models){var mdl=document.getElementById('mdl');var Lm=_cfg.labels||{};if(!models||!models.length){mdl.innerHTML='<option value=\"\">'+(Lm.noModels||'Sin modelos')+'</option>';return}");
+            s.Append("function retryModels(){jsPost('getModels',{})}");
+            s.Append("function populateModels(models,err,hidden){var mdl=document.getElementById('mdl');var mda=document.getElementById('mdlAgent');var _curC=mdl.value,_curA=mda?mda.value:'';var Lm=_cfg.labels||{};var rb=document.getElementById('mdlRetry');if(!models||!models.length){var why=(Lm.noModels||'Sin modelos')+(err?': '+err:'');mdl.innerHTML='<option value=\"\">'+escHtml(why)+'</option>';if(mda)mda.innerHTML=mdl.innerHTML;if(!rb){rb=document.createElement('button');rb.id='mdlRetry';rb.className='tbBtn';rb.onclick=retryModels;mdl.parentNode.appendChild(rb)}rb.textContent=Lm.retry||'Reintentar';rb.style.display='';return}if(rb)rb.style.display='none';");
             s.Append("mdl.innerHTML='<option value=\"\">'+(Lm.selectModel||'-- Seleccionar modelo --')+'</option>';");
-            s.Append("models.forEach(function(m){var free=m.id.indexOf('free')>=0||m.id.split('/')[0]==='opencode';var o=document.createElement('option');o.value=m.id;");
-            s.Append("o.textContent=(free?'[F] ':'')+m.id;mdl.appendChild(o)});mdl.disabled=false}");
+            // Agrupación: primero "Free" (misma regla que GetFirstFreeModel: id con 'free' o proveedor 'opencode'),
+            // luego un grupo por proveedor (prefijo antes de '/'), ordenados alfabéticamente. <optgroup> funciona en IE11.
+            s.Append("var _free=[],_byProv={},_provs=[];models.forEach(function(m){var pv=m.id.indexOf('/')>0?m.id.split('/')[0]:'otros';if(m.id.indexOf('free')>=0||pv==='opencode'){_free.push(m);return}if(!_byProv[pv]){_byProv[pv]=[];_provs.push(pv)}_byProv[pv].push(m)});");
+            s.Append("var _cmp=function(a,b){return a.id<b.id?-1:(a.id>b.id?1:0)};_free.sort(_cmp);_provs.sort();");
+            s.Append("var _nr=' '+(Lm.noResponds||'(no responde)');var _addGrp=function(label,list,full,extra){if(!list.length&&!extra)return;var g=document.createElement('optgroup');g.label=label;for(var i=0;i<list.length;i++){var o=document.createElement('option');o.value=list[i].id;var sl=list[i].id.indexOf('/');o.textContent=((full||sl<0)?list[i].id:list[i].id.substring(sl+1))+(list[i].noResponde?_nr:'');g.appendChild(o)}if(extra){var ox=document.createElement('option');ox.value='';ox.disabled=true;ox.textContent=extra;g.appendChild(ox)}mdl.appendChild(g)};");
+            s.Append("_addGrp(Lm.freeModels||'Free',_free,true,hidden>0?(hidden+' '+(Lm.hiddenFree||'modelos gratis ocultos (no responden)')):null);for(var pi=0;pi<_provs.length;pi++){_byProv[_provs[pi]].sort(_cmp);_addGrp(_provs[pi],_byProv[_provs[pi]],false)}");
+            s.Append("mdl.disabled=false;if(_curC)mdl.value=_curC;if(mda){mda.innerHTML=mdl.innerHTML;mda.value=_curA||_cfg.agentModel||''}}");
             s.Append("function onMdlChange(m){if(m){jsPost('setModel',{model:m});updateKeyLabels()}}");
             s.Append("function onReasoningChange(v){if(v){_cfg.reasoningEffort=v;jsPost('setReasoningEffort',{level:v})}}");
             s.Append("function restoreModel(){log('restoreModel-start');jsCall('getModel',{}).then(function(m){log('restoreModel-got:'+m);if(m){var mdl=document.getElementById('mdl');mdl.value=m;if(mdl.value!==m){var p=m.split('/');var o=document.createElement('option');o.value=m;o.textContent=p[p.length-1];mdl.appendChild(o);mdl.value=m}}})['catch'](function(e){log('restoreModel-err:'+e.message)})}");

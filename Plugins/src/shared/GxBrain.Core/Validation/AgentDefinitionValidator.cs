@@ -45,7 +45,7 @@ namespace GxBrain.Core.Validation
 
             if (!hasWriteVerb)
                 violations.Add("R1: declara tools: [write] pero las instrucciones no contienen verbos de escritura concretos. " +
-                    "Si solo informa, usá tools: [read].");
+                    "Si solo informa, usa tools: [read].");
         }
 
         // R4: depends_on con referencias circulares o a agentes que no existen.
@@ -69,7 +69,7 @@ namespace GxBrain.Core.Validation
 
                 if (!allNames.Contains(dep))
                     violations.Add($"R4: depends_on '{dep}' no coincide con ningún agente registrado. " +
-                        "Verificá que el nombre sea exacto y que el agente exista.");
+                        "Verifica que el nombre sea exacto y que el agente exista.");
 
                 if (string.Equals(dep, agent.Name, StringComparison.OrdinalIgnoreCase))
                     violations.Add($"R4: depends_on '{dep}' se referencia a sí mismo — dependencia circular.");
@@ -111,7 +111,7 @@ namespace GxBrain.Core.Validation
             // on_create con objectTypes vacío = se dispara sobre CUALQUIER objeto nuevo — casi nunca es deseado
             if (agent.Trigger == AgentTrigger.OnCreate && (agent.ObjectTypes == null || agent.ObjectTypes.Count == 0))
                 violations.Add("R5: trigger on_create con objectTypes vacío se dispara sobre TODOS los tipos. " +
-                    "Especificá los tipos relevantes (ej. [Transaction]) para evitar falsos positivos.");
+                    "Especifica los tipos relevantes (ej. [Transaction]) para evitar falsos positivos.");
 
             // on_open con objectTypes vacío y sin read = no puede hacer nada útil
             if (agent.Trigger == AgentTrigger.OnOpen && !agent.CanRead && !agent.CanWrite)

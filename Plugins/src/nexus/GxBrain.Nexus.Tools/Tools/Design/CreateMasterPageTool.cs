@@ -81,7 +81,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                     shellApplied,
                     includes = new[] { "GxBrain_WebMasterPanel (Web Master Panel + sidebar)",
                                        "GxBrain_SidebarItems (SDT)", "General.UI.GxBrain_SidebarItemsDP (DataProvider)" },
-                    note = shellNote + " Personalizá el menú editando el DP GxBrain_SidebarItemsDP. " +
+                    note = shellNote + " Personaliza el menú editando el DP GxBrain_SidebarItemsDP. " +
                            "El contenido va en una Home (create_home), que se renderiza en el contentholder."
                 });
             }

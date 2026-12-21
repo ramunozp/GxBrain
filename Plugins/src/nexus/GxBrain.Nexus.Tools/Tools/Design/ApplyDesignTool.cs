@@ -42,7 +42,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 if (dso == null) return ToolResult.Fail($"DSO '{dsoName}' no encontrado. Usa list_dsos.");
 
                 var master = FindObject(model, masterName, null) as WebPanel;
-                if (master == null) return ToolResult.Fail($"Master page '{masterName}' (WebPanel) no encontrada. Importala con create_masterpage.");
+                if (master == null) return ToolResult.Fail($"Master page '{masterName}' (WebPanel) no encontrada. Impórtala con create_masterpage.");
 
                 // Propiedades a nivel MODELO. OJO: cada prop espera su CustomType propio
                 // (verificado en ModelDefinition.xml + reflexión), NO un KBObjectReference genérico:

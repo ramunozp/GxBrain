@@ -14,7 +14,7 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
     // PhaseOrchestratorTests.cs), pero SU CONSTRUCTOR es trivial (solo asigna SessionContext), así
     // que SÍ se puede construir una instancia inerte y invocar por reflexión los métodos privados
     // puros que estos dos fixes tocaron (ActionsMatchCurrentPhase, TryAdvancePhaseAfterApply,
-    // BuildNoActionableChangeCard) — ninguno de ellos, en los caminos ejercitados acá, toca el SDK
+    // BuildNoActionableChangeCard) — ninguno de ellos, en los caminos ejercitados aquí, toca el SDK
     // Artech ni un WebView2 real (Origin="terminal" evita el disparo de ExecuteNextPhase en
     // Task.Run; _toolsWrapper se deja null a propósito, que es justamente lo que
     // CheckObjectsExistInKb/SweepResidualTempObjects ya contemplan como "no hay tools, no hacer

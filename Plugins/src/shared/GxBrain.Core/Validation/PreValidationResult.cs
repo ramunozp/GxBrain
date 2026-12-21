@@ -11,6 +11,14 @@ namespace GxBrain.Core.Validation
         public string ToolName { get; set; }
         public string Issue { get; set; }
         public bool IsBlocking { get; set; }
+
+        // Regla que generó el error (ej. "R5" = referencias de código). Permite que la revalidación
+        // de sintaxis descarte solo los errores de su propia regla y no otros bloqueos del plan.
+        public string Rule { get; set; }
+
+        // true cuando la verificación no pudo completarse (consulta fallida/dato nulo/excepción):
+        // es una advertencia de "no se pudo verificar", no un hallazgo confirmado.
+        public bool IsInconclusive { get; set; }
     }
 
     public class PreValidationResult
@@ -36,7 +44,7 @@ namespace GxBrain.Core.Validation
 
             if (blocking.Count > 0)
             {
-                sb.AppendLine("ERRORES en el plan (corregilos y reenviá):");
+                sb.AppendLine("ERRORES en el plan (corrígelos y reenvía):");
                 foreach (var e in blocking)
                     sb.AppendLine($"  - Acción {e.ActionIndex + 1} ({e.ToolName}): {e.Issue}");
             }

@@ -108,7 +108,40 @@ namespace GxBrain.Cortex.Context
             ("DSO", "genexus-dso-rag.md", "genexus-dso.md"),
             ("URLRewrite", "genexus-rewriter-rag.md", "genexus-rewriter.md"),
             ("APIObject", "genexus-apiobject-rag.md", "genexus-apiobject.md"),
+            ("Attribute", "genexus-attribute-rag.md", "genexus-attribute.md"),
+            ("Index", "genexus-index-rag.md", "genexus-index.md"),
+            ("Folder", "genexus-folder-rag.md", "genexus-folder.md"),
+            ("WorkWith", "genexus-workwith-rag.md", "genexus-workwith.md"),
         };
+
+        // Alias de nombre de tipo: el inventario usa TypeDescriptor.Name del SDK (KbReader.AppendObjectInfo),
+        // que no siempre coincide con la clave de TypePairs. Verificados contra kb-inventory.json real:
+        // DesignSystem, Attribute, Index, Folder, WorkWithPlus, WorkWithPlus for Web Template, ThemeClass.
+        // "Group" (SubTypeGroup) y "API" son inferidos (no aparecen en los inventarios disponibles).
+        private static readonly Dictionary<string, string> TypeAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "DesignSystem", "DSO" },
+            { "API", "APIObject" },
+            { "Group", "SubTypeGroup" },
+            { "ThemeClass", "Theme" },
+            { "WorkWithPlus", "WorkWith" },
+            { "WorkWithPlus for Web Template", "WorkWith" },
+            { "Work With", "WorkWith" },
+            { "BusinessComponent", "BC" },
+            { "Data Provider", "DataProvider" },
+            { "URL Rewrite", "URLRewrite" },
+        };
+
+        // Devuelve la clave canónica de _typeMap para un nombre de tipo (directo o por alias), o null.
+        private string ResolveType(string objectType)
+        {
+            if (string.IsNullOrWhiteSpace(objectType)) return null;
+            var t = objectType.Trim();
+            if (_typeMap.ContainsKey(t)) return _typeMap.Keys.First(k => string.Equals(k, t, StringComparison.OrdinalIgnoreCase));
+            if (TypeAliases.TryGetValue(t, out var canon) && _typeMap.ContainsKey(canon)) return canon;
+            return null;
+        }
+
 
         private readonly string _customPath;
 
@@ -168,7 +201,7 @@ namespace GxBrain.Cortex.Context
             {
                 string content;
                 try { content = File.ReadAllText(file, Encoding.UTF8); }
-                catch { continue; }
+                catch (Exception ex) { Log.Warn($"[LoadCustomFolder] no se pudo leer '{file}': {ex.Message}."); continue; }
                 if (string.IsNullOrWhiteSpace(content)) continue;
 
                 var name = Path.GetFileNameWithoutExtension(file);
@@ -249,7 +282,7 @@ namespace GxBrain.Cortex.Context
             {
                 var content = pick(p);
                 if (string.IsNullOrEmpty(content)) continue;
-                if (lower != null && (p.keywords == null || !p.keywords.Any(k => lower.Contains(k.ToLowerInvariant()))))
+                if (lower != null && (p.keywords == null || !p.keywords.Any(k => KeywordMatches(lower, k))))
                     continue;
                 sb.AppendLine(content);
                 sb.AppendLine();
@@ -259,6 +292,56 @@ namespace GxBrain.Cortex.Context
             return sb.Length == 0 ? null : sb.ToString();
         }
 
+        // Tope por llamada de los docs traídos por MENCIÓN (chars). El primer doc TAMBIÉN lo respeta
+        // (antes solo se aplicaba a partir del segundo): si no cabe, se recorta por secciones '##'.
+        private const int MentionMaxDocs = 3;
+        private const int MentionRagMaxChars = 30000;
+        private const int MentionSkillMaxChars = 12000;
+
+        // Tope de dependencias de front-matter (depends_on): por archivo y total por tipo.
+        private const int DepMaxCharsEach = 8000;
+        private const int DepMaxCharsTotal = 20000;
+
+        // Si el prompt trata de estos temas, el skill (breve) se prefiere frente al RAG gigante
+        // (genexus-gxtools-rag.md pesa ~68K chars; genexus-gxtools.md es la guía de uso).
+        private static readonly string[] PreferSkillOverRag = { "genexus-gxtools-rag.md" };
+
+        private static readonly System.Text.RegularExpressions.Regex AmpersandVar =
+            new System.Text.RegularExpressions.Regex(@"(?<![\p{L}\d_&])&[\p{L}_]", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        // Coincidencia de keyword contra el prompt en minúsculas. "&" solo cuenta como variable GeneXus
+        // (&nombre) — un "&" suelto o dentro de una palabra ("R&D") no debe activar el RAG de variables.
+        private static bool KeywordMatches(string lowerPrompt, string keyword)
+        {
+            if (string.IsNullOrEmpty(keyword)) return false;
+            if (keyword == "&") return AmpersandVar.IsMatch(lowerPrompt);
+            return lowerPrompt.Contains(keyword.ToLowerInvariant());
+        }
+
+        private List<KeyValuePair<CatalogEntry, int>> ScoreCatalog(string lowerPrompt)
+        {
+            var scored = new List<KeyValuePair<CatalogEntry, int>>();
+            foreach (var e in _catalog)
+            {
+                int hits = 0;
+                foreach (var kw in e.Keywords)
+                    if (kw.Length >= 3 && KeywordMatches(lowerPrompt, kw)) hits++;
+                if (hits > 0) scored.Add(new KeyValuePair<CatalogEntry, int>(e, hits));
+            }
+            return scored
+                .OrderByDescending(s => s.Value)
+                .ThenByDescending(s => s.Key.Priority)
+                .ToList();
+        }
+
+        private static string DerivedSkillFile(string ragFile) =>
+            ragFile != null && ragFile.EndsWith("-rag.md", StringComparison.OrdinalIgnoreCase)
+                ? ragFile.Substring(0, ragFile.Length - "-rag.md".Length) + ".md"
+                : null;
+
+        private bool SkillExists(string skillFile) =>
+            !string.IsNullOrEmpty(skillFile) && File.Exists(Path.Combine(_knowledgePath, "skill", skillFile));
+
         // Trae documentos RAG cuyas keywords aparecen en el prompt (selección por MENCIÓN), además del
         // RAG del tipo en foco (excludeFile, ya cargado). Ordena por keywords-coincidentes y prioridad.
         public string GetMentionedRag(string prompt, string excludeType)
@@ -267,37 +350,77 @@ namespace GxBrain.Cortex.Context
 
             // El RAG del tipo en foco ya va en su propia sección: lo excluimos para no duplicarlo.
             string excludeFile = null;
-            if (!string.IsNullOrEmpty(excludeType) && _typeMap.TryGetValue(excludeType, out var p)) excludeFile = p.rag;
+            var canon = ResolveType(excludeType);
+            if (canon != null) excludeFile = _typeMap[canon].rag;
 
-            const int MaxDocs = 3, MaxBytes = 30000;
             var lower = prompt.ToLowerInvariant();
-
-            var scored = new List<KeyValuePair<CatalogEntry, int>>();
-            foreach (var e in _catalog)
-            {
-                if (!string.Equals(e.Folder, "rag", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!string.IsNullOrEmpty(excludeFile) && string.Equals(e.File, excludeFile, StringComparison.OrdinalIgnoreCase)) continue;
-
-                int hits = 0;
-                foreach (var kw in e.Keywords)
-                    if (kw.Length >= 3 && lower.Contains(kw.ToLowerInvariant())) hits++;
-                if (hits > 0) scored.Add(new KeyValuePair<CatalogEntry, int>(e, hits));
-            }
-            if (scored.Count == 0) return null;
-
-            var ordered = scored
-                .OrderByDescending(s => s.Value)
-                .ThenByDescending(s => s.Key.Priority)
-                .ToList();
-
             var sb = new StringBuilder();
             int used = 0, docs = 0;
-            foreach (var s in ordered)
+            foreach (var s in ScoreCatalog(lower))
             {
-                if (docs >= MaxDocs) break;
-                var content = ReadFile(s.Key.Folder, s.Key.File);
+                if (docs >= MentionMaxDocs) break;
+                var e = s.Key;
+                if (!string.Equals(e.Folder, "rag", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(excludeFile) && string.Equals(e.File, excludeFile, StringComparison.OrdinalIgnoreCase)) continue;
+                // RAG gigante con skill breve equivalente: el skill entra por GetMentionedSkills.
+                if (PreferSkillOverRag.Contains(e.File, StringComparer.OrdinalIgnoreCase) && SkillExists(DerivedSkillFile(e.File))) continue;
+
+                var content = ReadFile(e.Folder, e.File);
                 if (string.IsNullOrEmpty(content)) continue;
-                if (docs > 0 && used + content.Length > MaxBytes) break;
+                content = StripLeadingComments(content);
+                var room = MentionRagMaxChars - used;
+                if (room < 1500) break;
+                if (content.Length > room)
+                {
+                    if (docs > 0) break;   // los siguientes no se recortan: o caben enteros o se omiten
+                    Log.Warn($"[GetMentionedRag] '{e.File}' ({content.Length} chars) excede el tope de {room}: se recorta por secciones.");
+                    content = KnowledgeTrimmer.TrimToBudget(content, room, lower);
+                }
+                sb.AppendLine(content);
+                sb.AppendLine();
+                used += content.Length;
+                docs++;
+            }
+            return sb.Length == 0 ? null : sb.ToString();
+        }
+
+        // Skills traídos por MENCIÓN: entradas del catálogo con folder "skill", o el skill derivado
+        // (genexus-X-rag.md → genexus-X.md) de una entrada RAG que matchea. Excluye el skill del tipo en
+        // foco y los skills universales (ya tienen su propio filtro por keywords). Mismo tope de docs.
+        public string GetMentionedSkills(string prompt, string excludeType)
+        {
+            if (!HasKnowledge || _catalog.Count == 0 || string.IsNullOrWhiteSpace(prompt)) return null;
+
+            var exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var canon = ResolveType(excludeType);
+            if (canon != null) exclude.Add(_typeMap[canon].skill);
+            foreach (var u in UniversalPairs) exclude.Add(u.skill);
+
+            var lower = prompt.ToLowerInvariant();
+            var sb = new StringBuilder();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int used = 0, docs = 0;
+            foreach (var s in ScoreCatalog(lower))
+            {
+                if (docs >= MentionMaxDocs) break;
+                var e = s.Key;
+                string skillFile;
+                if (string.Equals(e.Folder, "skill", StringComparison.OrdinalIgnoreCase)) skillFile = e.File;
+                else if (string.Equals(e.Folder, "rag", StringComparison.OrdinalIgnoreCase)) skillFile = DerivedSkillFile(e.File);
+                else continue;
+                if (string.IsNullOrEmpty(skillFile) || exclude.Contains(skillFile) || !seen.Add(skillFile)) continue;
+
+                var content = ReadFile("skill", skillFile);
+                if (string.IsNullOrEmpty(content)) continue;
+                content = StripLeadingComments(content);
+                var room = MentionSkillMaxChars - used;
+                if (room < 1500) break;
+                if (content.Length > room)
+                {
+                    if (docs > 0) break;
+                    Log.Warn($"[GetMentionedSkills] '{skillFile}' ({content.Length} chars) excede el tope de {room}: se recorta por secciones.");
+                    content = KnowledgeTrimmer.TrimToBudget(content, room, lower);
+                }
                 sb.AppendLine(content);
                 sb.AppendLine();
                 used += content.Length;
@@ -313,9 +436,10 @@ namespace GxBrain.Cortex.Context
 
         public string GetTypeSkill(string objectType)
         {
-            if (string.IsNullOrWhiteSpace(objectType)) return null;
-            if (!_typeMap.TryGetValue(objectType, out var pair)) return null;
-            return Combine(ReadFile("skill", pair.skill), _customTypeSkill.TryGetValue(objectType, out var custom) ? custom : null);
+            var canon = ResolveType(objectType);
+            if (canon == null) return null;
+            var pair = _typeMap[canon];
+            return Combine(ReadFile("skill", pair.skill), _customTypeSkill.TryGetValue(canon, out var custom) ? custom : null);
         }
 
         private static string Combine(string baseContent, string extra)
@@ -325,15 +449,16 @@ namespace GxBrain.Cortex.Context
             return baseContent + Environment.NewLine + extra;
         }
 
-        // Resuelve dependencias declaradas en frontmatter YAML de los RAGs.
+        // Resuelve dependencias declaradas en front-matter YAML de los RAGs.
         // Si un RAG declara `depends_on: [genexus-events-rag.md]`, el loader carga
         // automáticamente el RAG dependido y lo antepone al contenido principal.
-        // La carga es recursiva: si la dependencia a su vez declara otras dependencias,
-        // también se cargan transitivamente. Usa un HashSet para evitar ciclos infinitos.
+        // La carga es recursiva y usa un HashSet para evitar ciclos y duplicados; cada dependencia y
+        // el total de dependencias tienen tope (DepMaxCharsEach / DepMaxCharsTotal).
         private string GetTypeRagWithDeps(string objectType, HashSet<string> visited)
         {
-            if (string.IsNullOrWhiteSpace(objectType)) return null;
-            if (!_typeMap.TryGetValue(objectType, out var pair)) return null;
+            var canon = ResolveType(objectType);
+            if (canon == null) return null;
+            var pair = _typeMap[canon];
             if (visited == null) visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!visited.Add(pair.rag)) return null; // ciclo detectado
 
@@ -343,21 +468,23 @@ namespace GxBrain.Cortex.Context
             var (body, deps) = ParseFrontMatter(content);
             var sb = new StringBuilder();
 
-            // Cargar dependencias recursivamente (se anteponen al contenido principal)
             if (deps != null && deps.Length > 0)
             {
+                var budget = new int[] { DepMaxCharsTotal };
                 foreach (var depFile in deps)
-                    LoadDepFileRecursive(depFile, visited, sb);
+                    LoadDepFileRecursive(depFile, visited, sb, budget);
             }
 
             sb.Append(body);
-            return Combine(sb.ToString(), _customTypeRag.TryGetValue(objectType, out var custom) ? custom : null);
+            return Combine(sb.ToString(), _customTypeRag.TryGetValue(canon, out var custom) ? custom : null);
         }
 
         // Carga un archivo de dependencia y, recursivamente, las dependencias que este declare.
-        private void LoadDepFileRecursive(string fileName, HashSet<string> visited, StringBuilder sb)
+        // 'budget[0]' = chars restantes para dependencias de este tipo (compartido por referencia).
+        private void LoadDepFileRecursive(string fileName, HashSet<string> visited, StringBuilder sb, int[] budget)
         {
             if (string.IsNullOrWhiteSpace(fileName)) return;
+            fileName = Path.GetFileName(fileName);   // solo nombre: sin rutas relativas fuera de rag/
             if (!visited.Add(fileName)) return; // ciclo o ya cargado
 
             var depContent = ReadFile("rag", fileName);
@@ -369,47 +496,86 @@ namespace GxBrain.Cortex.Context
 
             var (depBody, depDeps) = ParseFrontMatter(depContent);
 
-            // Cargar sub-dependencias primero (profundidad primero, orden correcto)
+            // Sub-dependencias primero (profundidad primero, orden correcto)
             if (depDeps != null && depDeps.Length > 0)
             {
                 foreach (var subDep in depDeps)
-                    LoadDepFileRecursive(subDep, visited, sb);
+                    LoadDepFileRecursive(subDep, visited, sb, budget);
             }
 
+            if (budget[0] < 1000)
+            {
+                Log.Warn($"[GxBrain] Dependencia RAG '{fileName}' omitida: se agotó el tope de {DepMaxCharsTotal} chars de dependencias.");
+                return;
+            }
+            var max = Math.Min(DepMaxCharsEach, budget[0]);
+            if (depBody.Length > max)
+            {
+                Log.Warn($"[GxBrain] Dependencia RAG '{fileName}' ({depBody.Length} chars) recortada a {max}.");
+                depBody = KnowledgeTrimmer.TrimToBudget(depBody, max, null);
+            }
+            budget[0] -= depBody.Length;
             sb.AppendLine(depBody);
             sb.AppendLine();
         }
 
-        // Parsea frontmatter YAML entre líneas `---`. Extrae `depends_on` como array de strings.
-        // Retorna (cuerpo sin frontmatter, array de dependencias).
+        // Quita comentarios HTML / líneas vacías iniciales (ej. "<!-- creado por RAMP -->", "<!-- skill -->").
+        private static string StripLeadingComments(string content)
+        {
+            if (string.IsNullOrEmpty(content)) return content;
+            var lines = content.TrimStart('\uFEFF').Replace("\r\n", "\n").Split('\n');
+            int i = SkipHeaderLines(lines, 0);
+            return i == 0 ? content.TrimStart('\uFEFF') : string.Join("\n", lines.Skip(i));
+        }
+
+        // Índice de la primera línea que no es vacía ni comentario HTML (soporta comentarios multilínea).
+        private static int SkipHeaderLines(string[] lines, int start)
+        {
+            int i = start;
+            while (i < lines.Length)
+            {
+                var l = lines[i].Trim();
+                if (l.Length == 0) { i++; continue; }
+                if (l.StartsWith("<!--"))
+                {
+                    while (i < lines.Length && !lines[i].Contains("-->")) i++;
+                    i++;
+                    continue;
+                }
+                break;
+            }
+            return i;
+        }
+
+        // Parsea front-matter YAML entre líneas `---`, tolerando comentarios HTML / líneas vacías ANTES
+        // del primer `---` (los RAG empiezan con "<!-- creado por RAMP -->"). Extrae `depends_on`.
+        // Retorna (cuerpo sin comentario inicial ni front-matter, array de dependencias).
         private static (string body, string[] deps) ParseFrontMatter(string content)
         {
             if (string.IsNullOrWhiteSpace(content)) return (content, null);
-            var trimmed = content.TrimStart();
-            if (!trimmed.StartsWith("---")) return (content, null);
+            var lines = content.TrimStart('\uFEFF').Replace("\r\n", "\n").Split('\n');
+            int start = SkipHeaderLines(lines, 0);
+            if (start >= lines.Length || lines[start].Trim() != "---")
+                return (start == 0 ? content.TrimStart('\uFEFF') : string.Join("\n", lines.Skip(start)), null);
 
-            var endIdx = trimmed.IndexOf("---", 3);
-            if (endIdx < 0) return (content, null);
-
-            var yamlBlock = trimmed.Substring(3, endIdx - 3).Trim();
-            var body = trimmed.Substring(endIdx + 3).TrimStart();
+            int end = -1;
+            for (int j = start + 1; j < lines.Length; j++)
+                if (lines[j].Trim() == "---") { end = j; break; }
+            if (end < 0) return (content, null);
 
             string[] deps = null;
-            foreach (var line in yamlBlock.Split('\n'))
+            for (int j = start + 1; j < end; j++)
             {
-                var l = line.Trim();
-                if (l.StartsWith("depends_on:"))
-                {
-                    var val = l.Substring("depends_on:".Length).Trim();
-                    // Formato: [a.md, b.md] o a.md
-                    val = val.Trim('[', ']');
-                    deps = val.Split(',')
-                        .Select(s => s.Trim().Trim('"', '\''))
-                        .Where(s => !string.IsNullOrEmpty(s))
-                        .ToArray();
-                    break;
-                }
+                var l = lines[j].Trim();
+                if (!l.StartsWith("depends_on:")) continue;
+                var val = l.Substring("depends_on:".Length).Trim().Trim('[', ']');
+                deps = val.Split(',')
+                    .Select(x => x.Trim().Trim('"', '\''))
+                    .Where(x => !string.IsNullOrEmpty(x))
+                    .ToArray();
+                break;
             }
+            var body = string.Join("\n", lines.Skip(end + 1)).TrimStart();
             return (body, deps);
         }
 
@@ -448,8 +614,9 @@ namespace GxBrain.Cortex.Context
             {
                 return File.ReadAllText(path, Encoding.UTF8);
             }
-            catch
+            catch (Exception ex)
             {
+                Log.Warn($"[ReadFile] no se pudo leer '{path}': {ex.Message}.");
                 return null;
             }
         }
@@ -474,7 +641,7 @@ namespace GxBrain.Cortex.Context
                 File.WriteAllText(Path.Combine(ragDir, "README.md"), BuildScaffoldReadme("RAG"), Encoding.UTF8);
                 File.WriteAllText(Path.Combine(skillDir, "README.md"), BuildScaffoldReadme("skill"), Encoding.UTF8);
             }
-            catch { /* scaffold opcional, best-effort */ }
+            catch (Exception ex) { Log.Warn($"[EnsureCustomKnowledgeScaffold] scaffold opcional no se creó: {ex.Message}."); }
         }
 
         private static string BuildScaffoldReadme(string kind)

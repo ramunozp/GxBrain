@@ -37,6 +37,7 @@ namespace GxBrain.Nexus.Plugin
             _iePanel = panel;
             _historySentToIe = false;
             panel.GetWorkDir = () => GxBrainDir();
+            panel.GetModelsJson = () => GetModelsArrayJson(false);
 
             panel.OnProcessMessage = (json) =>
             {
@@ -49,10 +50,12 @@ namespace GxBrain.Nexus.Plugin
 
                     switch (type)
                     {
+                        case "getModels":
+                            SendInitModels(panel, true);
+                            break;
                         case "init":
                             EnsureSettings();
-                            var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
-                            panel.SendToJs(new { type = "initModels", models = JArray.Parse(modelsJson) });
+                            SendInitModels(panel, false);
                             panel.SendToJs(new { type = "initSettings", settings = BuildSettingsJson() });
                             EnsureContextBuildStarted();
                             if (!string.IsNullOrWhiteSpace(_toneId))
@@ -124,7 +127,7 @@ namespace GxBrain.Nexus.Plugin
                             {
                                 // HandleApprove ahora puede bloquear (ShowDiffBlocking espera el click del
                                 // usuario en la ventana de diff). Este handler corre en el hilo de UI del
-                                // WebBrowser (window.external) — bloquear ACÁ significa que el propio hilo
+                                // WebBrowser (window.external) — bloquear AQUÍ significa que el propio hilo
                                 // de UI queda esperando una acción que se despacha... al hilo de UI. Deadlock
                                 // total, GeneXus se cuelga entero. Tiene que correr en background.
                                 var capturedId = id;
@@ -170,7 +173,7 @@ namespace GxBrain.Nexus.Plugin
                             // dentro de una fase (Approve.cs, línea ~127): Abort() (sin revertir la KB) —
                             // las fases anteriores ya aplicadas permanecen. Si la tarjeta cancelada era la
                             // inicial de "plan de fases" (todavía sin confirmar), _phaseOrch.IsActive es
-                            // false acá y este bloque no hace nada — comportamiento sin cambios para ese caso.
+                            // false aquí y este bloque no hace nada — comportamiento sin cambios para ese caso.
                             if (_phaseOrch != null && _phaseOrch.IsActive)
                             {
                                 var phNum = _phaseOrch.CurrentPhase?.Number ?? 0;
@@ -192,7 +195,7 @@ namespace GxBrain.Nexus.Plugin
                             // única forma de interrumpirlo era cerrar GeneXus. El propio Task.Run de
                             // 'sendPrompt' recibe la OperationCanceledException, ProcessPrompt la
                             // convierte en el mensaje "⏹ Operación cancelada." y llega solo por su cauce
-                            // normal — acá solo hace falta pedir la cancelación y confirmar el pedido.
+                            // normal — aquí solo hace falta pedir la cancelación y confirmar el pedido.
                             //
                             // Bug real, reproducido: el turno de chat en sí usa _chatSessionId como clave
                             // de sesión ante OpenCodeHttpClient, PERO Sentinel (ValidateAndCorrect →
@@ -210,7 +213,7 @@ namespace GxBrain.Nexus.Plugin
                             // sobre los procesos de GxBrain que cerrar y reabrir GeneXus — no alcanza con
                             // pedirle cortésmente a opencode que pare (CancelRun arriba), matamos el proceso
                             // entero. En background: Stop() espera hasta 3s el exit y Start() hasta 45s la
-                            // señal de listo, no se puede bloquear acá el hilo de UI del panel con eso.
+                            // señal de listo, no se puede bloquear aquí el hilo de UI del panel con eso.
                             var capturedLlmClient = _llmClient;
                             System.Threading.Tasks.Task.Run(() => capturedLlmClient?.KillAndRestartServe());
                             panel.SendToJs(new { type = "response", id, json = JsonConvert.SerializeObject(new { ok = stoppedOk }) });
@@ -241,7 +244,7 @@ namespace GxBrain.Nexus.Plugin
                                 var dpsMsg  = ConfirmDocsSections(dpsView, dpsFunc, dpsTec, dpsSketch, dpsAnimate, dpsShadow);
                                 // Mismo bug de fondo que el picker (ver DetectDocsRequest en
                                 // Chat.cs): esta confirmación tampoco pasaba por SaveHistory —
-                                // se guarda acá también para que el historial de una sesión de
+                                // se guarda aquí también para que el historial de una sesión de
                                 // generación de reportes no quede completamente vacío.
                                 var dpsSectionsCount = (dpsFunc?.Count ?? 0) + (dpsTec?.Count ?? 0);
                                 SaveHistory(Msg.ConfirmedDocsGeneration(_language, dpsView, dpsSectionsCount), dpsMsg);
@@ -306,7 +309,7 @@ namespace GxBrain.Nexus.Plugin
                             _chatStartedForAgents = false;
                             break;
                         case "chatStarted":
-                            // Pedido explícito del usuario (2026-07-29): recién acá el motor de agentes
+                            // Pedido explícito del usuario (2026-07-29): recién aquí el motor de agentes
                             // (TriggerAgents) empieza a disparar de verdad — antes solo estaba oculta la
                             // parte visual (ver _chatStarted en IeChatHtmlBuilder), pero el motor corría
                             // igual por atrás desde que arrancaba el coordinator.
@@ -327,7 +330,7 @@ namespace GxBrain.Nexus.Plugin
                         case "openExternalUrl":
                             // El control WebBrowser (IE embebido) no tiene ventana propia para abrir un
                             // link con target='_blank' — el click no hacía nada (bug real, reportado con
-                            // el aviso de actualización de GitHub). Se abre acá con el navegador real del
+                            // el aviso de actualización de GitHub). Se abre aquí con el navegador real del
                             // sistema. Solo http/https — nunca un esquema arbitrario que Process.Start
                             // pudiera interpretar como ejecutable u otra acción del sistema.
                             var extUrl = (string)prms?["url"];
@@ -353,8 +356,7 @@ namespace GxBrain.Nexus.Plugin
                 EnsureSettings();
                 try
                 {
-                    var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
-                    panel.SendToJs(new { type = "initModels", models = JArray.Parse(modelsJson) });
+                    SendInitModels(panel, false);
                 }
                 catch (Exception ex) { Log.Warn("[GxBrain] IeModels: " + ex.Message); }
                 panel.SendToJs(new { type = "initSettings", settings = BuildSettingsJson() });
@@ -502,7 +504,7 @@ namespace GxBrain.Nexus.Plugin
             _iePanel?.SendToJs(new { type = "initHistory", history = json });
         }
 
-        // IContextProgress: ContextService reporta progreso por acá.
+        // IContextProgress: ContextService reporta progreso por aquí.
         public void Report(ContextProgressEvent ev) => PostProgress(ev?.Detail ?? "", ev != null && ev.Done);
 
         private void PostProgress(string detail, bool done)
@@ -521,7 +523,7 @@ namespace GxBrain.Nexus.Plugin
         // y es fácil perderse dónde terminó una fase y empezó la siguiente — sobre todo con varias
         // fases seguidas, todas con forma de tarjeta y sin nada que las separe visualmente.
         // footer opcional: el llamador decide el texto según lo que YA sabe que va a pasar (avanza sola,
-        // reintenta, o aborta pidiendo respuesta) — antes se adivinaba acá mismo con un texto fijo
+        // reintenta, o aborta pidiendo respuesta) — antes se adivinaba aquí mismo con un texto fijo
         // ("no hace falta que respondas") apenas viendo que no había acciones, sin saber el desenlace
         // real; eso hizo que el aviso quedara mostrando "no hace falta que respondas" un instante antes
         // de que el plan abortara pidiéndole al usuario que elija cómo seguir (bug real, reportado).

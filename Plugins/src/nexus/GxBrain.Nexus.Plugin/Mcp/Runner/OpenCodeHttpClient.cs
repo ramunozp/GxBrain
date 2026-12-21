@@ -25,7 +25,17 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         private string                       _workingDirectory;
         private readonly HttpClient          _http;
         private readonly object              _sessionLock = new object();
-        private readonly string             _serveAuthHeader;
+        // Se arma en cada request a partir de la contraseña del runner (que no cambia entre reinicios del proceso).
+        private string _serveAuthHeader
+        {
+            get
+            {
+                var pwd = _serve.ServePassword;
+                return string.IsNullOrEmpty(pwd)
+                    ? null
+                    : "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("opencode:" + pwd));
+            }
+        }
 
         // Lock por objeto de KB: clave = "Transaction:TarjetaCliente" o "__global__".
         // SemaphoreSlim(1,1) por clave — solo 1 agente a la vez por objeto. Agentes sobre
@@ -102,7 +112,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         {
             try
             {
-                var url = $"{_serve.ServeUrl}session/{opencodeSessionId}/abort";
+                var url = ApiUrl($"session/{opencodeSessionId}/interrupt");
                 using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
                 {
                     var request = new HttpRequestMessage(HttpMethod.Post, url)
@@ -139,22 +149,21 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             // 300s nunca se disparaba: la llamada ni siquiera había llegado a mandarse. Bug real,
             // reproducido en vivo (2026-07-22): 3 agentes quedaron "esperando turno" sin avanzar más
             // de 10 minutos, mientras el proceso opencode serve en sí respondía normal (confirmado con
-            // curl directo). Subir el límite acá, antes de cualquier request, resuelve la cola de raíz.
+            // curl directo). Subir el límite aquí, antes de cualquier request, resuelve la cola de raíz.
             // Global (no por ServicePoint puntual): el puerto real de opencode serve se calcula
             // dinámicamente más tarde (4100 + hash) y variar la URL entre KBs volvería frágil buscar
-            // el ServicePoint exacto acá. Setearlo global, ANTES de la primera request de esta
+            // el ServicePoint exacto aquí. Setearlo global, ANTES de la primera request de esta
             // instancia (que es la única que le habla a opencode), alcanza — afecta a cualquier
-            // ServicePoint que se cree de acá en adelante, sin tocar conexiones ya existentes de otra
+            // ServicePoint que se cree de aquí en adelante, sin tocar conexiones ya existentes de otra
             // parte del proceso.
             try { System.Net.ServicePointManager.DefaultConnectionLimit = 20; }
             catch (Exception ex) { Log.Warn("[HttpClient] No se pudo subir DefaultConnectionLimit — queda el default (2). " + ex.Message); }
             if (!string.IsNullOrWhiteSpace(workingDirectory))
                 _sessionMapFile = Path.Combine(workingDirectory, "opencode_sessions.json");
+            // servePassword null → se usa la que generó el runner; si viene una, el runner la adopta
+            // (debe ser la misma con la que se lanza el proceso).
             if (!string.IsNullOrEmpty(servePassword))
-            {
-                var creds = Convert.ToBase64String(Encoding.UTF8.GetBytes("gxbrain:" + servePassword));
-                _serveAuthHeader = "Basic " + creds;
-            }
+                _serve.SetServePassword(servePassword);
             LoadSessionMap();
         }
 
@@ -185,7 +194,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 // Si ya hay un CTS vivo para esta clave, viene de BeginTurn() (el turno completo: este
                 // Run() + el DryRun/Sentinel que corre entre llamadas al LLM) o de un Run() anterior del
                 // MISMO turno — reusarlo es lo que hace que "Detener" corte de una sin importar en qué
-                // paso caiga el clic. Antes ACÁ se creaba siempre un CTS nuevo (reemplazando y disponiendo
+                // paso caiga el clic. Antes AQUÍ se creaba siempre un CTS nuevo (reemplazando y disponiendo
                 // el anterior), así que un Cancel() pedido mientras el turno estaba en DryRun (sin ningún
                 // Run() en vuelo) se perdía: el próximo Run() de ese mismo turno arrancaba con un token
                 // limpio, sin rastro de que se había pedido parar. Si el existente ya está cancelado, se
@@ -360,8 +369,8 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                     var antiLoop = "[ANTI-LOOP — prioridad máxima] " +
                         "El usuario dijo \"" + trimmedPrompt + "\" (APROBACIÓN). " +
                         "Si hay un planId en el historial de esta conversación: " +
-                        "respondé con la acción correspondiente para aplicar ESE plan YA. " +
-                        "Si NO hay planId: validá el plan completo AHORA (sin re-preguntar). " +
+                        "responde con la acción correspondiente para aplicar ESE plan YA. " +
+                        "Si NO hay planId: valida el plan completo AHORA (sin re-preguntar). " +
                         "PROHIBIDO responder con actions:[] vacío. PROHIBIDO re-preguntar si quiere el plan. " +
                         "PROHIBIDO recapitular la solicitud. El usuario YA aprobó. ACTUÁ.";
                     Log.Info("[HttpClient] Inyectando instrucción anti-loop (prompt corto: '" + trimmedPrompt + "').");
@@ -410,7 +419,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                 RestoreMcpPortInConfig(options.AgentMcpPort);
                 ReleaseObjectLocks(objectLocks);
 
-                // Solo se limpia acá si este Run() fue quien lo creó (llamada huérfana, fuera de un
+                // Solo se limpia aquí si este Run() fue quien lo creó (llamada huérfana, fuera de un
                 // BeginTurn()/EndTurn() — ej. el resumen de turno en segundo plano). El CTS de un turno
                 // registrado por BeginTurn() debe seguir vivo después de que ESTE Run() termine: todavía
                 // falta DryRun/Sentinel (y, si corrige, otro Run() más) antes de que el turno realmente
@@ -519,7 +528,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         // Run(), no solo el flujo de corrección de Sentinel (que ya loguea su propio detalle en
         // SentinelSvc.LogObservability). ModelStatsStore agrega por modelo (éxito/ciclos) y avisa si
         // la tasa de éxito reciente se degradó vs. el histórico — eso es lo que dispara [DRIFT:WARN].
-        // Best-effort: un fallo acá NUNCA debe tumbar la llamada real al LLM.
+        // Best-effort: un fallo aquí NUNCA debe tumbar la llamada real al LLM.
         private static void RecordObservability(LlmRunOptions options, long latenciaMs, bool success)
         {
             try

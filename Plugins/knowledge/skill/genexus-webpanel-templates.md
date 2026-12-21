@@ -18,29 +18,29 @@ Leer antes de actuar: `knowledge/rag/genexus-webpanel-templates-rag.md`
 
 ### Caso: Crear WebPanel de Login
 1. `check_object_exists` (objectName: "Login", objectType: "WebPanel") → verificar que no exista
-2. `create_object` (name: "Login", type: "WebPanel", description: "Pantalla de inicio de sesión")
-3. `add_variable` (variableName: "email", type: "VarChar", length: 100)
-4. `add_variable` (variableName: "clave", type: "VarChar", length: 50)
-5. `add_event` (eventName: "Start") → verificar si ya está autenticado, redirigir si corresponde
-6. `add_event` (eventName: "Ingresar") → lógica de autenticación (GAM o custom)
+2. `create_object` (objectName: "Login", objectType: "WebPanel", description: "Pantalla de inicio de sesión")
+3. `add_variable` (objectName: "Login", variableName: "email", dataType: "VarChar", length: 100, description, columnTitle)
+4. `add_variable` (objectName: "Login", variableName: "clave", dataType: "VarChar", length: 50, description, columnTitle)
+5. `add_event` (objectName, eventName: "Start", eventCode) → verificar si ya está autenticado, redirigir si corresponde
+6. `add_event` (objectName, eventName: "Ingresar", eventCode) → lógica de autenticación (GAM o custom)
 
 ### Caso: Crear WebPanel de listado de entidad
 1. `check_object_exists` → verificar que no exista
-2. `create_object` (type: "WebPanel", description)
-3. `add_sdt_variable` (variableName, sdtName, isCollection: true) → colección de entidad
-4. `add_variable` (variableName: "buscador", type: "VarChar", length: 50)
-5. `add_event` (eventName: "Refresh") → leer colección con ForEach y filtro
-6. `add_event` (eventName: "Start") → inicializar variables
+2. `create_object` (objectName, objectType: "WebPanel", description)
+3. `add_sdt_variable` (objectName, variableName, sdtName, isCollection: true, description) → colección de entidad
+4. `add_variable` (objectName, variableName: "buscador", dataType: "VarChar", length: 50, description, columnTitle)
+5. `add_event` (objectName, eventName: "Refresh", eventCode) → leer colección con ForEach y filtro
+6. `add_event` (objectName, eventName: "Start", eventCode) → inicializar variables
 
 ### Caso: Crear formulario de creación/edición
 1. `check_object_exists` → verificar que no exista
-2. `create_object` (type: "WebPanel")
+2. `create_object` (objectName, objectType: "WebPanel", description)
 3. `add_variable` por cada campo del formulario
-4. `add_variable` (variableName: "showError", type: "Boolean")
-5. `add_variable` (variableName: "errorMsg", type: "VarChar", length: 200)
-6. `add_event` (eventName: "Start") → inicializar
-7. `add_event` (eventName: "Guardar") → validar + llamar Procedure de persistencia
-8. `add_event` (eventName: "Volver") → redirigir a listado
+4. `add_variable` (objectName, variableName: "showError", dataType: "Boolean", description, columnTitle)
+5. `add_variable` (objectName, variableName: "errorMsg", dataType: "VarChar", length: 200, description, columnTitle)
+6. `add_event` (objectName, eventName: "Start", eventCode) → inicializar
+7. `add_event` (objectName, eventName: "Guardar", eventCode) → validar + llamar Procedure de persistencia
+8. `add_event` (objectName, eventName: "Volver", eventCode) → redirigir a listado
 
 ## Clases DSO estándar a usar
 

@@ -126,7 +126,7 @@ namespace GxBrain.Sentinel
                     // OperationCanceledException que se interpretaría como cancelación manual.
                     if (IsWatchdogCut())
                         return BuildWatchdogResult(cycle);
-                    // Botón "Detener" del usuario: cortar ACÁ, al inicio de cada ciclo, es lo que evita que
+                    // Botón "Detener" del usuario: cortar AQUÍ, al inicio de cada ciclo, es lo que evita que
                     // un plan de varios objetos siga corriendo ciclo tras ciclo (DryRun + LLM) aunque ya se
                     // haya pedido cancelar — antes solo se detectaba una cancelación si justo caía DENTRO de
                     // una llamada al LLM en curso.
@@ -159,7 +159,7 @@ namespace GxBrain.Sentinel
                     // Punto 4 (D4/C6, cuarto punto de propagación — corrección tras rechazo del gate de
                     // revisión final): este ValidateStrong SÍ recibe linkedCts.Token y SÍ puede lanzar
                     // OperationCanceledException si el watchdog corta en vuelo — a diferencia de
-                    // AskLlmToCorrect (ILlmRunner.Run no recibe el token), acá el corte por watchdog es
+                    // AskLlmToCorrect (ILlmRunner.Run no recibe el token), aquí el corte por watchdog es
                     // real y alcanzable (reproducido empíricamente por QA). Mismo mecanismo que los otros
                     // tres puntos: clasificar antes de decidir si se propaga o se corta limpio.
                     try
@@ -197,7 +197,7 @@ namespace GxBrain.Sentinel
                 // la causa real — insistir con más ciclos completos (cada uno una llamada LLM de
                 // decenas de segundos) no tiene chance real de converger distinto. Ya se forzó el
                 // intento de "última chance" un ciclo atrás (forcedEarlyFinal) y GeneXus lo sigue
-                // rechazando → rendirse ACÁ, sin gastar otra corrección completa. Bug de performance
+                // rechazando → rendirse AQUÍ, sin gastar otra corrección completa. Bug de performance
                 // real, reproducido (DespachoCamion/GuardarDespachoCamion, 2026-07-18): el mismo error
                 // "Invalid attribute" se repitió 2+ ciclos seguidos sin ninguna chance real de cambiar.
                 if (forcedEarlyFinal)
@@ -241,7 +241,7 @@ namespace GxBrain.Sentinel
                     // contra la interfaz real) — en la práctica esta excepción solo puede venir de una
                     // cancelación real de sesión (CancelRun, botón "Detener"), nunca del watchdog. Se
                     // mantiene la clasificación de todos modos (defensiva, sin costo) para no romper la
-                    // invariante si algún día el token se propaga hasta acá.
+                    // invariante si algún día el token se propaga hasta aquí.
                     if (IsWatchdogCut())
                         return BuildWatchdogResult(cycle);
                     // Botón "Detener" del usuario, no un fallo de corrección — dejar que se propague tal
@@ -259,7 +259,7 @@ namespace GxBrain.Sentinel
 
                 // Chequeo defensivo tras un AskLlmToCorrect que puede haber tardado minutos: si el
                 // watchdog se cumplió MIENTRAS esa llamada estaba en vuelo (Run() no es cancelable en
-                // vivo, ver comentario arriba), cortar ACÁ antes de gastar otro ciclo completo — no deja
+                // vivo, ver comentario arriba), cortar AQUÍ antes de gastar otro ciclo completo — no deja
                 // que el corte se note recién en la SIGUIENTE vuelta del for.
                 if (IsWatchdogCut())
                     return BuildWatchdogResult(cycle);
@@ -381,7 +381,7 @@ namespace GxBrain.Sentinel
             // Corregir un error puntual reescribiendo TODO el bloque (ej. parm()) suele arrastrarse por
             // delante comentarios/formato que la respuesta original SÍ tenía bien — el modelo, enfocado
             // en el error de compilación, pierde de vista reglas de formato que quedaron lejos en el
-            // contexto (correcciones largas, turnos de por medio). Reforzarlo acá, en cada ciclo, evita
+            // contexto (correcciones largas, turnos de por medio). Reforzarlo aquí, en cada ciclo, evita
             // que se pierdan al reescribir.
             var preserveHint =
                 "\nAL CORREGIR: preserva TODO lo que ya estaba bien en la respuesta original — comentarios " +
@@ -484,7 +484,7 @@ namespace GxBrain.Sentinel
         // patrones de la KB. Bug real: antes SOLO se cargaba el RAG del TIPO, nunca el UNIVERSAL — la
         // regla "GeneXus no usa 'then'" vive en el RAG universal (genexus-best-practices-rag.md), así
         // que el corrector nunca la veía durante sus propios intentos de corrección (solo la generación
-        // original la tenía). Atacar la causa raíz: dársela también acá.
+        // original la tenía). Atacar la causa raíz: dársela también aquí.
         private string BuildKnowledgeBlock(string objectType)
         {
             if (_knowledge == null) return string.Empty;
@@ -556,7 +556,7 @@ namespace GxBrain.Sentinel
             catch (OperationCanceledException)
             {
                 // Botón "Detener" durante el resumen best-effort — la corrección real YA validó bien
-                // (se llega acá solo tras result.IsValid=true), así que no hay nada que deshacer. Se
+                // (se llega aquí solo tras result.IsValid=true), así que no hay nada que deshacer. Se
                 // pierde la regla aprendida de este caso puntual, no es grave.
                 Log.Info("[Sentinel] TryRecordLearnedRule cancelado por el usuario. Guardando error crudo como respaldo.");
                 LearnedErrorsStore.RecordError(objectType, gxError);
@@ -572,7 +572,7 @@ namespace GxBrain.Sentinel
         {
             if (!string.IsNullOrEmpty(objectType) && RuleSets.TryGetValue(objectType, out var rs))
                 return rs;
-            return "Genérico: seguí las definiciones reales de la KB, no ejemplos. Código GeneXus válido.";
+            return "Genérico: sigue las definiciones reales de la KB, no ejemplos. Código GeneXus válido.";
         }
 
         private static void LogObservability(string objectType, int cycles, bool success, string gxError, string ruleSet)

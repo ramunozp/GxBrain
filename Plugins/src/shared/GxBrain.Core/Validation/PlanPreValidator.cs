@@ -46,7 +46,9 @@ namespace GxBrain.Core.Validation
             var knownObjectNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var knownAttributeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var declaredVars = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-            var codeBlocks = new List<(int ActionIndex, string ObjectName, string ObjectType, string PartName, string Code)>();
+            var codeBlocks = new List<CodeBlock>();
+            // Variables que el plan declara, por objeto (para validar contra el estado futuro)
+            var pendingVarsByObject = new Dictionary<string, List<JObject>>(StringComparer.OrdinalIgnoreCase);
 
             for (int i = 0; i < actions.Count; i++)
             {
@@ -75,33 +77,53 @@ namespace GxBrain.Core.Validation
                             knownAttributeNames.Add(attrName);
                         break;
 
+                    case "add_sdt_variable":
+                        RegisterPendingVariable(pendingVarsByObject, objName, p);
+                        break;
+
                     case "add_variable":
                         var varName = SafeStr(p, "variableName") ?? SafeStr(p, "name");
+                        RegisterPendingVariable(pendingVarsByObject, objName, p);
                         if (!string.IsNullOrWhiteSpace(varName))
                         {
                             var objKey = objName ?? "";
                             if (!declaredVars.ContainsKey(objKey))
                                 declaredVars[objKey] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                             if (!declaredVars[objKey].Add(varName))
-                                result.Errors.Add(new PreValidationError { ActionIndex = i, ToolName = "add_variable", Issue = $"Variable '&{varName}' ya fue declarada en este mismo plan para '{objName}' — duplicada.", IsBlocking = true });
+                                result.Errors.Add(new PreValidationError { ActionIndex = i, ToolName = "add_variable", Rule = "R6", Issue = $"Variable '&{varName}' ya fue declarada en este mismo plan para '{objName}' — duplicada.", IsBlocking = true });
                         }
                         break;
 
                     case "suggest_code_hunks":
                         var hunksJson = SafeStr(p, "hunks");
-                        var hunksCode = ExtractHunksContent(hunksJson);
+                        var hunksCode = ExtractHunksContent(hunksJson, result, i);
                         CheckCodeReferences(result, i, a.Tool, objName, hunksCode, toolsWrapper, session);
                         if (!string.IsNullOrWhiteSpace(hunksCode) && !string.IsNullOrWhiteSpace(objName))
-                            codeBlocks.Add((i, objName, objType, partName, hunksCode));
+                            codeBlocks.Add(new CodeBlock { ActionIndex = i, ObjectName = objName, ObjectType = objType, PartName = partName, Code = hunksCode });
                         break;
 
+                    // Contratos reales de las tools: add_rule → "rule"; add_event → "eventName" + "eventCode";
+                    // set_part_content → "partName" + "content".
                     case "add_rule":
+                        var ruleCode = SafeStr(p, "rule") ?? "";
+                        CheckCodeReferences(result, i, a.Tool, objName, ruleCode, toolsWrapper, session);
+                        if (!string.IsNullOrWhiteSpace(ruleCode) && !string.IsNullOrWhiteSpace(objName))
+                            codeBlocks.Add(new CodeBlock { ActionIndex = i, ObjectName = objName, ObjectType = objType, PartName = "RulesPart", Code = ruleCode });
+                        break;
+
                     case "add_event":
+                        var evtName = SafeStr(p, "eventName");
+                        var evtCode = SafeStr(p, "eventCode") ?? "";
+                        CheckCodeReferences(result, i, a.Tool, objName, evtCode, toolsWrapper, session);
+                        if (!string.IsNullOrWhiteSpace(evtCode) && !string.IsNullOrWhiteSpace(objName))
+                            codeBlocks.Add(new CodeBlock { ActionIndex = i, ObjectName = objName, ObjectType = objType, PartName = "EventsPart", Code = WrapEvent(evtName, evtCode) });
+                        break;
+
                     case "set_part_content":
-                        var code = SafeStr(p, "content") ?? SafeStr(p, "rules") ?? "";
-                        CheckCodeReferences(result, i, a.Tool, objName, code, toolsWrapper, session);
-                        if (!string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(objName))
-                            codeBlocks.Add((i, objName, objType, partName, code));
+                        var partCode = SafeStr(p, "content") ?? "";
+                        CheckCodeReferences(result, i, a.Tool, objName, partCode, toolsWrapper, session);
+                        if (!string.IsNullOrWhiteSpace(partCode) && !string.IsNullOrWhiteSpace(objName))
+                            codeBlocks.Add(new CodeBlock { ActionIndex = i, ObjectName = objName, ObjectType = objType, PartName = partName, Code = partCode });
                         break;
 
                     case "remove_transaction_attribute":
@@ -122,7 +144,7 @@ namespace GxBrain.Core.Validation
 
             if (result.HasBlockingErrors && codeBlocks.Count > 0)
             {
-                FallbackSyntaxValidation(result, codeBlocks, toolsWrapper, session);
+                FallbackSyntaxValidation(result, codeBlocks, pendingVarsByObject, toolsWrapper, session);
             }
 
             return result;
@@ -133,8 +155,11 @@ namespace GxBrain.Core.Validation
             IGxToolsWrapper tools, SessionContext session, string objName)
         {
             if (string.IsNullOrWhiteSpace(objName)) return;
-            if (ObjectExists(tools, session, objName))
-                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "create_object", Issue = $"El objeto '{objName}' ya existe en la KB. Si querés modificarlo, usá las tools de modificación (add_transaction_attribute, set_part_content, etc.).", IsBlocking = true });
+            var ex = ExistenceProbe.ObjectExists(tools, session, objName);
+            if (ex.State == Existence.Exists)
+                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "create_object", Rule = "R4", Issue = $"El objeto '{objName}' ya existe en la KB. Si quieres modificarlo, usa las tools de modificación (add_transaction_attribute, set_part_content, etc.).", IsBlocking = true });
+            else if (ex.State == Existence.Unknown)
+                AddUnverified(result, idx, "create_object", "R4", $"duplicado del objeto '{objName}'", ex.Reason);
         }
 
         // R0: PK auto-generada — no removerla (es inmutable). Patrón 100% determinístico (nunca hay
@@ -145,7 +170,7 @@ namespace GxBrain.Core.Validation
             if (string.IsNullOrWhiteSpace(objName) || string.IsNullOrWhiteSpace(attrName)) return;
             if (!string.Equals(attrName, objName + "Id", StringComparison.OrdinalIgnoreCase)) return;
             result.ActionsToStrip.Add(idx);
-            result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "remove_transaction_attribute", Issue = $"'{attrName}' es la clave primaria auto-generada de '{objName}' — no se puede remover. Acción descartada automáticamente, el resto del plan sigue.", IsBlocking = false });
+            result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "remove_transaction_attribute", Rule = "R0", Issue = $"'{attrName}' es la clave primaria auto-generada de '{objName}' — no se puede remover. Acción descartada automáticamente, el resto del plan sigue.", IsBlocking = false });
         }
 
         // R1: PK auto-generada — no agregarla manualmente. Mismo criterio que R0: patrón
@@ -155,7 +180,7 @@ namespace GxBrain.Core.Validation
             if (string.IsNullOrWhiteSpace(objName) || string.IsNullOrWhiteSpace(attrName)) return;
             if (!string.Equals(attrName, objName + "Id", StringComparison.OrdinalIgnoreCase)) return;
             result.ActionsToStrip.Add(idx);
-            result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_transaction_attribute", Issue = $"'{attrName}' es la clave primaria auto-generada de '{objName}' — GeneXus la crea sola al guardar. Acción descartada automáticamente, el resto del plan sigue.", IsBlocking = false });
+            result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_transaction_attribute", Rule = "R1", Issue = $"'{attrName}' es la clave primaria auto-generada de '{objName}' — GeneXus la crea sola al guardar. Acción descartada automáticamente, el resto del plan sigue.", IsBlocking = false });
         }
 
         // R2: atributo nuevo sin dataType
@@ -165,9 +190,15 @@ namespace GxBrain.Core.Validation
         {
             if (string.IsNullOrWhiteSpace(attrName)) return;
             if (p.ContainsKey("dataType") && !string.IsNullOrWhiteSpace(SafeStr(p, "dataType"))) return;
-            if (AttributeExists(tools, session, attrName)) return;
+            var ex = ExistenceProbe.ObjectExists(tools, session, attrName);
+            if (ex.State == Existence.Exists) return;
+            if (ex.State == Existence.Unknown)
+            {
+                AddUnverified(result, idx, "add_transaction_attribute", "R2", $"si el atributo '{attrName}' existe (no trae dataType)", ex.Reason);
+                return;
+            }
             // Atributo no existe como global y no tiene dataType → no se puede crear
-            result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_transaction_attribute", Issue = $"El atributo '{attrName}' no existe en la KB y no especificaste dataType. Agregá 'dataType' (ej: 'Numeric' o 'VarChar') y 'length' si es VarChar.", IsBlocking = true });
+            result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_transaction_attribute", Rule = "R2", Issue = $"El atributo '{attrName}' no existe en la KB y no especificaste dataType. Agrega 'dataType' (ej: 'Numeric' o 'VarChar') y 'length' si es VarChar.", IsBlocking = true });
         }
 
         // R3: atributo duplicado en el mismo plan
@@ -176,7 +207,7 @@ namespace GxBrain.Core.Validation
         {
             if (string.IsNullOrWhiteSpace(attrName)) return;
             if (known.Contains(attrName))
-                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_transaction_attribute", Issue = $"El atributo '{attrName}' ya aparece en otra acción del mismo plan — duplicado. Quitalo de una de las dos.", IsBlocking = true });
+                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_transaction_attribute", Rule = "R3", Issue = $"El atributo '{attrName}' ya aparece en otra acción del mismo plan — duplicado. Quítalo de una de las dos.", IsBlocking = true });
         }
 
         // R5: referencias a identificadores en código (reglas/eventos)
@@ -188,37 +219,43 @@ namespace GxBrain.Core.Validation
             code = StripComments(code);
 
             foreach (Match m in NoAcceptRx.Matches(code))
-            {
-                var id = m.Groups[1].Value;
-                if (!string.IsNullOrWhiteSpace(id) && !AttributeOrIdExists(tools, session, id))
-                    result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Issue = $"'{id}' en NoAccept no existe como atributo global ni como PK de una transacción.", IsBlocking = true });
-            }
+                CheckAttrRef(result, idx, toolName, m.Groups[1].Value, "NoAccept", tools, session);
             foreach (Match m in DefaultRx.Matches(code))
-            {
-                var id = m.Groups[1].Value;
-                if (!string.IsNullOrWhiteSpace(id) && !AttributeOrIdExists(tools, session, id))
-                    result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Issue = $"'{id}' en Default no existe como atributo global ni como PK de una transacción.", IsBlocking = true });
-            }
+                CheckAttrRef(result, idx, toolName, m.Groups[1].Value, "Default", tools, session);
             foreach (Match m in ForEachRx.Matches(code))
             {
                 var id = m.Groups[1].Value;
-                if (!string.IsNullOrWhiteSpace(id) && !ObjectExists(tools, session, id) && !id.StartsWith("&", StringComparison.Ordinal))
-                    result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Issue = $"La tabla/transacción '{id}' en For Each no existe en la KB.", IsBlocking = true });
+                if (string.IsNullOrWhiteSpace(id) || id.StartsWith("&", StringComparison.Ordinal)) continue;
+                var ex = ExistenceProbe.ObjectExists(tools, session, id);
+                if (ex.State == Existence.NotExists)
+                    result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Rule = "R5", Issue = $"La tabla/transacción '{id}' en For Each no existe en la KB.", IsBlocking = true });
+                else if (ex.State == Existence.Unknown)
+                    AddUnverified(result, idx, toolName, "R5", $"'{id}' en For Each", ex.Reason);
             }
             foreach (Match m in FunctionRx.Matches(code))
             {
                 var func = m.Groups[1].Value;
                 if (string.IsNullOrWhiteSpace(func) || IsGeneXusKeyword(func)) continue;
-                if (!ObjectExists(tools, session, func) && !AttributeOrIdExists(tools, session, func) && !func.StartsWith("&", StringComparison.Ordinal))
-                    result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Issue = $"La función/procedimiento '{func}' no existe en la KB.", IsBlocking = true });
+                if (func.StartsWith("&", StringComparison.Ordinal)) continue;
+                // AttributeOrIdExists ya consulta el nombre directo: una sola consulta por nombre.
+                var ex = ExistenceProbe.AttributeOrIdExists(tools, session, func);
+                if (ex.State == Existence.NotExists)
+                    result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Rule = "R5", Issue = $"La función/procedimiento '{func}' no existe en la KB.", IsBlocking = true });
+                else if (ex.State == Existence.Unknown)
+                    AddUnverified(result, idx, toolName, "R5", $"la función/procedimiento '{func}'", ex.Reason);
             }
-            foreach (Match m in VariableRx.Matches(code))
-            {
-                var v = m.Groups[1].Value;
-                if (string.IsNullOrWhiteSpace(v) || IsGeneXusKeyword(v)) continue;
-                // Las variables se validan contra el plan actual (no contra KB)
-                // Este check es solo informativo — no bloqueante
-            }
+            // Las variables (&x) se validan contra el plan actual, no contra la KB: sin chequeo aquí.
+        }
+
+        private static void CheckAttrRef(PreValidationResult result, int idx, string toolName,
+            string id, string clause, IGxToolsWrapper tools, SessionContext session)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            var ex = ExistenceProbe.AttributeOrIdExists(tools, session, id);
+            if (ex.State == Existence.NotExists)
+                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = toolName, Rule = "R5", Issue = $"'{id}' en {clause} no existe como atributo global ni como PK de una transacción.", IsBlocking = true });
+            else if (ex.State == Existence.Unknown)
+                AddUnverified(result, idx, toolName, "R5", $"'{id}' en {clause}", ex.Reason);
         }
 
         // R7: delete_object — ¿existe?
@@ -226,8 +263,11 @@ namespace GxBrain.Core.Validation
             IGxToolsWrapper tools, SessionContext session, string objName)
         {
             if (string.IsNullOrWhiteSpace(objName)) return;
-            if (!ObjectExists(tools, session, objName))
-                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "delete_object", Issue = $"El objeto '{objName}' no existe en la KB — no hay nada que borrar.", IsBlocking = false });
+            var ex = ExistenceProbe.ObjectExists(tools, session, objName);
+            if (ex.State == Existence.NotExists)
+                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "delete_object", Rule = "R7", Issue = $"El objeto '{objName}' no existe en la KB — no hay nada que borrar.", IsBlocking = false });
+            else if (ex.State == Existence.Unknown)
+                AddUnverified(result, idx, "delete_object", "R7", $"si el objeto '{objName}' existe", ex.Reason);
         }
 
         // R8: SDT — ¿existe el SDT?
@@ -235,47 +275,21 @@ namespace GxBrain.Core.Validation
             IGxToolsWrapper tools, SessionContext session, string objName, string objType)
         {
             if (string.IsNullOrWhiteSpace(objName)) return;
-            if (!ObjectExists(tools, session, objName))
-                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_sdt_item", Issue = $"El objeto '{objName}' no existe en la KB. Creá el SDT primero con create_object.", IsBlocking = true });
+            var ex = ExistenceProbe.ObjectExists(tools, session, objName);
+            if (ex.State == Existence.NotExists)
+                result.Errors.Add(new PreValidationError { ActionIndex = idx, ToolName = "add_sdt_item", Rule = "R8", Issue = $"El objeto '{objName}' no existe en la KB. Crea el SDT primero con create_object.", IsBlocking = true });
+            else if (ex.State == Existence.Unknown)
+                AddUnverified(result, idx, "add_sdt_item", "R8", $"si el SDT '{objName}' existe", ex.Reason);
         }
 
-        // ── Helpers de existencia ─────────────────────────────────
-
-        private static bool ObjectExists(IGxToolsWrapper tools, SessionContext session, string name)
+        // Advertencia no bloqueante: la consulta no pudo completarse; no es un hallazgo confirmado.
+        private static void AddUnverified(PreValidationResult result, int idx, string toolName, string rule, string what, string reason)
         {
-            try
+            result.Errors.Add(new PreValidationError
             {
-                var r = tools.Invoke("check_object_exists",
-                    new Dictionary<string, object> { { "objectName", name } }, session);
-                if (r?.Success == true && r.Data != null)
-                {
-                    var jo = JObject.FromObject(r.Data);
-                    return jo["exists"]?.Value<bool>() == true;
-                }
-            }
-            catch { }
-            return false;
-        }
-
-        private static bool AttributeExists(IGxToolsWrapper tools, SessionContext session, string name)
-        {
-            // Atributo global se busca como "Attribute:Nombre"
-            return ObjectExists(tools, session, name);
-        }
-
-        // Verifica si un nombre existe como atributo global O como PK implícita de alguna transacción
-        private static bool AttributeOrIdExists(IGxToolsWrapper tools, SessionContext session, string name)
-        {
-            if (string.IsNullOrWhiteSpace(name)) return false;
-            if (AttributeExists(tools, session, name)) return true;
-            // Si termina en "Id", puede ser PK de Transaction
-            if (name.EndsWith("Id", StringComparison.OrdinalIgnoreCase) && name.Length > 2)
-            {
-                var txName = name.Substring(0, name.Length - 2);
-                if (ObjectExists(tools, session, txName)) return true;
-            }
-            // Buscar directamente como objeto cualquiera (puede ser Procedure, etc.)
-            return ObjectExists(tools, session, name);
+                ActionIndex = idx, ToolName = toolName, Rule = rule, IsBlocking = false, IsInconclusive = true,
+                Issue = $"No se pudo verificar {what} ({reason ?? "motivo desconocido"})."
+            });
         }
 
         private static string SafeStr(Dictionary<string, object> p, string key)
@@ -330,36 +344,87 @@ namespace GxBrain.Core.Validation
 
         private static bool IsGeneXusKeyword(string s) => GeneXusKeywords.Contains(s);
 
+        private class CodeBlock
+        {
+            public int ActionIndex;
+            public string ObjectName;
+            public string ObjectType;
+            public string PartName;
+            public string Code;
+        }
+
+        private static readonly HashSet<string> PredefinedEvents =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Start", "Refresh", "Load", "After Trn", "Exit" };
+
+        // Misma forma que arma add_event: predefinidos sin comillas, los de usuario entre comillas simples.
+        // validate_part_syntax valida la Part completa, por eso el código se envuelve.
+        private static string WrapEvent(string eventName, string code)
+        {
+            var n = (eventName ?? "").Trim().Trim('\'');
+            var label = PredefinedEvents.Contains(n) ? n : "'" + n + "'";
+            return "Event " + label + "\n" + code + "\nEndEvent\n";
+        }
+
+        private static void RegisterPendingVariable(Dictionary<string, List<JObject>> map, string objName, Dictionary<string, object> p)
+        {
+            if (string.IsNullOrWhiteSpace(objName) || p == null) return;
+            var name = SafeStr(p, "variableName") ?? SafeStr(p, "name");
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var spec = new JObject { ["variableName"] = name };
+            foreach (var key in new[] { "sdtName", "isCollection", "sdtModule", "dataType", "length" })
+                if (p.TryGetValue(key, out var v) && v != null)
+                    spec[key] = JToken.FromObject(v);
+            if (!map.TryGetValue(objName, out var list))
+                map[objName] = list = new List<JObject>();
+            list.Add(spec);
+        }
+
+        // Revalida la sintaxis de cada bloque con el parser real. Solo si un bloque pasa se descartan
+        // los errores de referencia de código (regla R5) de SU acción; el resto de los bloqueos
+        // (duplicados, SDT inexistente, etc.) se conserva siempre.
         private static void FallbackSyntaxValidation(
             PreValidationResult result,
-            List<(int ActionIndex, string ObjectName, string ObjectType, string PartName, string Code)> codeBlocks,
+            List<CodeBlock> codeBlocks,
+            Dictionary<string, List<JObject>> pendingVarsByObject,
             IGxToolsWrapper tools,
             SessionContext session)
         {
-            foreach (var (idx, objName, objType, partName, code) in codeBlocks)
+            foreach (var b in codeBlocks)
             {
-                var actualPart = !string.IsNullOrWhiteSpace(partName) ? partName : "RulesPart";
+                var actualPart = !string.IsNullOrWhiteSpace(b.PartName) ? b.PartName : "RulesPart";
+                var args = new Dictionary<string, object>
+                {
+                    { "objectName", b.ObjectName },
+                    { "objectType", b.ObjectType },
+                    { "partName", actualPart },
+                    { "code", b.Code }
+                };
+                if (pendingVarsByObject != null && pendingVarsByObject.TryGetValue(b.ObjectName, out var vars) && vars.Count > 0)
+                    args["pendingVariables"] = new JArray(vars).ToString(Newtonsoft.Json.Formatting.None);
+
                 try
                 {
-                    var r = tools.Invoke("validate_part_syntax",
-                        new Dictionary<string, object>
-                        {
-                            { "objectName", objName },
-                            { "objectType", objType },
-                            { "partName", actualPart },
-                            { "content", code }
-                        }, session);
+                    var r = tools.Invoke("validate_part_syntax", args, session);
                     if (r?.Success == true && r.Data != null)
                     {
-                        var jo = Newtonsoft.Json.Linq.JObject.FromObject(r.Data);
+                        var jo = JObject.FromObject(r.Data);
                         if (jo["isValid"]?.Value<bool>() == true)
-                            continue;
+                        {
+                            int actionIndex = b.ActionIndex;
+                            result.Errors.RemoveAll(e => e.IsBlocking && e.Rule == "R5" && e.ActionIndex == actionIndex);
+                        }
                     }
                 }
-                catch { }
-                return;
+                catch (Exception ex)
+                {
+                    result.Errors.Add(new PreValidationError
+                    {
+                        ActionIndex = b.ActionIndex, ToolName = "validate_part_syntax", Rule = "R5-syntax",
+                        IsBlocking = false, IsInconclusive = true,
+                        Issue = $"No se pudo revalidar la sintaxis ({ex.GetType().Name}: {ex.Message})."
+                    });
+                }
             }
-            result.Errors.RemoveAll(e => e.IsBlocking);
         }
 
         /// <summary>
@@ -375,7 +440,7 @@ namespace GxBrain.Core.Validation
             return code;
         }
 
-        private static string ExtractHunksContent(string hunksJson)
+        private static string ExtractHunksContent(string hunksJson, PreValidationResult result, int idx)
         {
             if (string.IsNullOrWhiteSpace(hunksJson)) return "";
             try
@@ -390,7 +455,17 @@ namespace GxBrain.Core.Validation
                 }
                 return sb.ToString();
             }
-            catch { return hunksJson; }
+            catch (Exception ex)
+            {
+                // JSON malformado: no se trata el texto crudo como código; se informa y se omite el chequeo.
+                result.Errors.Add(new PreValidationError
+                {
+                    ActionIndex = idx, ToolName = "suggest_code_hunks", Rule = "R5-hunks",
+                    IsBlocking = false, IsInconclusive = true,
+                    Issue = $"No se pudo verificar el código de los hunks: JSON malformado ({ex.Message})."
+                });
+                return "";
+            }
         }
     }
 }

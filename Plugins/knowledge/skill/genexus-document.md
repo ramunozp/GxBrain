@@ -16,7 +16,7 @@ Leer antes de actuar: `knowledge/rag/genexus-document-rag.md`
 
 ### Caso: Crear Document nuevo
 1. `check_object_exists` (objectName, objectType: "Document") → verificar que no exista
-2. `create_object` (name, type: "Document", description)
+2. `create_object` (objectName, objectType: "Document", description)
 3. `get_object_context` (objectName) → confirmar creación y ver propiedades disponibles
 
 > **Nota:** La plantilla (template.docx/.html) y el formato de salida (PDF/DOCX/HTML) se configuran en el IDE de GeneXus, no vía MCP.

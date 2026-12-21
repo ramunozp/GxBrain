@@ -21,7 +21,7 @@ Leer antes de actuar: `knowledge/rag/genexus-file-rag.md`
 
 ### Caso: Crear File Object nuevo en la KB
 1. `check_object_exists` (objectName, objectType: "File") → verificar que no exista
-2. `create_object` (name, type: "File", description)
+2. `create_object` (objectName, objectType: "File", description)
 3. `get_object_context` → confirmar creación
 
 > **Nota:** El contenido binario del archivo (PDF, imagen, etc.) se importa en el IDE de GeneXus, no via MCP. El MCP solo gestiona la referencia del objeto File en la KB.
@@ -32,11 +32,11 @@ Leer antes de actuar: `knowledge/rag/genexus-file-rag.md`
 ### Caso: Usar un File Object en un Procedure
 1. `check_object_exists` (objectName: nombre del Procedure, objectType: "Procedure")
 2. `check_object_exists` (objectName: nombre del File, objectType: "File") → confirmar existencia
-3. `get_variables_part` (objectName: nombre del Procedure) → verificar variables existentes
-4. Si no hay variable tipo File: `add_variable` (variableName, type: "VarChar", length: 200) → para almacenar la ruta del archivo
+3. `get_variables_part` (objectName: nombre del Procedure, objectType: "Procedure") → verificar variables existentes
+4. Si no hay variable tipo File: `add_variable` (objectName, variableName, dataType: "VarChar", length: 200, description, columnTitle) → para almacenar la ruta del archivo
 5. `get_source_part` → leer código actual
 6. Agregar lógica de carga del archivo (ver RAG para patrón de uso)
-7. `set_part_content` (objectName, partName: "SourcePart", content: código actualizado)
+7. `set_part_content` (objectName, objectType: "Procedure", partName: "SourcePart", content: código actualizado)
 
 | Regla | Descripción |
 |-------|-------------|

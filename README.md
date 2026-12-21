@@ -12,6 +12,7 @@ El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa p
 
 - [Descarga e instalación](#instalación)
 - [Interfaces disponibles](#interfaces-disponibles)
+- [Usar GxBrain desde Claude Code](#usar-gxbrain-desde-claude-code)
 - [Arquitectura](#arquitectura)
 - [Contexto que recibe el LLM](#contexto-que-recibe-el-llm)
 - [Flujo de una escritura](#flujo-de-una-escritura)
@@ -40,14 +41,27 @@ El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa p
 
 ## Interfaces disponibles
 
-GxBrain se usa desde dos interfaces distintas, que comparten el mismo servidor MCP:
+GxBrain se usa desde tres interfaces distintas, que comparten el mismo servidor MCP:
 
 | Interfaz | Dónde corre el LLM | Quién lanza `opencode` |
 |---|---|---|
 | **Chat** (panel lateral en GeneXus) | `opencode serve`, lanzado por el plugin | GxBrain |
 | **Terminal** (CLI `opencode` del usuario) | `opencode` del usuario | El usuario |
+| **Claude Code** (u otro cliente MCP) | El cliente MCP del usuario, conectado directo al servidor MCP de GxBrain | Nadie: no usa `opencode` |
 
-En ambos casos, `opencode` es el cliente/host MCP: tiene el LLM y decide cuándo llamar a una herramienta. El servidor MCP de GxBrain expone las herramientas y responde a esas llamadas; no orquesta el LLM.
+En Chat y Terminal, `opencode` es el cliente/host MCP: tiene el LLM y decide cuándo llamar a una herramienta. En la tercera interfaz ese rol lo cumple Claude Code (u otro cliente MCP), sin `opencode` de por medio. En los tres casos el servidor MCP de GxBrain expone las herramientas y responde a esas llamadas; no orquesta el LLM.
+
+## Usar GxBrain desde Claude Code
+
+Claude Code se conecta directo al servidor MCP de GxBrain, sin `opencode`:
+
+1. Tener GeneXus abierto con la KB. El servidor MCP solo existe mientras GeneXus está corriendo.
+2. Abrir Claude Code parado en la carpeta `web` del ambiente activo de la KB (por ejemplo `<KB>\<Ambiente>\web`). Ahí está `GxBrain\mcp_port.txt`, que contiene el puerto del servidor.
+3. Decirle a Claude: *"lee el skill de gxtools en `<ruta de GeneXus>\Packages\GxBrain\skill\genexus-gxtools.md` y conéctate a la KB"*. Con ese skill Claude sabe leer el puerto, registrar el servidor (`claude mcp add --transport http gxbrain http://localhost:<puerto>/mcp`) y usar las tools.
+4. Tras registrar el servidor, reiniciar la sesión de Claude Code para que cargue las tools (sección 2 del skill). Mientras tanto Claude puede llamar al servidor por HTTP directo.
+5. Las escrituras siempre van por `validate_plan` y luego `apply_plan`, y el usuario aprueba el diff en GeneXus.
+
+Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `mcp_port.txt` y re-registrar el servidor.
 
 ## Arquitectura
 
@@ -66,7 +80,7 @@ flowchart LR
     OC -->|"tools/call"| MCP["Servidor MCP de GxBrain"]
     T -->|"tools/call"| MCP
 
-    MCP -->|lectura directa| Tools["GxTools<br/>(71 herramientas + 6 condicionales)"]
+    MCP -->|lectura directa| Tools["GxTools<br/>(74 herramientas + 6 condicionales)"]
     Tools -->|SDK Artech| KB[("KB de GeneXus")]
 
     MCP -.->|escritura: propuesta| Aprob["Aprobación del usuario"]
@@ -170,7 +184,7 @@ flowchart TD
 
 Cada ciclo de corrección recibe: el error real de GeneXus, la documentación técnica (RAG/skill) del tipo de objeto, y un contexto acotado del objeto en foco con sus relaciones de primer nivel (no la KB completa) — así una corrección no propone algo que ya choca con un objeto relacionado existente. Los errores reales ya corregidos se guardan localmente y se reinyectan en contextos futuros para reducir la probabilidad de repetirlos.
 
-Cada ciclo de corrección es una **llamada aparte al LLM**, con su propio prompt ("Sos el corrector de GeneXus...") — no es el mismo turno de conversación que generó el plan original. Reutiliza la sesión del chat (para que quede en el mismo historial), pero no un agente opencode distinto. Además, cuando una corrección tiene éxito, Sentinel dispara una llamada extra al LLM, con una sesión completamente nueva (para no ensuciar el historial del chat), pidiéndole condensar el error real en una regla general reutilizable — esa regla queda guardada localmente y es lo que se reinyecta en corridas futuras.
+Cada ciclo de corrección es una **llamada aparte al LLM**, con su propio prompt ("Eres el corrector de GeneXus...") — no es el mismo turno de conversación que generó el plan original. Reutiliza la sesión del chat (para que quede en el mismo historial), pero no un agente opencode distinto. Además, cuando una corrección tiene éxito, Sentinel dispara una llamada extra al LLM, con una sesión completamente nueva (para no ensuciar el historial del chat), pidiéndole condensar el error real en una regla general reutilizable — esa regla queda guardada localmente y es lo que se reinyecta en corridas futuras.
 
 ## División de pedidos en fases
 
@@ -251,7 +265,7 @@ El SDK de GeneXus no ofrece exportación selectiva por Part de forma nativa — 
 | Papelera de reciclaje *(condicional)* | 3 | Listar, restaurar, vaciar |
 | Historial de sesión *(condicional)* | 3 | Buscar historial, historial reciente, estadísticas de uso |
 
-**71 tools fijas + hasta 6 condicionales = 77 máx.** Las condicionales solo se registran si el repositorio correspondiente (papelera / memoria) está disponible en esa sesión.
+**74 tools fijas + hasta 6 condicionales = 80 máx.** Las condicionales solo se registran si el repositorio correspondiente (papelera / memoria) está disponible en esa sesión. Además existe una tool interna (`copy_variables`), registrada con `RegisterInternal`, que no se expone por MCP y solo usa el DryRun (ver [`doc/nexus-tools.md`](doc/nexus-tools.md)).
 
 ## Agentes autónomos de KB
 
@@ -424,7 +438,7 @@ V3.1/
 - GeneXus 18 instalado (provee el runtime del SDK Artech en tiempo de ejecución del plugin)
 - .NET Framework 4.8 / SDK compatible con MSBuild para `net48`
 - SQL Server accesible (historial de conversación, caché de respuestas, configuración persistida del panel)
-- [opencode](https://opencode.ai) — CLI externa que actúa de host/cliente MCP y provee el acceso al LLM
+- [opencode](https://opencode.ai) 2.x (paquete npm `@opencode/cli`; también detecta instalaciones con pnpm) — CLI externa que actúa de host/cliente MCP y provee el acceso al LLM. Si no se encuentra automáticamente, definir `GXBRAIN_OPENCODE_PATH`. No hace falta si solo se usa Claude Code
 - PowerShell (los scripts de build son `.ps1`)
 
 ## Build
@@ -486,6 +500,7 @@ Quien compile el proyecto en vez de usar una release ya publicada, copia en su l
 
 ## Documentación adicional
 
+- [`CHANGELOG.md`](CHANGELOG.md) — cambios por build
 - [`GxBrain-Diccionario-y-Diagramas.md`](GxBrain-Diccionario-y-Diagramas.md) — diccionario de términos y diagramas de arquitectura por nivel de detalle (componentes, puertos, modelo de reglas, secuencias completas)
 - [`AGENTS.md`](AGENTS.md) — convenciones de código, reglas no negociables y guía de build para quienes contribuyan con ayuda de un agente/LLM
 - `Plugins/knowledge/rag/` — documentación técnica de GeneXus que el LLM consulta en tiempo de ejecución

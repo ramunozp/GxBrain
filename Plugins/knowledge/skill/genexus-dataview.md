@@ -16,20 +16,20 @@ Leer antes de actuar: `knowledge/rag/genexus-dataview-rag.md`
 
 ### Caso: Crear DataView nuevo
 1. `check_object_exists` (objectName, objectType: "DataView") → verificar que no exista
-2. `create_object` (name, type: "DataView", description)
-3. `set_part_content` (objectName, partName: "SourcePart", content: definición de la fuente y campos)
+2. `create_object` (objectName, objectType: "DataView", description)
+3. `set_part_content` (objectName, objectType: "DataView", partName: "SourcePart", content: definición de la fuente y campos)
 4. Confirmar al usuario la estructura creada
 
 ### Caso: Modificar DataView existente
 1. `check_object_exists` (objectName, objectType: "DataView") → confirmar existencia
-2. `get_source_part` (objectName) → leer definición actual
+2. `get_source_part` (objectName, objectType: "DataView") → leer definición actual
 3. Construir nuevo contenido con la fuente y campos actualizados
-4. `set_part_content` (objectName, partName: "SourcePart", content: definición actualizada)
+4. `set_part_content` (objectName, objectType: "DataView", partName: "SourcePart", content: definición actualizada)
 
 ### Caso: Verificar DataView existente
 1. `check_object_exists` (objectName, objectType: "DataView") → confirmar existencia
 2. `get_object_context` (objectName) → leer propiedades y descripción
-3. `get_source_part` (objectName) → leer definición de campos
+3. `get_source_part` (objectName, objectType: "DataView") → leer definición de campos
 
 ### Caso: Listar DataViews en la KB
 1. `list_objects_by_type` (objectType: "DataView") → listar todos los DataViews

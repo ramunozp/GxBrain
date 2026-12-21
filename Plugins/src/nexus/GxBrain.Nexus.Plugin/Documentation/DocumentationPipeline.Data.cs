@@ -126,7 +126,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
 
         // Filtro profundo para el TÉCNICO cuando el usuario destildó 'Seguridad y despliegue
         // (GAM)' en el picker: a diferencia de ExcludeGam (que solo opera sobre una lista plana
-        // de objetos "name"), acá GAM puede aparecer en cualquier nivel — un string suelto
+        // de objetos "name"), aquí GAM puede aparecer en cualquier nivel — un string suelto
         // (metrics.orphans, sinDescription son List<string>) o un objeto con campo "name"
         // (mostReferenced, mostDependencies, recentActivity, complexitySummary). Sin este filtro
         // profundo, destildar la sección de seguridad solo la omitía a ELLA, pero GAM seguía

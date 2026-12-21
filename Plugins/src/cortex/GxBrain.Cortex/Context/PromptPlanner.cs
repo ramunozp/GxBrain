@@ -14,9 +14,9 @@ Tu tarea es devolver un JSON estructurado que divida el pedido en fases y tareas
 
 REGLAS:
 - Cada tarea debe ser UNA sola operación que un modelo pueda resolver en menos de 15 segundos.
-- Dividí al máximo: no agrupes 'crear objeto + agregar atributos' en una sola tarea.
-- Si el pedido es ambiguo, seteá ambiguous=true y devolvé la pregunta de aclaración.
-- Si el pedido es simple (1 objeto, 1 operación), devolvé 1 fase con 1 tarea.
+- Divide al máximo: no agrupes 'crear objeto + agregar atributos' en una sola tarea.
+- Si el pedido es ambiguo, establece ambiguous=true y devuelve la pregunta de aclaración.
+- Si el pedido es simple (1 objeto, 1 operación), devuelve 1 fase con 1 tarea.
 - Los nombres de objeto NO los verifiques contra la KB — es solo estructura, no validación.
 
 FORMATO JSON EXACTO (sin markdown, sin explicación adicional):

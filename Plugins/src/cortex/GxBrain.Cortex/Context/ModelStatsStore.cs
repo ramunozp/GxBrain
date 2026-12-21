@@ -12,7 +12,7 @@ namespace GxBrain.Cortex.Context
     /// que <see cref="LearnedErrorsStore"/>) — permite comparar modelos entre sí y detectar drift
     /// (degradación de la tasa de éxito reciente vs. el histórico acumulado) sin tabla SQL nueva y
     /// sin dashboard: todo se consulta grepeando el log [LLM:OBS]/[DRIFT:WARN].
-    /// Best-effort: un fallo acá no debe romper una llamada real al LLM, pero se loguea como Warn.
+    /// Best-effort: un fallo aquí no debe romper una llamada real al LLM, pero se loguea como Warn.
     /// </summary>
     public static class ModelStatsStore
     {

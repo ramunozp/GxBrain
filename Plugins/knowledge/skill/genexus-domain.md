@@ -16,11 +16,11 @@ Leer antes de actuar: `knowledge/rag/genexus-domain-rag.md`
 
 ### Caso: Crear dominio nuevo
 1. `check_object_exists` (objectName, objectType: "Domain") → si existe, pasar al caso Modificar
-2. `create_object` (name, type: "Domain", folder)
-3. `update_object_property` (name: DataType, value: tipo base — ej. `VarChar(100)`, `Numeric(12.2)`, `Date`)
-4. Si tiene valores enumerados: `update_object_property` (name: EnumValues, value: `"V1:Desc1, V2:Desc2"`)
-5. Si tiene validación: `update_object_property` (name: RegularExpression, value: patrón POSIX)
-6. Si tiene default: `update_object_property` (name: Default, value)
+2. `create_object` (objectName, objectType: "Domain", description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
+3. `update_object_property` (objectName, propertyName: DataType, propertyValue: tipo base — ej. `VarChar(100)`, `Numeric(12.2)`, `Date`)
+4. Si tiene valores enumerados: `update_object_property` (objectName, propertyName: EnumValues, propertyValue: `"V1:Desc1, V2:Desc2"`)
+5. Si tiene validación: `update_object_property` (objectName, propertyName: RegularExpression, propertyValue: patrón POSIX)
+6. Si tiene default: `update_object_property` (objectName, propertyName: Default, propertyValue)
 
 ### Caso: Modificar dominio existente
 1. `check_object_exists` (objectName, objectType: "Domain") → confirmar existencia
@@ -28,7 +28,7 @@ Leer antes de actuar: `knowledge/rag/genexus-domain-rag.md`
 3. `update_object_property` con la propiedad a cambiar
 
 ### Caso: Consultar valores de dominio enumerado
-1. `get_domain_values` (domainName) → retorna lista de valores Id:Descripción
+1. `get_domain_values` (objectName: nombre del dominio) → retorna lista de valores Id:Descripción
 
 ## Restricciones críticas
 - Formato obligatorio para EnumValues: `"Id:Descripcion, Id:Descripcion"` — sin este formato falla la validación (R1)

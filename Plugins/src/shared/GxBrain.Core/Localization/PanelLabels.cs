@@ -20,7 +20,7 @@ namespace GxBrain.Core.Localization
 
             return new Dictionary<string, string>
             {
-                ["sessionBtn"] = Pick("↺ Sesión", "↺ Session", "↺ Sessão"),
+                ["sessionBtn"] = Pick("↺", "↺", "↺"), // solo ícono: el tooltip dice "Nueva sesión"
                 ["loadingModels"] = Pick("Cargando modelos...", "Loading models...", "Carregando modelos..."),
                 ["configTitle"] = Pick("⚙ Configuración", "⚙ Settings", "⚙ Configurações"),
                 ["save"] = Pick("Guardar", "Save", "Salvar"),
@@ -48,7 +48,7 @@ namespace GxBrain.Core.Localization
                     "El autor del plugin no se hace responsable por daños o pérdida de datos.",
                     "The plugin author is not responsible for damages or data loss.",
                     "O autor do plugin não se responsabiliza por danos ou perda de dados."),
-                ["discP3"] = Pick("¿Confirmás que entendés los riesgos?", "Do you confirm you understand the risks?", "Você confirma que entende os riscos?"),
+                ["discP3"] = Pick("¿Confirmas que entiendes los riesgos?", "Do you confirm you understand the risks?", "Você confirma que entende os riscos?"),
                 ["discAccept"] = Pick("Acepto los riesgos", "I accept the risks", "Aceito os riscos"),
                 ["cancel"] = Pick("Cancelar", "Cancel", "Cancelar"),
                 ["preparingContext"] = Pick("Preparando el contexto de la KB…", "Preparing the KB context…", "Preparando o contexto da KB…"),
@@ -94,7 +94,7 @@ namespace GxBrain.Core.Localization
                 ["cancelledX"] = Pick("✗ Cancelado", "✗ Cancelled", "✗ Cancelado"),
                 ["errorPrefix"] = Pick("Error: ", "Error: ", "Erro: "),
                 ["generatingContextWait"] = Pick(
-                    "Generando el contexto de la KB… esperá unos segundos.",
+                    "Generando el contexto de la KB… espera unos segundos.",
                     "Generating the KB context… wait a few seconds.",
                     "Gerando o contexto da KB… aguarde alguns segundos."),
                 ["planConfirmed"] = Pick("✓ Plan confirmado", "✓ Plan confirmed", "✓ Plano confirmado"),

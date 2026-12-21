@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using GxBrain.Core.Models;
 using GxBrain.Core.Localization;
 using GxBrain.Logging;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Panel;
 using GxBrain.Nexus.Tools.Context;
 using GxBrain.Nexus.Tools.Infrastructure;
@@ -30,7 +31,11 @@ namespace GxBrain.Nexus.Plugin
 {
     public partial class GxBrainCoordinator
     {
+        // Firma de 2 parámetros (compatible con el delegado Func<string,string,string> del servidor MCP compartido: chat/terminal).
         private string ValidatePlanForTerminal(string argsJson, string callerOrigin = null)
+            => ValidatePlanCore(argsJson, callerOrigin, forAgent: false);
+
+        private string ValidatePlanCore(string argsJson, string callerOrigin, bool forAgent)
         {
             var swTotal = System.Diagnostics.Stopwatch.StartNew();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -42,12 +47,11 @@ namespace GxBrain.Nexus.Plugin
                 if (actions.Count == 0)
                     return Msg.NoActionsToValidate(_language);
 
-                // Detecta si quien llamó validate_plan es un agente autónomo de KB (no chat ni terminal).
-                // _chatTurnActive solo se prende en ProcessPrompt (chat); el agente corre en background
-                // y deja su huella en _activeBackgroundAgentByObject durante toda su ejecución.
-                bool isAgentCall = !_chatTurnActive
-                    && _activeBackgroundAgentByObject != null
-                    && _activeBackgroundAgentByObject.Count > 0;
+                // Quién llamó validate_plan lo decide el servidor MCP que recibió la llamada: el servidor DEDICADO de una
+                // corrida de agente (ValidatePlanForAgent) pasa forAgent=true; el compartido (chat/terminal) nunca.
+                // Antes se inferia por _chatTurnActive + _activeBackgroundAgentByObject.Count, y un agente que llamaba
+                // mientras el usuario chateaba se trataba como chat (issue #5).
+                bool isAgentCall = forAgent;
 
                 // Auto-detección de fases (Terminal): mismo criterio que el Chat (2+ objetos → fases),
                 // pero SIN depender de que el modelo llame propose_phases por su cuenta. Solo aplica si no
@@ -62,7 +66,7 @@ namespace GxBrain.Nexus.Plugin
                         var autoPhases = BuildPhasesFromActions(actions, _language);
                         var autoPlanId = Guid.NewGuid().ToString("N");
                         // Mismo mecanismo que ProposePhasesForTerminal: si el modelo llamó validate_plan
-                        // (en vez de propose_phases) desde el Chat, igual guardamos acá el plan real para
+                        // (en vez de propose_phases) desde el Chat, igual guardamos aquí el plan real para
                         // que ProcessPrompt arme la tarjeta con botones sin depender de que la respuesta
                         // final del modelo lo relaye bien — bug real, verificado en log: el modelo agregó
                         // una acción inventada ("question") en su respuesta y el plan validado se perdió
@@ -71,7 +75,7 @@ namespace GxBrain.Nexus.Plugin
                             _pendingChatPhasePlan = autoPhases;
                         _proposedPhasePlans[autoPlanId] = autoPhases;
                         Log.Info($"[GxBrain/Phase] Terminal: auto-detectadas {autoPhases.Count} fase(s) ({byObject.Count} objetos) en validate_plan. planId={autoPlanId}.");
-                        // Acá GxBrain ya tiene las acciones reales de cada fase (las derivó de ellas), así
+                        // Aquí GxBrain ya tiene las acciones reales de cada fase (las derivó de ellas), así
                         // que se puede mostrar el código formateado de cada una en el mismo momento en que
                         // se propone el plan — no hace falta esperar a que se confirme cada fase por separado.
                         return FormatAutoPhasesText(autoPlanId, autoPhases, byObject, _language);
@@ -125,7 +129,7 @@ namespace GxBrain.Nexus.Plugin
                     }));
                     return "Acciones validadas y corregidas (agente automático).\n" +
                            "planId: " + planId + "\n\n" +
-                           "Incluí este JSON EXACTO en tu respuesta final, sin modificarlo:\n" +
+                           "Incluye este JSON EXACTO en tu respuesta final, sin modificarlo:\n" +
                            "{\"actions\":" + agentActionsJson + ",\"explanation\":\"...descripción breve de los cambios...\"}\n\n" +
                            "NO preguntes, NO esperes aprobación — las acciones se aplican directo.";
                 }
@@ -155,7 +159,7 @@ namespace GxBrain.Nexus.Plugin
                 // llamadas: el modelo respondía en texto plano (rama TERMINAL) aunque el origen fuera
                 // chat, y GxBrain tenía que recuperar el plan del caché (_validatedPlans) en vez de
                 // recibirlo en la respuesta. callerOrigin YA distingue el origen real (header
-                // X-GxBrain-Origin) — usarlo acá para mandar SOLO la instrucción que corresponde.
+                // X-GxBrain-Origin) — usarlo aquí para mandar SOLO la instrucción que corresponde.
                 if (string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase))
                 {
                     // Bug real, reproducido: el modelo entendía que debía "esperar la aprobación" del
@@ -167,13 +171,13 @@ namespace GxBrain.Nexus.Plugin
                     // espera un "sí" en texto y recién ahí llama apply_plan).
                     sb.AppendLine("Responde con este JSON EXACTO — copia el array 'actions' TAL CUAL, no lo dejes vacío. " +
                         "Estas acciones SON la propuesta: el chat las muestra al usuario con botones Aprobar/Rechazar automáticamente. " +
-                        "No hay un paso separado donde se espera un 'sí' en texto y recién ahí se mandan — mándalas YA, en esta misma respuesta. " +
+                        "No hay un paso separado donde se espera un 'sí' en texto y solo entonces se mandan — mándalas YA, en esta misma respuesta. " +
                         "El JSON no se ve en pantalla, solo 'explanation':");
                     sb.AppendLine("{\"actions\":" + actionsJson + ",\"explanation\":\"...explicación del plan...\"}");
                 }
                 else
                 {
-                    sb.AppendLine("Copiá TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO los bloques ```genexus completos tal cual — NO los resumas, NO los parafrasees, NO apliques tono/personaje dentro de esa sección (el tono va solo en tu saludo o pregunta final, fuera del plan). Sin JSON. Preguntá si aprueba en texto plano.");
+                    sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO los bloques ```genexus completos tal cual — NO los resumas, NO los parafrasees, NO apliques tono/personaje dentro de esa sección (el tono va solo en tu saludo o pregunta final, fuera del plan). Sin JSON. Pregunta si aprueba en texto plano.");
                 }
                 sb.AppendLine();
                 sb.AppendLine("Si el usuario aprueba, action: aplicar el plan con planId=\"" + planId + "\". Si rechaza, no hagas nada.");
@@ -220,7 +224,7 @@ namespace GxBrain.Nexus.Plugin
                 // "ejecutable" no prueba que ESTE plan, tal cual viene, vaya a funcionar contra el objeto
                 // real. Si toca un objeto que no existe en la KB y el plan no lo crea, es un plan
                 // inválido (bug real reproducido con P_FacturaLinea: terminó mostrando un diff "antes
-                // vacío" sobre un objeto inexistente y fallando al aplicar). Cortar acá, antes de decidir
+                // vacío" sobre un objeto inexistente y fallando al aplicar). Cortar aquí, antes de decidir
                 // nada más.
                 if (PhaseActionsMissingCreate(actions))
                     return Msg.PlanMissingCreateForObject(_language);
@@ -297,7 +301,7 @@ namespace GxBrain.Nexus.Plugin
 
         // ── Flujo de fases desde el Terminal: propose_phases → confirm_phases, más get/abort ────────
 
-        // propose_phases: el LLM externo (opencode) ya decidió cómo trocear su propio pedido. Acá solo
+        // propose_phases: el LLM externo (opencode) ya decidió cómo trocear su propio pedido. Aquí solo
         // se valida forma y se gatea contra el orquestador compartido con el Chat — nunca se dispara el
         // motor LLM embebido (_llmClient) desde este camino (ver comentario en el campo, "solo Chat").
         private string ProposePhasesForTerminal(string argsJson, string callerOrigin)
@@ -378,7 +382,7 @@ namespace GxBrain.Nexus.Plugin
         }
 
         // Igual que FormatProposedPhasesText(auto:true), pero con el código real de cada fase debajo de su
-        // descripción — acá, a diferencia de propose_phases (donde el modelo describe fases que todavía no
+        // descripción — aquí, a diferencia de propose_phases (donde el modelo describe fases que todavía no
         // tienen acciones concretas), GxBrain YA tiene las acciones completas de cada fase (las derivó de
         // ellas en BuildPhasesFromActions), así que no hace falta esperar a confirmar cada fase para
         // mostrar qué código se va a escribir.
@@ -415,7 +419,7 @@ namespace GxBrain.Nexus.Plugin
 
         // Agrupa 'actions' por objeto (mismo criterio que GroupActionsByObject) y arma una PhaseDefinition
         // por objeto, en el orden en que aparecen. Equivalente determinístico, sin LLM, del criterio "2+
-        // objetos" que PhaseDetector.ShouldUsePhases aplica en el Chat sobre el texto del prompt — acá se
+        // objetos" que PhaseDetector.ShouldUsePhases aplica en el Chat sobre el texto del prompt — aquí se
         // aplica sobre las acciones del plan, porque en Terminal no hay un prompt de texto que interceptar.
         private static System.Collections.Generic.List<PhaseDefinition> BuildPhasesFromActions(
             System.Collections.Generic.List<ToolCallEntry> actions, string language = "es")
@@ -440,7 +444,7 @@ namespace GxBrain.Nexus.Plugin
         }
 
         // Backstop determinístico para DecomposeIntoPhases: el modelo recibe la instrucción "máximo
-        // N objeto(s) por fase" pero puede ignorarla (sobre todo modelos free) — acá se garantiza en
+        // N objeto(s) por fase" pero puede ignorarla (sobre todo modelos free) — aquí se garantiza en
         // código, sin otra llamada al LLM. Cualquier fase con más de maxObjPerPhase objetos se reemplaza
         // por N fases de a maxObjPerPhase, conservando descripción/scope originales y renumerando todo.
         private static System.Collections.Generic.List<PhaseDefinition> SplitOversizedPhases(
@@ -459,7 +463,7 @@ namespace GxBrain.Nexus.Plugin
                 for (int i = 0; i < names.Count; i += maxObjPerPhase)
                 {
                     var chunk = names.GetRange(i, Math.Min(maxObjPerPhase, names.Count - i));
-                    // Bug real: acá no se copiaba ObjectTypes, así que una fase con objetos NUEVOS que
+                    // Bug real: aquí no se copiaba ObjectTypes, así que una fase con objetos NUEVOS que
                     // excedía el límite del tier perdía el tipo GeneXus declarado para cada uno al
                     // partirse — ContextService no podía cargar el RAG del tipo correcto antes de crearlo.
                     var chunkTypes = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -584,6 +588,33 @@ namespace GxBrain.Nexus.Plugin
 
         // Agrupa los diffs por OBJETO (una pestaña por objeto). Si un objeto cambia varias parts,
         // se apilan en la misma pestaña con un encabezado por part.
+        // validate_plan del servidor DEDICADO de un agente: antes de validar, cada acción del plan pasa por
+        // AgentWritePolicy (tool permitida + objeto disparador). Si alguna no pasa se rechaza el plan completo,
+        // con el motivo, para que el agente lo corrija; no se valida ni se ejecuta nada fuera de política.
+        private string ValidatePlanForAgent(AgentWriteContext ctx, string argsJson, string callerOrigin)
+        {
+            try
+            {
+                var actions = ExtractActionsFromArgs(argsJson);
+                var verdicts = AgentWritePolicy.EvaluateActions(actions, ctx,
+                    name => AgentWritePolicy.Classify(_toolsWrapper, name));
+                var denied = verdicts.Where(v => !v.decision.Allowed).ToList();
+                if (denied.Count > 0)
+                {
+                    Log.Warn($"[GxBrain] validate_plan de agente '{ctx}' rechazado por política: {denied.Count} acción(es) fuera de política.");
+                    return "Plan RECHAZADO por la política de agentes. Acciones no permitidas:\n" +
+                           string.Join("\n", denied.Select(v => "- " + (v.action?.Tool ?? "(sin tool)") + ": " + v.decision.Reason)) +
+                           "\nCorrige el plan: solo tools de la lista permitida y solo sobre el objeto " + ctx.ObjectType + ":" + ctx.ObjectName + ".";
+                }
+                return ValidatePlanCore(argsJson, callerOrigin, forAgent: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"[GxBrain] ValidatePlanForAgent('{ctx}').", ex);
+                return "Error de validación: " + ex.Message;
+            }
+        }
+
         private static System.Collections.Generic.List<ToolCallEntry> ExtractActionsFromArgs(string argsJson)
         {
             try

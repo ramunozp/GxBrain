@@ -83,12 +83,15 @@ EndEvent
 
 ## Partes para set_part_content
 
-| Valor `part` | Qué actualiza | Objetos aplicables | Formato del contenido |
-|-------------|---------------|-------------------|-----------------------|
-| `"source"` | Code/Events | Procedure, WebPanel, Transaction, DataProvider | Solo el código, SIN Event/EndEvent |
-| `"events"` | EventsPart | WebPanel, Transaction, WebComponent | DEBE ir en `Event..EndEvent` |
-| `"rules"` | RulesPart | Transaction, WebPanel | Solo la regla, sin wrappers |
-| `"conditions"` | ConditionsPart | Transaction, WebPanel | Solo la condición, sin wrappers |
+| Valor `partName` | Qué actualiza | Objetos aplicables | Formato del contenido |
+|-----------------|---------------|-------------------|-----------------------|
+| `"SourcePart"` | Código fuente | Procedure, DataProvider, Report, MasterPage, DataView | Solo el código, SIN Event/EndEvent |
+| `"EventsPart"` | Eventos | WebPanel, Transaction, BC, Panel, WorkPanel, WorkWith, MasterPage | DEBE ir en `Event..EndEvent` |
+| `"RulesPart"` | Reglas | Procedure, Transaction, WebPanel, Panel, DataSelector, URLRewrite, WorkWith | Solo la regla, sin wrappers |
+| `"ServiceGroupSourcePart"` | Código del grupo de servicios | API / Service Group | Solo el código |
+| `"DocumentationPart"` | Documentación | Según tipo | Texto libre |
+
+No existe `conditions`. WebPanel y Transaction NO tienen `SourcePart`. El layout se edita con `set_webform_content`, no con `set_part_content`.
 
 ## WWP Generated Blocks
 WorkWithPlus (DVelop) delimita código generado automáticamente con:
@@ -98,6 +101,6 @@ WorkWithPlus (DVelop) delimita código generado automáticamente con:
 Código personalizado va ANTES del bloque `[Start]` o DESPUÉS del bloque `[End]`. Nunca modificar ni eliminar el contenido ni los comentarios delimitadores.
 
 ## Errores comunes
-- Escribir código en `part="events"` sin envolverlo en `Event..EndEvent` → Save() retorna false
+- Escribir código en `partName="EventsPart"` sin envolverlo en `Event..EndEvent` → Save() retorna false
 - Agregar `Event Start` en un Procedure → los Procedures no tienen EventsPart
 - Olvidar `EndEvent` → error de sintaxis en compilación

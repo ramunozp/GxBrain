@@ -22,7 +22,7 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
             "action='list': lista índices existentes. " +
             "action='create': crea un índice con los atributos especificados. " +
             "action='drop': elimina un índice por nombre. " +
-            "Si la Transaction tiene más de un nivel (subnivel), pasá 'levelIndex' con el nivel que " +
+            "Si la Transaction tiene más de un nivel (subnivel), pasa 'levelIndex' con el nivel que " +
             "te interesa (0=raíz) — sin especificarlo se asume el nivel 0, NUNCA el nivel de un " +
             "subnivel. Alternativa: pasar objectType='Table' con el nombre físico de la tabla del " +
             "nivel (el campo 'levelTable' que devuelve get_transaction_attributes).";

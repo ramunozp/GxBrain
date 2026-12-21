@@ -9,7 +9,7 @@
 > En GeneXus NO existe `Event AfterInsert` / `Event BeforeInsert` ni un bloque `Trigger <Nombre>`.
 > `BeforeInsert`, `AfterInsert`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`
 > son eventos de disparo que se agregan como sufijo `on <evento>;` al final de una **Rule**.
-> Se escriben en la seccion Rules (part "rules"), NUNCA con `add_event` ni envueltos en
+> Se escriben en la seccion Rules (partName "RulesPart"), NUNCA con `add_event` ni envueltos en
 > `Event ... EndEvent`.
 
 ## Activar cuando el usuario pide
@@ -26,8 +26,8 @@ Leer antes de actuar: `knowledge/rag/genexus-triggers-rag.md` y
 
 ### Caso: agregar una regla con disparador a una Transaction existente
 1. `check_object_exists` (objectName, objectType: "Transaction") -> verificar existencia
-2. `get_rules_part` (objectName, "Transaction") -> leer reglas actuales
-3. `set_part_content` (part: "rules") con la(s) regla(s) nueva(s), cada una con su sufijo
+2. `get_rules_part` (objectName, objectType: "Transaction") -> leer reglas actuales
+3. `set_part_content` (partName: "RulesPart") con la(s) regla(s) nueva(s), cada una con su sufijo
    `on <evento>;`, SIN borrar las reglas existentes. Ejemplos:
    - `msg("Registro creado") on AfterInsert;`
     - `PAuditar.call(ClienteId) on AfterUpdate;`
@@ -36,10 +36,10 @@ Leer antes de actuar: `knowledge/rag/genexus-triggers-rag.md` y
 ### Caso: agregar variables auxiliares que la regla necesita
 1. `get_variables_part` -> verificar variables requeridas
 2. `add_variable` o `add_sdt_variable` por cada variable faltante
-3. Luego agregar la regla con `set_part_content` (part: "rules")
+3. Luego agregar la regla con `set_part_content` (partName: "RulesPart") o `add_rule` (rule)
 
 ## Restricciones criticas
-- Las reglas con disparador van en la seccion Rules (part "rules"), no en Events.
+- Las reglas con disparador van en la seccion Rules (partName "RulesPart"), no en Events.
 - No usar `add_event` ni `Event AfterInsert ... EndEvent` — no existe en GeneXus.
 - No escribir `New` ni `For each` (acceso a datos) en la Transaction — delegar en un
   Procedure/BC con `Procedure.call()`.

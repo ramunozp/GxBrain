@@ -161,7 +161,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
             "recentActivity): PROHIBIDO recorrer la KB con list_objects_by_type, " +
             "get_source_part, get_rules_part, get_object_context o search_kb_objects para " +
             "redactar el reporte, y PROHIBIDO llamar full_kb más de una vez (la respuesta se " +
-            "cachea 10 min — reutilizala); única excepción: si un campo termina en '[truncado]' " +
+            "cachea 10 min — reutilízala); única excepción: si un campo termina en '[truncado]' " +
             "y ese contenido es imprescindible, pedirlo puntual con scope=single_object o " +
             "get_form_layout; " +
             "(11b) en la FUNCIONAL, con el formLayout de cada pantalla dibujar un WIREFRAME " +
@@ -179,7 +179,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
             "redacción en SUB-FASES por grupos de secciones y guardarlas incrementalmente con " +
             "save_kb_documentation — la primera parte con mode=create + isFinal=false, las " +
             "siguientes con mode=append + isFinal=false, y la última con mode=append + " +
-            "isFinal=true (recién ahí se generan el visor HTML y los SVG). Cada sub-fase debe " +
+            "isFinal=true (solo ahí se generan el visor HTML y los SVG). Cada sub-fase debe " +
             "guardar lo suyo ANTES de terminar. CADA NÚMERO DE SECCIÓN/SUBSECCIÓN SE ESCRIBE UNA " +
             "SOLA VEZ EN TODO EL REPORTE (bug real 2026-07-16, KB TravelAgency_GX16Course: '## 8. " +
             "Reglas de negocio'/'### 8.1'/'## 9. Glosario' aparecieron repetidos 6 veces porque " +
@@ -189,7 +189,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
             "continúa el contenido DIRECTO, sin repetir '## N. Título' ni '### N.M Título' — como " +
             "mucho un separador liviano en negrita, nunca un heading markdown con el mismo número " +
             "('**(continuación)**', sin '##'/'###' y sin volver a poner el número de sección); " +
-            "antes de escribir cualquier heading numerado, releer qué llevás escrito hasta ahora " +
+            "antes de escribir cualquier heading numerado, releer qué llevas escrito hasta ahora " +
             "en esta conversación y confirmar que ese número todavía no se usó. " +
             "Vista funcional y vista técnica son reportes .md SEPARADOS (cada una con su " +
             "reportType: funcional o tecnico); " +
@@ -454,7 +454,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
 
                         source = Truncate(fullSource, 3000);
                         rules  = Truncate(fullRules, 800);
-                        // Eventos: de acá salen los flujos de UI reales (qué hace cada botón).
+                        // Eventos: de aquí salen los flujos de UI reales (qué hace cada botón).
                         events = Truncate(fullEvents, 1800);
                         // Layout del form: para wireframes/mockups en la vista funcional.
                         if (wantForm && availableParts.Contains(GxPart.WebForm))

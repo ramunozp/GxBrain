@@ -64,6 +64,8 @@ namespace GxBrain.Nexus.Panel
         public Action<string> OnProcessMessage { get; set; }
         public Action OnPanelReady { get; set; }
         public Func<string> GetWorkDir { get; set; }
+        /// <summary>Opcional: devuelve el arreglo JSON de modelos cacheado por el coordinador.</summary>
+        public Func<string> GetModelsJson { get; set; }
         public Action<int, int> OnSizeChanged { get; set; }
         public Action<string> OnDockChanged { get; set; }
         public Action OnDisposed { get; set; }
@@ -162,7 +164,7 @@ namespace GxBrain.Nexus.Panel
                     var workDir = GetWorkDir?.Invoke() ?? string.Empty;
                     Log.Info("[IePanel] DBG-1 GetWorkDir=" + (GetWorkDir != null ? "set" : "NULL") + " workDir='" + (workDir ?? "") + "'");
                     Log.Info("[IePanel] DBG-2 ObjectForScripting=" + (HostObject != null ? "OK" : "NULL"));
-                    var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(workDir);
+                    var modelsJson = GetModelsJson?.Invoke() ?? GxBrainHostObject.GetAvailableModelsStatic(workDir);
                     Log.Info("[IePanel] DBG-3 modelsJson length=" + (modelsJson?.Length ?? 0));
                     var html = IeChatHtmlBuilder.Build(modelsJson,
                         Assembly.GetExecutingAssembly().GetName().Version.ToString());

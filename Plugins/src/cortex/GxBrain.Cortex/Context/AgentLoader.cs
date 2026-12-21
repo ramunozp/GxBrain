@@ -77,7 +77,7 @@ namespace GxBrain.Cortex.Context
                         continue;
                     }
                     // Validación de definición (AgentDefinitionValidator, reglas R1-R5).
-                    // Se hace acá, después de parsear pero antes de agregar a _agents, para que
+                    // Se hace aquí, después de parsear pero antes de agregar a _agents, para que
                     // el validador tenga visibilidad de los agentes YA cargados (necesario para R4).
                     var violations = AgentDefinitionValidator.Validate(agent, _agents.AsReadOnly());
                     if (violations.Count > 0)
@@ -340,7 +340,7 @@ namespace GxBrain.Cortex.Context
             if (isGlobal)
             {
                 sb.AppendLine("Esta es la carpeta de agentes GLOBAL del plugin (`Plugins/knowledge/agents/`). Todo agente");
-                sb.AppendLine("`.md` que pongas acá corre en TODAS las KB que usan esta instalación de GxBrain, no solo en");
+                sb.AppendLine("`.md` que pongas aquí corre en TODAS las KB que usan esta instalación de GxBrain, no solo en");
                 sb.AppendLine("una puntual. Se SUMA a los agentes PARTICULARES de cada KB (carpeta `agents/` dentro del");
                 sb.AppendLine("directorio de GxBrain de esa KB) — nunca los reemplaza ni los deshabilita.");
                 sb.AppendLine();
@@ -350,7 +350,7 @@ namespace GxBrain.Cortex.Context
             }
             else
             {
-                sb.AppendLine("Esta es la carpeta de agentes PARTICULAR de ESTA KB. Todo agente `.md` que pongas acá corre");
+                sb.AppendLine("Esta es la carpeta de agentes PARTICULAR de ESTA KB. Todo agente `.md` que pongas aquí corre");
                 sb.AppendLine("solo en ESTA KB, no en otras. Se SUMA a los agentes GLOBALES del plugin");
                 sb.AppendLine("(`Plugins/knowledge/agents/`, corren en TODAS las KB) — nunca los reemplaza ni los deshabilita.");
                 sb.AppendLine();
@@ -396,7 +396,7 @@ namespace GxBrain.Cortex.Context
             sb.AppendLine("  gxbrain_validate_plan]`. CUANTO MÁS ESPECÍFICO, mejor — reduce el contexto");
             sb.AppendLine("  que el LLM recibe y evita cuelgues.");
             sb.AppendLine("  - Formato legacy `[read]` o `[read, write]` todavía funciona pero es INEFICIENTE:");
-            sb.AppendLine("    expone TODAS las tools al LLM. Siempre preferí la lista concreta.");
+            sb.AppendLine("    expone TODAS las tools al LLM. Siempre prefiere la lista concreta.");
             sb.AppendLine("- `depends_on` (opcional): lista de nombres de agentes que DEBEN ejecutarse antes que este");
             sb.AppendLine("  sobre el mismo objeto+trigger. El scheduler respeta el orden: si A depende de B, B corre");
             sb.AppendLine("  primero. Si B no existe o está deshabilitado, A se ejecuta igual sin bloquearse.");
@@ -408,7 +408,7 @@ namespace GxBrain.Cortex.Context
             sb.AppendLine("    Usar solo cuando el código propuesto ya está verificado y es seguro ejecutarlo.");
             sb.AppendLine("    Las reglas de alcance (ChangesExistingLines) y ValidateAndCorrect siguen corriendo.");
             sb.AppendLine("- `scope` (opcional): no es un campo del front-matter — se determina por la carpeta donde");
-            sb.AppendLine("  guardás el archivo .md: `Plugins/knowledge/agents/` para agentes GLOBALES (todas las KB),");
+            sb.AppendLine("  guardas el archivo .md: `Plugins/knowledge/agents/` para agentes GLOBALES (todas las KB),");
             sb.AppendLine("  `{gxBrainDir}/agents/` para agentes de ESTA KB puntual.");
             sb.AppendLine("- Cuerpo del archivo (después del segundo `---`): las instrucciones del agente, en texto libre.");
             sb.AppendLine();
@@ -434,17 +434,17 @@ namespace GxBrain.Cortex.Context
             sb.AppendLine("## Buenas prácticas para escribir agentes");
             sb.AppendLine();
             sb.AppendLine("- **No uses `create_object` en las instrucciones de un agente.** El agente se ejecuta");
-            sb.AppendLine("  cada vez que su trigger se cumple. Si le pedís que cree un objeto, lo intentará recrear");
+            sb.AppendLine("  cada vez que su trigger se cumple. Si le pides que cree un objeto, lo intentará recrear");
             sb.AppendLine("  en CADA disparo, generando planes duplicados que el validador rechazará. Los objetos de");
             sb.AppendLine("  soporte deben existir en la KB antes de activar el agente.");
             sb.AppendLine("- **Un agente, una responsabilidad.** Cada `.md` debe resolver un solo problema bien");
             sb.AppendLine("  definido. Dos tareas distintas = dos agentes separados.");
-            sb.AppendLine("- **Verificá antes de modificar.** El agente no tiene memoria entre ejecuciones. Consultá");
+            sb.AppendLine("- **Verifica antes de modificar.** El agente no tiene memoria entre ejecuciones. Consulta");
             sb.AppendLine("  siempre el estado actual de la KB antes de proponer cambios (atributos que ya existen,");
             sb.AppendLine("  reglas que ya están escritas, etc.).");
-            sb.AppendLine("- **No hardcodees nombres de objetos.** Usá descripciones genéricas que apliquen al");
+            sb.AppendLine("- **No hardcodees nombres de objetos.** Usa descripciones genéricas que apliquen al");
             sb.AppendLine("  objeto en foco (\"la transacción recién creada\"), no nombres fijos.");
-            sb.AppendLine("- **Si ya cumple, no propongas.** Si el objeto ya satisface la regla, respondé con");
+            sb.AppendLine("- **Si ya cumple, no propongas.** Si el objeto ya satisface la regla, responde con");
             sb.AppendLine("  `actions` vacío. Un agente que siempre propone cambios genera ruido innecesario.");
             sb.AppendLine("- **No menciones tools en el cuerpo.** El campo `tools:` del YAML ya declara qué");
             sb.AppendLine("  herramientas usa el agente. Las instrucciones deben ser lenguaje natural de negocio,");

@@ -21,21 +21,21 @@ Leer antes de actuar: `knowledge/rag/genexus-logging-rag.md`
 3. Si `&Log` no existe: `add_sdt_variable` o `add_variable` con tipo Log del ExternalObject GeneXus.Log
 4. `get_source_part` → leer código actual
 5. Insertar llamadas `&Log.Info(...)` / `&Log.Error(...)` en los puntos apropiados
-6. `set_part_content` (part: "source") → escribir código actualizado
+6. `set_part_content` (objectName, objectType: "Procedure", partName: "SourcePart", content) → escribir código actualizado
 
 ### Caso: Agregar logging a un WebPanel (eventos)
-1. `check_object_exists` (objectName, "WebPanel")
+1. `check_object_exists` (objectName, objectType: "WebPanel")
 2. `get_variables_part` → verificar si `&Log` ya está declarada
 3. Si falta: agregar `&Log`
 4. `get_events_part` → leer eventos actuales
 5. Modificar o agregar evento con llamadas de log
-6. `add_event` o `set_part_content` (part: "events")
+6. `add_event` (objectName, objectType: "WebPanel", eventName, eventCode) o `set_part_content` (objectName, objectType: "WebPanel", partName: "EventsPart", content — sobrescribe todos los eventos)
 
 ### Caso: Agregar log en bloque catch existente
 1. `get_source_part` o `get_events_part` → leer código actual
 2. Localizar bloques `Catch` sin log
 3. Agregar `&Log.Error(...)` dentro de cada Catch
-4. `set_part_content` → escribir código corregido
+4. `set_part_content` (objectName, objectType, partName: "SourcePart" o "EventsPart", content) → escribir código corregido
 
 ## Restricciones críticas
 - Todo bloque `Catch` DEBE tener al menos una llamada a `&Log.Error(...)` o `&Log.Warning(...)`

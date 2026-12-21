@@ -55,7 +55,7 @@ Home: {
 
 Una sola clase: `class: nombreClase`. Varias clases: `class: [clase1, clase2]` (se aplican de
 izquierda a derecha). Se define UNA vez el bloque `classes: { ... }` al principio del diagrama,
-igual que `classDef` en Mermaid — pero acá el nombre de la clave (`class`) es SIEMPRE igual, sin
+igual que `classDef` en Mermaid — pero aquí el nombre de la clave (`class`) es SIEMPRE igual, sin
 importar el tipo de shape que tenga adentro.
 
 ## Tablas ER (equivalente a erDiagram de Mermaid)
@@ -145,4 +145,4 @@ de Mermaid donde había que usar `<br/>` — no confundir las dos reglas).
 Referencia de conocimiento general (RAG) para el pipeline de generación de reportes de KB
 (`DocumentationPipeline.cs`, constante `D2Rules`) y para cualquier otra conversación donde se le
 pida a GxBrain generar o revisar un diagrama D2 a mano. A medida que aparezcan errores reales del
-LLM en producción (como pasó con Mermaid), documentarlos acá con el patrón real encontrado.
+LLM en producción (como pasó con Mermaid), documentarlos aquí con el patrón real encontrado.

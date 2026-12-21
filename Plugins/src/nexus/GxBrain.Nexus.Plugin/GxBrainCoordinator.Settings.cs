@@ -189,7 +189,10 @@ namespace GxBrain.Nexus.Plugin
 
                         var opts = new LlmRunOptions
                         {
-                            SessionId = _chatSessionId ?? _session.SessionId,
+                            // Sesión propia y de un solo uso: compartir la del chat dejaba este pedido
+                            // dentro de la conversación del usuario y el modelo lo contestaba en el
+                            // siguiente mensaje (la lista de frases aparecía como respuesta del chat).
+                            SessionId = (_chatSessionId ?? _session.SessionId) + "::thinking-phrases::" + Guid.NewGuid().ToString("N").Substring(0, 8),
                             AgentType = null,
                             Model = _model,
                             Purpose = "thinking-phrases",
@@ -213,7 +216,7 @@ namespace GxBrain.Nexus.Plugin
                             }
                         }
                     }
-                    catch (Exception ex) { Log.Warn("[GxBrain] LLM thinking phrases fall\u00f3: " + ex.Message); }
+                    catch (Exception ex) { ReportModelFailure(_model, ex); Log.Warn("[GxBrain] LLM thinking phrases fall\u00f3: " + ex.Message); }
                 });
             }
         }
@@ -233,11 +236,33 @@ namespace GxBrain.Nexus.Plugin
             return phrase;
         }
 
+        // Resultado de `opencode models` reutilizado entre init/OnPanelReady/banner/panel (una sola ejecución
+        // por coordinador; se refresca solo con force=true o si la lista anterior vino vacía).
+        private string _modelsResultJson;
+        private readonly object _modelsLock = new object();
+
+        /// <summary>{"models":[...],"error":"..."} cacheado.</summary>
+        internal string GetModelsResultJson(bool force)
+        {
+            lock (_modelsLock)
+            {
+                if (force || _modelsResultJson == null || _modelsResultJson.StartsWith("{\"models\":[],"))
+                    _modelsResultJson = GxBrainHostObject.GetAvailableModelsResult(GxBrainDir());
+                return ApplyFreeFilter(_modelsResultJson);
+            }
+        }
+
+        internal string GetModelsArrayJson(bool force)
+        {
+            try { return GetModelsResultJson(force) is string r ? JObject.Parse(r)["models"].ToString(Formatting.None) : "[]"; }
+            catch (Exception ex) { Log.Warn("[GxBrain] GetModelsArrayJson: " + ex.Message); return "[]"; }
+        }
+
         private string GetFirstFreeModel()
         {
             try
             {
-                var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
+                var modelsJson = GetModelsArrayJson(false);
                 if (!string.IsNullOrEmpty(modelsJson) && modelsJson != "[]")
                 {
                     var modelsArray = JArray.Parse(modelsJson);
@@ -263,7 +288,7 @@ namespace GxBrain.Nexus.Plugin
         {
             try
             {
-                var modelsJson = GxBrainHostObject.GetAvailableModelsStatic(GxBrainDir());
+                var modelsJson = GetModelsArrayJson(false);
                 if (!string.IsNullOrEmpty(modelsJson) && modelsJson != "[]")
                 {
                     var modelsArray = JArray.Parse(modelsJson);
@@ -322,7 +347,7 @@ namespace GxBrain.Nexus.Plugin
                 // Las frases de "pensando" quedan cacheadas por tono+idioma (ver EnsureThinkingPhrases).
                 // El cliente manda 'tone' SIEMPRE (aunque no haya cambiado) junto con 'language' en cada
                 // guardado — por eso este chequeo va SUELTO (no como "else" del bloque de arriba): si
-                // fuera un else, cambiar solo el idioma nunca entraba acá porque 'tone' siempre viene no
+                // fuera un else, cambiar solo el idioma nunca entraba aquí porque 'tone' siempre viene no
                 // vacío. Se limpia el tono ACTUAL (ya actualizado si cambió) ante CUALQUIERA de los dos
                 // cambios, para forzar a EnsureThinkingPhrases a releer/regenerar con la combinación
                 // correcta (bug real reportado: cambiar a portugués seguía mostrando "Validando contra
@@ -390,7 +415,12 @@ namespace GxBrain.Nexus.Plugin
             var ui  = UiFor(def, _language);
 
             var tones = new JArray();
-            foreach (var t in ToneLibrary.All)
+            // Orden del selector: "Normal" (default) primero y el resto alfabético por nombre visible.
+            var esCmp = StringComparer.Create(new System.Globalization.CultureInfo("es-ES"), true);
+            var ordered = ToneLibrary.All
+                .OrderBy(t => string.Equals(t.Id, "default", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(t => t.DisplayName ?? t.Id, esCmp);
+            foreach (var t in ordered)
             {
                 tones.Add(new JObject
                 {

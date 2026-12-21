@@ -57,7 +57,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
 
             var current = SplitFenceRx.Replace(markdown, "```d2\n");
             // Causa raíz de la mayoría de los diagramas rotos: la paleta de colores es siempre la
-            // misma pero se le pedía al LLM que la escribiera a mano — acá se reemplaza por la
+            // misma pero se le pedía al LLM que la escribiera a mano — aquí se reemplaza por la
             // versión canónica ANTES de validar, así esa categoría entera de errores ("classes
             // must be declared at a board root scope", propiedades pegadas en la misma línea) no
             // llega ni a necesitar reparación (ver D2ClassesNormalizer).

@@ -171,7 +171,7 @@ namespace GxBrain.Nexus.Plugin
                 // Rules/Events), open_kb_objects (OpenDocument del SDK) solo le da foco — NO relee el
                 // modelo tras el Save() que acaba de aplicar el plan. El usuario veía el contenido viejo
                 // hasta cambiar de pestaña y volver (lo que sí dispara un refresh real en el IDE). Forzar
-                // el reload EXPLÍCITO acá, antes de reabrir, cubre ese caso sin tocar el flujo normal.
+                // el reload EXPLÍCITO aquí, antes de reabrir, cubre ese caso sin tocar el flujo normal.
                 try
                 {
                     SuppressNextOnOpen(objType, objName);

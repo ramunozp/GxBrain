@@ -10,7 +10,7 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
     /// <summary>
     /// Localiza y ejecuta d2.exe (knowledge/d2-validator/d2.exe) — binario Go standalone
     /// empaquetado DIRECTO con el plugin, sin dependencias externas (a diferencia de
-    /// NodeRunner/Node.js, acá no hace falta "instalar" nada la primera vez: el .exe ya viene
+    /// NodeRunner/Node.js, aquí no hace falta "instalar" nada la primera vez: el .exe ya viene
     /// listo). validate/render leen el código D2 por stdin y devuelven el resultado por
     /// stdout/stderr — sin archivos temporales.
     /// </summary>

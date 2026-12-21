@@ -1,21 +1,30 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # Serialization RAG — GeneXus
 
 ## Definición
-Conversión SDT ↔ JSON mediante ToJson/FromJson.
+Todo elemento basado en SDT, Transaction como Business Component o colección soporta serialización a **JSON** y **XML** mediante métodos de la variable.
 
-## Ejemplo
-```geneexus
-&cliente.Nombre = 'Juan'
-&cliente.Edad = 30
-&json = &cliente.ToJson()        // SDT → JSON
-&cliente2 = ClienteDto.FromJson(&json)  // JSON → SDT
-
-// Array JSON → Colección
-&clientes = ClienteDto.FromJsonList(&jsonArray)
+## Serializar
 ```
+&json = &MySdt.ToJson()
+&json = &MyCollection.ToJson()
+&xml  = &MySdt.ToXml()
+```
+Admiten un indicador opcional (`ToJson(0)`): incluye (`True`, por defecto) o excluye (`False`) datos adicionales (`initialized`, `gx_mode`, `<campo>_z`, `<campo>_GXI`). Solo disponible en instancias BC de Transactions.
 
-## Reglas TDD clave
-- Items SDT con tipo definido
-- Colecciones con al menos un Item
-- Booleanos como true/false
+## Deserializar
+Se carga **sobre la variable existente** y devuelve `Boolean` (éxito):
+```
+&IsOk = &MySdt.FromJson(&json)
+&IsOk = &MySdt.FromJson(&json, &Messages)   // &Messages: SDT Messages para detalle de errores
+&IsOk = &MySdt.FromXml(&xml)
+```
+Funciona igual con colecciones (`&MyCollection.FromJson(&json)`).
+
+## Reglas
+- Declarar la variable con el SDT/colección antes de llamar a `FromJson`/`FromXml`.
+- Comprobar el resultado booleano antes de usar los datos.
+- No existen `Tipo.FromJson(...)` estático ni `FromJsonList`: son sintaxis de versiones anteriores sin fuente.
+
+## Fuente
+Nexa `common-serialization.md`.

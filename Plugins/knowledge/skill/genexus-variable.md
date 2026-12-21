@@ -18,12 +18,12 @@ Leer antes de actuar: `knowledge/rag/genexus-variable-rag.md`
 ### Caso: Agregar variable primitiva (VarChar, Numeric, Date, Boolean, GUID)
 1. `check_object_exists` (objectName, objectType) → verificar existencia
 2. `get_variables_part` → verificar si la variable ya existe (evitar duplicado)
-3. `add_variable` (objectName, objectType, variableName, variableType, length, decimals)
+3. `add_variable` (objectName, objectType, variableName, dataType, length, decimals, description, columnTitle)
 
 ### Caso: Agregar variable SDT (Messages, GAM, SDT custom)
 1. `check_object_exists` (objectName, objectType)
 2. `get_variables_part` → verificar si ya existe
-3. `add_sdt_variable` (objectName, objectType, variableName, sdtName, sdtModule, isCollection)
+3. `add_sdt_variable` (objectName, objectType, variableName, sdtName, sdtModule, isCollection, description)
    - Para `&Message`: sdtName="Messages.Message", sdtModule="GeneXus.Common", isCollection=false
    - Para `&Messages`: sdtName="Messages", sdtModule="GeneXus.Common", isCollection=true
 

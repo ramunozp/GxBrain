@@ -4,7 +4,7 @@ depends_on: [genexus-transaction-rag.md, genexus-attribute-rag.md]
 ---
 # Rules RAG — GeneXus
 
-Referencia de sintaxis real de las reglas de GeneXus (sección `#Rules`), verificada contra los snippets oficiales del propio IDE (`C:\GeneXus\18U14\Snippets\*.snippet`) y confirmada contra la wiki oficial (wiki.genexus.com) — no por conocimiento general. Regla base: el parámetro que recibe un atributo/variable es SIEMPRE un identificador real de la KB, nunca un literal booleano (`True`/`False`) ni una expresión inventada.
+Referencia de sintaxis real de las reglas de GeneXus (sección `#Rules`), verificada contra los snippets oficiales del IDE y confirmada contra la wiki oficial (wiki.genexus.com) — no por conocimiento general. Regla base: el parámetro que recibe un atributo/variable es SIEMPRE un identificador real de la KB, nunca un literal booleano (`True`/`False`) ni una expresión inventada.
 
 ## Condiciones (`If <condition>`)
 
@@ -22,14 +22,11 @@ Una `<condition>` es una expresión GeneXus estándar que evalúa a verdadero o 
 - `'UPD'` = Update (modificación)
 - `'DLT'` = Delete (eliminación)
 
-Para condicionar una regla por modo de transacción, usá `&Mode`: `If &Mode = 'UPD';`, `If &Mode <> 'INS';`.
+Para condicionar una regla por modo de transacción, usa `&Mode`: `If &Mode = 'UPD';`, `If &Mode <> 'INS';`.
 
 Ejemplos válidos: `If &Monto > 1000;`, `If CustomerCategoryId = 1;`, `If &Mode = 'UPD';`, `If Not IsEmpty(Descripcion) and CustomerActive = true;`.
 
 ## Control de data entry
-| Regla | Sintaxis | Descripción |
-|---|---|---|
-| NoAccept | `NoAccept(<attOrVar>) [If <condition>] [On <evento>];` | Deshabilita el campo impidiendo que el usuario modifique su valor. Sin `If`: aplica siempre, bloqueando cualquier entrada. Con `If <condition>`: aplica solo cuando la condición (ver sección "Condiciones") es verdadera. El `If` solo es válido en Transaction. |
 | Regla | Sintaxis | Descripción |
 |---|---|---|
 | NoAccept | `NoAccept(<attOrVar>) [If <condition>] [On <evento>];` | El atributo/variable NO acepta valores ingresados por el usuario (se deshabilita). `If`/`On` opcionales — el `If` condicional solo es válido en Transaction, no en WebPanel/Panel/WorkPanel. |
@@ -63,9 +60,9 @@ Ejemplos válidos: `If &Monto > 1000;`, `If CustomerCategoryId = 1;`, `If &Mode 
 
 ### Errores comunes (no hacer)
 - Pasar un literal booleano como parámetro: `NoAccept(True)`, `Error(True)`, etc. — inválido. El primer parámetro siempre es un atributo/variable real de la KB.
-- Inventar condiciones con pseudo-funciones que no existen en GeneXus. `<condition>` DEBE usar únicamente atributos/variables reales y los operadores/funciones documentados en la sección "Condiciones". Si no encontrás un atributo/variable que exprese lo que necesitás, es que no existe — no lo inventes.
+- Inventar condiciones con pseudo-funciones que no existen en GeneXus. `<condition>` DEBE usar únicamente atributos/variables reales y los operadores/funciones documentados en la sección "Condiciones". Si no encuentras un atributo/variable que exprese lo que necesitas, es que no existe — no lo inventes.
 - Confundir `Error` (bloquea) con `Msg` (solo avisa) — son reglas distintas, no intercambiables.
-- **Traducir o inventar nombres de atributos.** Usá SIEMPRE el nombre exacto que devuelve `get_transaction_attributes`. `NumeroTarjeta` no es `TarjetaPAN`, `Cvv` no es `TarjetaCVV`, `MesVencimiento` no es `VencimientoMes`. Si el nombre real no coincide con lo que esperabas, usá el nombre real igual — no lo "corrijas".
+- **Traducir o inventar nombres de atributos.** Usa SIEMPRE el nombre exacto que devuelve `get_transaction_attributes`. `NumeroTarjeta` no es `TarjetaPAN`, `Cvv` no es `TarjetaCVV`, `MesVencimiento` no es `VencimientoMes`. Si el nombre real no coincide con lo que esperabas, usa el nombre real igual — no lo "corrijas".
 - **Poner comentarios con `/* */` o en la misma línea que la regla.** Los comentarios en `#Rules` van con `//` en una línea separada ANTES de la regla. Formato correcto:
 ```
 // Protege el PAN contra modificación posterior al alta.

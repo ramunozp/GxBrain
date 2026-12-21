@@ -19,6 +19,7 @@ namespace GxBrain.Cortex.Context
             Append(sb, "## Guía del tipo (Skill)",     input?.TypeSkill);
             Append(sb, "## Referencia (RAG objetos de la fase)", input?.PhaseObjectsRag);
             Append(sb, "## Referencia (RAG mencionado)", input?.MentionedRag);
+            Append(sb, "## Guía (Skills mencionados)", input?.MentionedSkill);
             Append(sb, "## Definiciones reales de SDT (KB)", input?.SdtDefinitions);
             Append(sb, "## Reglas aprendidas de errores reales", input?.LearnedErrors);
             Append(sb, "## Contenido del objeto",      input?.ObjectContent);
@@ -51,6 +52,7 @@ namespace GxBrain.Cortex.Context
             var sb = new StringBuilder();
             Append(sb, "## Referencia (RAG objetos de la fase)", input?.PhaseObjectsRag);
             Append(sb, "## Referencia (RAG mencionado)", input?.MentionedRag);
+            Append(sb, "## Guía (Skills mencionados)", input?.MentionedSkill);
             Append(sb, "## Definiciones reales de SDT (KB)", input?.SdtDefinitions);
             Append(sb, "## Reglas aprendidas de errores reales", input?.LearnedErrors);
             Append(sb, "## Contenido del objeto",      input?.ObjectContent);

@@ -16,19 +16,18 @@ Leer antes de actuar: `knowledge/rag/genexus-externalobject-rag.md`
 
 ### Caso: Crear ExternalObject nuevo
 1. `check_object_exists` (objectName, objectType: "ExternalObject") → verificar que no exista
-2. `create_object` (name, type: "ExternalObject", description)
-3. `set_part_content` (objectName, partName: "SourcePart", content: declaración de métodos/propiedades/eventos)
+2. `create_object` (objectName, objectType: "ExternalObject", description)
+3. `add_external_method` (objectName, methodName, returnType, length, isCollection, description, externalType) → por cada método. El ExternalObject solo tiene `EXOStructurePart` (no `SourcePart`; `set_part_content` no lo soporta)
 4. Confirmar al usuario la estructura creada
 
 ### Caso: Agregar método a ExternalObject existente
 1. `check_object_exists` (objectName, objectType: "ExternalObject") → confirmar existencia
-2. `get_source_part` (objectName) → leer estructura actual
-3. Agregar declaración del nuevo método al contenido existente
-4. `set_part_content` (objectName, partName: "SourcePart", content: estructura actualizada)
+2. `get_object_context` (objectName, objectType: "ExternalObject") → leer estructura actual
+3. `add_external_method` (objectName, methodName, returnType, length, isCollection, description, externalType) → agregar el nuevo método sin tocar los existentes
 
 ### Caso: Verificar ExternalObject existente
 1. `check_object_exists` (objectName, objectType: "ExternalObject")
-2. `get_source_part` (objectName) → leer métodos, propiedades y eventos definidos
+2. `get_object_context` (objectName, objectType: "ExternalObject") → leer métodos, propiedades y eventos definidos
 
 ### Caso: Listar ExternalObjects en la KB
 1. `list_objects_by_type` (objectType: "ExternalObject")
@@ -37,5 +36,5 @@ Leer antes de actuar: `knowledge/rag/genexus-externalobject-rag.md`
 |-------|-------------|
 | R1 | Tipos de parámetros deben ser compatibles con GeneXus |
 | R2 | Documentar la librería/SDK de origen en la descripción del objeto |
-| R3 | `set_part_content` reemplaza TODO el SourcePart — leer antes de escribir para no perder métodos existentes |
+| R3 | Agregar métodos con `add_external_method` (no existe `SourcePart` en ExternalObject) — no usar `set_part_content` |
 | R4 | Operaciones largas (red, I/O) deben definirse como métodos asíncronos |

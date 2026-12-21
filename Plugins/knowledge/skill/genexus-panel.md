@@ -14,12 +14,12 @@ Activar cuando el usuario pide:
 ## Secuencia de herramientas
 
 ### Caso: Crear Panel nuevo
-1. `check_object_exists` — verificar que no exista
-2. `create_object` (name, type=Panel, folder)
+1. `check_object_exists` (objectName, objectType=Panel) — verificar que no exista
+2. `create_object` (objectName, objectType=Panel, description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType=Panel, targetFolder)
 3. `get_variables_part` — revisar variables iniciales
 4. `add_variable` o `add_sdt_variable` — agregar variables necesarias
 5. `get_events_part` — verificar presencia de ClientStart
-6. `set_part_content` (events) — escribir ClientStart + eventos con callbacks asíncronos
+6. `set_part_content` (objectName, objectType=Panel, partName="EventsPart", content) — escribir ClientStart + eventos con callbacks asíncronos (solo si aún no hay eventos; si los hay, usar `add_event` (objectName, objectType, eventName, eventCode))
 
 ### Caso: Agregar evento a Panel existente
 1. `check_object_exists`
@@ -34,7 +34,7 @@ Activar cuando el usuario pide:
 ### Caso: Modificar reglas (Parm, Error, etc.)
 1. `check_object_exists`
 2. `get_rules_part`
-3. `set_part_content` (rules)
+3. `set_part_content` (objectName, objectType=Panel, partName="RulesPart", content) — sobrescribe el part; para sumar una regla usar `add_rule` (objectName, objectType, rule)
 
 ## Restricciones críticas
 - R1: El layout debe tener componentes UI definidos — Panel sin layout no tiene utilidad

@@ -12,6 +12,7 @@ using GxBrain.Core.CodeHunks;
 using GxBrain.Core.Validation;
 using GxBrain.Cortex.Context;
 using GxBrain.Logging;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
@@ -45,7 +46,7 @@ namespace GxBrain.Nexus.Plugin
                     "• <code>/agent list</code> — lista los agentes autónomos de esta KB con su índice y estado.<br>" +
                     "• <code>/agent on &lt;índice&gt;</code> — habilita el agente de ese índice.<br>" +
                     "• <code>/agent off &lt;índice&gt;</code> — deshabilita el agente de ese índice (no vuelve a dispararse hasta que lo reactives).<br>" +
-                    "• <code>/agent new &lt;descripción&gt;</code> — crea un agente nuevo. Describí en palabras qué debe hacer y el LLM genera el archivo .md.<br>" +
+                    "• <code>/agent new &lt;descripción&gt;</code> — crea un agente nuevo. Describe en palabras qué debe hacer y el LLM genera el archivo .md.<br>" +
                     "El índice es el número de la tabla que muestra <code>/agent list</code>, no el nombre del agente. " +
                     "También acepta una lista separada por coma (ej. <code>1,3,6</code>) o <code>all</code> para todos los agentes.";
 
@@ -92,7 +93,10 @@ namespace GxBrain.Nexus.Plugin
                 return $"Falta el índice. Usa /agent {action} &lt;índice&gt;, una lista (1,3,6) o all (1 a {agents.Count}).";
 
             foreach (var idx in validos)
+            {
                 SetAgentEnabled(agents[idx - 1].Name, enable);
+                if (!enable) OnAgentDisabled(agents[idx - 1].Name);
+            }
 
             if (validos.Count == 0)
                 return $"Ningún índice válido. Ignorado(s) (1 a {agents.Count}): {string.Join(", ", invalidos)}. Usa /agent list para ver los números.";
@@ -106,6 +110,41 @@ namespace GxBrain.Nexus.Plugin
                 return $"{validos.Count} agentes ahora están {estado}: {nombresValidos}.<br><br>" + BuildAgentListHtml(agents);
 
             return $"{validos.Count} agente(s) ahora {estado}: {nombresValidos}. Ignorado(s) por no ser un índice válido (1 a {agents.Count}): {string.Join(", ", invalidos)}.<br><br>" + BuildAgentListHtml(agents);
+        }
+
+        // /agent off (issue #5, "activar = autorizar" vale solo mientras el agente está ON): revoca la política de sus
+        // corridas en vuelo (cualquier escritura posterior se rechaza), cancela su llamada al LLM y descarta sus corridas
+        // diferidas/encoladas. NO revierte lo que ya aplicó (los cambios ya hechos quedan; se deshacen con el historial
+        // de GeneXus). Best-effort con log; nunca debe tumbar el comando.
+        private void OnAgentDisabled(string agentName)
+        {
+            try
+            {
+                foreach (var kv in _agentRunHandles.ToArray())
+                {
+                    var h = kv.Value;
+                    if (h?.Context == null || !string.Equals(h.Context.AgentName, agentName, StringComparison.OrdinalIgnoreCase)) continue;
+                    h.Context.Revoke();
+                    var cancelled = false;
+                    try { cancelled = h.Client != null && h.Client.CancelRun(h.CurrentSessionId); }
+                    catch (Exception ex) { Log.Warn($"[GxBrain] /agent off: CancelRun('{h.CurrentSessionId}') falló: {ex.Message}"); }
+                    Log.Info($"[GxBrain] /agent off: agente '{agentName}' desactivado con corrida en vuelo sobre {h.Context.ObjectType}:{h.Context.ObjectName} — política revocada, LLM cancelado={cancelled}.");
+                }
+
+                var removedCoord = _coord.RemoveDeferredFor(agentName);
+                var removedAwaiting = 0;
+                lock (_agentStateLock)
+                {
+                    foreach (var key in _agentsAwaitingObjectUnlock.Keys.ToList())
+                    {
+                        removedAwaiting += _agentsAwaitingObjectUnlock[key].RemoveAll(d => string.Equals(d.Agent?.Name, agentName, StringComparison.OrdinalIgnoreCase));
+                        if (_agentsAwaitingObjectUnlock[key].Count == 0) _agentsAwaitingObjectUnlock.Remove(key);
+                    }
+                }
+                if (removedCoord + removedAwaiting > 0)
+                    Log.Info($"[GxBrain] /agent off: agente '{agentName}': {removedCoord + removedAwaiting} corrida(s) diferida(s)/encolada(s) descartada(s).");
+            }
+            catch (Exception ex) { Log.Warn($"[GxBrain] OnAgentDisabled('{agentName}'): {ex.Message}"); }
         }
 
         // Tabla HTML de agentes con estado ON/OFF — usada por /agent list y como resumen al final
@@ -156,7 +195,7 @@ namespace GxBrain.Nexus.Plugin
                     Agents = manualAgents,
                     Scope = string.IsNullOrWhiteSpace(scope) ? "kb" : scope
                 };
-                return "<b>Seleccioná el agente manual a ejecutar:</b><br><br>" +
+                return "<b>Selecciona el agente manual a ejecutar:</b><br><br>" +
                     BuildAgentRunPickerHtml(manualAgents) +
                     "<br>Ingresá el número del agente (1 a " + manualAgents.Count + ").";
             }

@@ -12,7 +12,7 @@ Activar cuando el usuario pide:
 - "mejores prácticas de arquitectura visual para..."
 
 ## RAG de referencia
-Leer antes de actuar: `knowledge/rag/genexus-design-principles-rag.md`
+Contenido autocontenido en este skill (no existe RAG propio): consultar los principios y tablas de abajo.
 
 ## Descripción
 Skill de consulta. Guía el razonamiento del agente antes de crear o modificar WebPanels, Panels y layouts. No ejecuta tools de modificación directamente.

@@ -15,15 +15,15 @@ Activar cuando el usuario pide:
 ## Secuencia de herramientas
 
 ### Caso: Crear Dashboard nuevo
-1. `check_object_exists` (name, type: Dashboard) — abortar si ya existe
-2. `create_object` (name, type: Dashboard, folder)
-3. `update_object_property` — configurar Name y Description
-4. `update_object_property` — configurar widget DataSource por cada widget requerido
+1. `check_object_exists` (objectName, objectType: Dashboard) — abortar si ya existe
+2. `create_object` (objectName, objectType: Dashboard, description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
+3. `update_object_property` (objectName, propertyName, propertyValue) — configurar Description
+4. `update_object_property` (objectName, propertyName, propertyValue) — configurar widget DataSource por cada widget requerido
 
 ### Caso: Modificar Dashboard existente
-1. `check_object_exists` (name, type: Dashboard) — confirmar existencia
-2. `get_object_properties` — leer configuración actual
-3. `update_object_property` — actualizar propiedades de widgets o filtros
+1. `check_object_exists` (objectName, objectType: Dashboard) — confirmar existencia
+2. `get_object_properties` (objectName, objectType) — leer configuración actual
+3. `update_object_property` (objectName, propertyName, propertyValue) — actualizar propiedades de widgets o filtros
 
 ## Restricciones críticas
 - Dashboard NO tiene SourcePart, EventsPart, RulesPart ni VariablesPart

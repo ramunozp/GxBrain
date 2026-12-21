@@ -14,30 +14,30 @@ Activar cuando el usuario pide:
 ## Secuencia de herramientas
 
 ### Caso: Crear MasterPage nueva
-1. `check_object_exists` — verificar que no exista
-2. `create_object` (name, type=MasterPage, folder)
+1. `check_object_exists` (objectName, objectType="MasterPage") — verificar que no exista
+2. `create_object` (objectName, objectType="MasterPage", description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType="MasterPage", targetFolder)
 3. `get_variables_part` — revisar variables del layout
-4. `add_variable` — agregar variables globales (usuario, sesión, etc.)
+4. `add_variable` (objectName, variableName, dataType, length, description, columnTitle) — agregar variables globales (usuario, sesión, etc.)
 5. `get_events_part` — verificar presencia de evento Start
-6. `set_part_content` (events) — escribir Start con inicialización de menú/sesión
+6. `set_part_content` (objectName, objectType="MasterPage", partName="EventsPart", content) — escribir Start con inicialización de menú/sesión (solo si aún no hay eventos; si los hay, usar `add_event`)
 7. `get_rules_part` — verificar reglas globales si aplica
-8. `set_part_content` (rules) — definir reglas globales si corresponde
+8. `set_part_content` (objectName, objectType="MasterPage", partName="RulesPart", content) — definir reglas globales si corresponde (sobrescribe el part; para sumar una regla usar `add_rule` (objectName, objectType, rule))
 
 ### Caso: Agregar evento a MasterPage existente
 1. `check_object_exists`
 2. `get_events_part` — leer eventos actuales
-3. `add_event` — agregar evento SIN borrar los existentes
+3. `add_event` (objectName, objectType="MasterPage", eventName, eventCode) — agregar evento SIN borrar los existentes
 
 ### Caso: Agregar variable global
 1. `check_object_exists`
 2. `get_variables_part`
-3. `add_variable`
+3. `add_variable` (objectName, variableName, dataType, length, description, columnTitle)
 
 ### Caso: Asignar MasterPage a WebPanel
-1. `check_object_exists` (MasterPage)
-2. `check_object_exists` (WebPanel destino)
-3. `get_object_properties` (WebPanel)
-4. `update_object_property` — asignar propiedad MasterPage al WebPanel
+1. `check_object_exists` (objectName, objectType="MasterPage")
+2. `check_object_exists` (objectName, objectType="WebPanel") — WebPanel destino
+3. `get_object_properties` (objectName, objectType="WebPanel")
+4. `update_object_property` (objectName=<WebPanel>, objectType="WebPanel", propertyName="MasterPage", propertyValue=<nombre de la MasterPage>)
 
 ## Restricciones críticas
 - R1: Debe tener al menos un `ContentPlaceHolder` — sin él las páginas hijas no pueden insertar contenido

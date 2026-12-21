@@ -118,4 +118,3 @@ Corrección: aplicar el patrón canónico (`new()` + todas las propiedades + `.A
 
 ## Referencias
 - Fuente oficial: `nexa/references/object-structured-data-type.md`
-- Skill TDD: `skills-templates/skills/sdt_standard.md`

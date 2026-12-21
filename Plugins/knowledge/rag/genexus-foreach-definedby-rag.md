@@ -77,7 +77,7 @@ sobre agregar `defined by` de más, comparadas contra `defined by` (corregido �
 experimento de la comunidad, no de documentación oficial de GeneXus, verificar si se necesita
 precisión mayor):
 
-**ATENCIÓN: el nombre que va después de `For Each` SIEMPRE es el de la Transaction (`<Transaction>` o `<Transaction>.<Nivel>`), NUNCA el nombre físico de tabla en BD.** Las tools como `find_attribute_usage` y `get_transaction_levels` devuelven campos como `table` o `associatedTable` que contienen el nombre físico de la tabla (ej. `InvoiceLine`, `AsignacionViajeEntregas`) — esos valores NO son válidos para `For Each` y GeneXus los rechazará con el error `'<tableName>' is not a transaction or transaction level`. Usá siempre el nombre de Transaction y, para subniveles, la notación con punto separando Transaction y LevelName.
+**ATENCIÓN: el nombre que va después de `For Each` SIEMPRE es el de la Transaction (`<Transaction>` o `<Transaction>.<Nivel>`), NUNCA el nombre físico de tabla en BD.** Las tools como `find_attribute_usage` y `get_transaction_levels` devuelven campos como `table` o `associatedTable` que contienen el nombre físico de la tabla (ej. `InvoiceLine`, `AsignacionViajeEntregas`) — esos valores NO son válidos para `For Each` y GeneXus los rechazará con el error `'<tableName>' is not a transaction or transaction level`. Usa siempre el nombre de Transaction y, para subniveles, la notación con punto separando Transaction y LevelName.
 - Ventaja: la intención del código es explícita (no depende de que existan atributos puntuales que
   ancorren la tabla sin ambigüedad).
 - Desventaja real de `BaseTrn`, no de `defined by`: al nombrar la transacción directamente, el

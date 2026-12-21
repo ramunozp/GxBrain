@@ -1,16 +1,23 @@
-﻿<!-- creado por RAMP -->
+<!-- creado por RAMP -->
 # ExternalObject RAG — GeneXus
 
 ## Definición
-Wrapper de librerías externas para GeneXus.
+Un `External Object` (EO) es un envoltorio que expone funcionalidad implementada fuera de la KB (librerías .NET, Java, APIs nativas) para usarla como cualquier objeto GeneXus.
 
-## Sintaxis
-```genexus
-ExternalObject <Nombre>
-  Method <nombre>(<tipo>) returns <tipo>
-```
+## Modelo (regiones)
+- **GenericTypes**: tipos genéricos reutilizables por las firmas (`ValidTypes`, `AllowCollection`, `DefaultType`).
+- **ExternalProperties**: miembros de lectura/escritura (`PropertyType`: Read, Write, ReadWrite; `IsStatic`; `Type`).
+- **ExternalMethods**: operaciones (`Type` de retorno, `IsStatic`, parámetros con `AccessType` In/Out/InOut y `Type`).
+- **ExternalEvents**: notificaciones que levanta el componente externo.
 
-## Reglas TDD
-- Métodos, propiedades o eventos definidos
-- Tipos compatibles con GeneXus
-- Librería externa referenciada
+## Mapeo nativo
+Cada miembro puede declarar el nombre/tipo externo por plataforma: `NetFrameworkExternalName/Type`, `NetExternalName/Type`, `JavaExternalName/Type`.
+
+## Reglas
+- Propiedades para estado liviano; métodos para operaciones con efectos o validación.
+- Mantener estables los nombres de tipos genéricos (las firmas dependen de ellos).
+- Los tipos expuestos deben ser compatibles con tipos de datos GeneXus.
+- Herramienta: `add_external_method` agrega un método a un External Object.
+
+## Fuente
+Nexa `object-external-object.md`.

@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Artech.Architecture.Common.Objects;
+using Artech.Genexus.Common;
+using Artech.Genexus.Common.CustomTypes;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
@@ -14,7 +17,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
 
         public override string Description =>
             "Obtiene las variables declaradas en un objeto GeneXus (VariablesPart). " +
-            "Retorna nombre, tipo de dato, longitud y si está basada en un Domain o Atributo. " +
+            "Retorna nombre, descripción, tipo de dato, longitud y si está basada en un Domain o Atributo. " +
             "Aplica a: Procedure, DataProvider, Transaction, WebPanel, Panel, Report, MasterPage, BC, DataSelector.";
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
@@ -63,12 +66,22 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (vp == null)
                     return ToolResult.Ok(new { objectName = name, objectType = type, variables = new object[0] });
 
-                var variables = vp.Variables.Select(v => new
+                var variables = vp.Variables.Select(v =>
                 {
-                    name             = v.Name,
-                    dataType         = v.Type.ToString(),
-                    length           = v.Length,
-                    basedOnAttribute = v.AttributeBasedOn?.Name
+                    ResolveCustomType(model, v, out var typeName, out var typeModule);
+                    return new
+                    {
+                        name             = v.Name,
+                        description      = v.Description,
+                        dataType         = v.Type.ToString(),
+                        length           = v.Length,
+                        basedOnAttribute = v.AttributeBasedOn?.Name,
+                        isCollection     = v.IsCollection,
+                        // Solo SDT / External Object / tipos de usuario y similares (null si es primitivo).
+                        typeName         = typeName,
+                        sdtName          = v.Type == eDBType.GX_SDT ? typeName : null,
+                        typeModule       = typeModule
+                    };
                 }).ToList();
 
                 return ToolResult.Ok(new { objectName = name, objectType = type, variables });
@@ -77,6 +90,29 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             {
                 Log.Error($"Error en get_variables_part de '{type}:{name}'.", ex);
                 throw;
+            }
+        }
+
+        // Nombre y módulo del tipo personalizado (SDT, External Object, tipo de usuario...). API verificada por
+        // reflexión: Variable.GetPropertyValue<AttCustomType>("ATTCUSTOMTYPE") (la propiedad CustomType es privada),
+        // AttCustomType.Guid / GetDescription(KBModel) / GetEntityKey(KBModel, AttCustomType), KBObject.Get(KBModel, EntityKey).Module.
+        private void ResolveCustomType(KBModel model, Variable v, out string typeName, out string typeModule)
+        {
+            typeName = null;
+            typeModule = null;
+            try
+            {
+                var ct = v.GetPropertyValue<AttCustomType>("ATTCUSTOMTYPE");
+                if (ct == null || string.IsNullOrEmpty(ct.Guid)) return;
+                var desc = ct.GetDescription(model);
+                typeName = string.IsNullOrWhiteSpace(desc) ? null : desc;
+                var key = AttCustomType.GetEntityKey(model, ct);
+                if (key != null)
+                    typeModule = KBObject.Get(model, key)?.Module?.Name;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"get_variables_part: no se pudo resolver el tipo de '&{v?.Name}': {ex.Message}");
             }
         }
     }

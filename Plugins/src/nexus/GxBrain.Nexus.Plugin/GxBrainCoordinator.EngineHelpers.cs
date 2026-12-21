@@ -10,6 +10,7 @@ using GxBrain.Core.CodeHunks;
 using GxBrain.Core.Validation;
 using GxBrain.Core.Localization;
 using GxBrain.Logging;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Panel;
 using GxBrain.Nexus.Tools.Context;
 using GxBrain.Nexus.Tools.Infrastructure;
@@ -95,7 +96,7 @@ namespace GxBrain.Nexus.Plugin
             // ── Sin cuota / sin saldo ─────────────────────────────────────────────
             if (Has("429", "quota", "insufficient", "credit", "balance", "billing",
                     "rate limit", "rate_limit", "exceeded", "out of",
-                    "saldo", "tokens disponibles", "verificá si tenés"))
+                    "saldo", "tokens disponibles", "verifica si tienes"))
             {
                 return isFree ? Msg.QuotaFree(language, m) : Msg.QuotaPaid(language, m);
             }
@@ -134,44 +135,41 @@ namespace GxBrain.Nexus.Plugin
         // Ejecutor de UNA tool de escritura suelta (fallback: el LLM la llamó directo sin pasar por apply_plan).
         // CREATE → ejecuta directo (sin diff). MODIFY/DELETE → acumula en _pendingBatch para mostrar UN solo diff
         // cuando se llame FlushPendingBatch() (antes de la próxima lectura o nuevo prompt).
+        // Sobrecarga de 3 parámetros (chat/terminal, sin política de agente): es la que se pasa como delegado al
+        // servidor MCP compartido (un grupo de métodos con parámetro opcional no es convertible a Func de 3 args).
         private ToolResult ExecuteWriteAction(string name, System.Collections.Generic.Dictionary<string, object> args, SessionContext session)
+            => ExecuteWriteAction(name, args, session, null);
+
+        private ToolResult ExecuteWriteAction(string name, System.Collections.Generic.Dictionary<string, object> args, SessionContext session, AgentWriteContext agentCtx)
         {
             try
             {
                 var tool   = ToolNameNormalizer.Normalize(name);
                 var action = new ToolCallEntry { Tool = tool, Parameters = args ?? new System.Collections.Generic.Dictionary<string, object>() };
 
-                // Mientras un agente autónomo de fondo esté corriendo SOBRE ESTE OBJETO
-                // (_activeBackgroundAgentByObject, clave AgentKeyOf(objectType, objectName) — mismo
-                // criterio por objeto que el semáforo de la Tarea 3), filtrar y atribuir CUALQUIER
-                // llamada de escritura en vivo — el modelo en modo kb-agent tiene acceso MCP directo a
-                // todo el catálogo, no solo a lo que puse en su lista de tools "oficial" (AgentWriteTools
-                // solo restringe la vía de 'actions' JSON, no esto). Bug real, reproducido 2026-07-22: el
-                // agente llamó suggest_code_hunks EN VIVO con un agentName inventado ("db-agent"); en
-                // teoría podría haber llamado set_part_content igual de en vivo, saltándose "los agentes
-                // nunca activan código".
-                // Alcance por objeto, no global (corrección 2026-07-23 sobre el rechazo del Code
-                // Reviewer): el ÚNICO McpHttpServer del Coordinator recibe llamadas en vivo tanto del
-                // chat interactivo como de _agentLlmClient (proceso opencode-serve dedicado, compartido
-                // por TODAS las corridas de agente); la llamada entrante no tiene ninguna relación de
-                // hilo/tarea con el hilo que arrancó RunAgentCore, así que la correlación no puede ser
-                // por ThreadLocal/AsyncLocal — se hace por el objectType/objectName que trae la propia
-                // llamada, contra la clave que el agente activo registró para SU objeto. Esto evita que
-                // el freno se desactive por el `finally` de OTRO agente terminando sobre un objeto
-                // distinto, y evita también bloquear escrituras legítimas del chat sobre objetos donde
-                // no hay ningún agente corriendo.
-                var writeObjKey = AgentKeyOf(GetParam(action, "objectType"), GetParam(action, "objectName"));
-                _activeBackgroundAgentByObject.TryGetValue(writeObjKey, out var activeAgent);
-                if (activeAgent != null)
+                // Política de escritura de agentes (issue #5, AgentWritePolicy = única fuente de verdad).
+                // agentCtx != null solo cuando la llamada llega por el servidor MCP DEDICADO de una corrida de
+                // agente (o por una acción final de agente): el contexto lleva el objeto que disparó al agente,
+                // así que se verifica contra ESE objeto y no contra el que traiga la llamada (antes la guarda
+                // buscaba la clave del objeto de la llamada en _activeBackgroundAgentByObject, y una escritura
+                // sobre OTRO objeto no coincidía con ninguna clave y pasaba sin filtro). Las llamadas del chat
+                // llegan con agentCtx == null y NO se filtran por esta política. El servidor ya evaluó la
+                // política; se repite aquí como defensa en profundidad para cualquier otro llamador.
+                if (agentCtx != null)
                 {
-                    var isSuggestHunks = string.Equals(tool, "suggest_code_hunks", StringComparison.OrdinalIgnoreCase);
-                    if (!isSuggestHunks && !AgentLiveSafeNonCodeTools.Contains(tool))
+                    var kind = AgentWritePolicy.Classify(_toolsWrapper, tool);
+                    var decision = AgentWritePolicy.Evaluate(tool, action.Parameters, agentCtx, kind, AgentCallPath.LiveMcp);
+                    if (!decision.Allowed)
                     {
-                        Log.Warn($"[GxBrain] Agente '{activeAgent}' intentó llamar '{tool}' en vivo — bloqueado, los agentes de fondo solo pueden proponer código vía suggest_code_hunks.");
-                        return ToolResult.Fail($"Los agentes autónomos de fondo no pueden usar '{tool}' — usá suggest_code_hunks para proponer código.");
+                        Log.Warn($"[GxBrain] Agente '{agentCtx.AgentName}' intentó '{tool}' en vivo — bloqueado: {decision.Reason}");
+                        return ToolResult.Fail($"El agente '{agentCtx.AgentName}' no puede usar '{tool}': {decision.Reason}");
                     }
-                    if (isSuggestHunks)
-                        action.Parameters["agentName"] = activeAgent; // ignora lo que haya puesto el modelo, fuerza la atribución real
+                    // Destino y atribución forzados desde el contexto real (ignora lo que haya puesto el modelo):
+                    // la clave del batch ("tipo:nombre") coincide con la que usa FlushPendingBatchForObject.
+                    action.Parameters["objectName"] = agentCtx.ObjectName;
+                    action.Parameters["objectType"] = agentCtx.ObjectType;
+                    if (string.Equals(tool, "suggest_code_hunks", StringComparison.OrdinalIgnoreCase))
+                        action.Parameters["agentName"] = agentCtx.AgentName;
                 }
 
                 // table_manage_index con action='list' es de solo LECTURA (no crea ni borra ningún
@@ -198,7 +196,7 @@ namespace GxBrain.Nexus.Plugin
                 // objeto seguía en la KB. restore_object además NUNCA debe pasar por ValidateAndCorrect
                 // (DryRun fuerte): no es código a validar, y DryRunEngine la ejecutaba de verdad contra el
                 // objeto temporal, restaurando basura de la papelera por error (bug aparte, ver
-                // DryRunEngine.cs) — va directo a ApplyPlanCore sin pasar por acá.
+                // DryRunEngine.cs) — va directo a ApplyPlanCore sin pasar por aquí.
                 if (string.Equals(tool, "delete_object", StringComparison.OrdinalIgnoreCase))
                 {
                     var single = new System.Collections.Generic.List<ToolCallEntry> { action };
@@ -298,9 +296,9 @@ namespace GxBrain.Nexus.Plugin
                 // objetos existentes que solo se modifican. Cada grupo se aplica según SU propio isCreate:
                 // si el grupo trae create_object, va directo (sin diff, atómico con todo lo que lo arma);
                 // si no, va por el camino de diff de siempre. Antes se pasaba isCreate=false fijo para
-                // TODO el batch — un create_object que llegara acá (tool suelta, sin validate_plan) se
+                // TODO el batch — un create_object que llegara aquí (tool suelta, sin validate_plan) se
                 // intentaba diffear como si el objeto ya existiera.
-                // Antes se descartaba el ToolResult de ApplyPlanCore acá — un rechazo/fallo (ej. un
+                // Antes se descartaba el ToolResult de ApplyPlanCore aquí — un rechazo/fallo (ej. un
                 // delete_object cuyo diff el usuario rechazó, o un DryRun fuerte que falló al aplicar)
                 // quedaba silencioso: este log decía "batch ejecutado" igual, sin que nadie —ni el log,
                 // ni el chat— se enterara de que en realidad no pasó nada. Bug real, reproducido con un
@@ -340,6 +338,19 @@ namespace GxBrain.Nexus.Plugin
             }
         }
 
+        // Descarta (sin aplicar) lo acumulado en el batch para un objeto — usado cuando el agente que lo propuso
+        // fue desactivado con /agent off durante su corrida (issue #5).
+        private void DiscardPendingBatchForObject(string objType, string objName)
+        {
+            try
+            {
+                var objKey = (objType ?? "?") + ":" + (objName ?? "?");
+                if (_pendingBatch != null && _pendingBatch.TryRemove(objKey, out var discarded) && discarded != null)
+                    Log.Info($"[GxBrain] DiscardPendingBatchForObject('{objKey}'): {discarded.Count} acción(es) descartada(s).");
+            }
+            catch (Exception ex) { Log.Warn($"[GxBrain] DiscardPendingBatchForObject: {ex.Message}"); }
+        }
+
         // Variante de FlushPendingBatch ACOTADA a un solo objeto — usada por RunAgentCore justo
         // después de que el agente termina su Run(): el modelo llama suggest_code_hunks EN VIVO
         // durante su razonamiento (vía MCP, no en el JSON de 'actions'), queda acumulada en
@@ -348,12 +359,11 @@ namespace GxBrain.Nexus.Plugin
         // por ApplyPlanCore/diff), esta va DIRECTO a _execEngine.Execute — un agente nunca debe abrir
         // una ventana de diff (regla del proyecto), y solo se saca del batch la entrada de ESTE
         // objeto puntual, sin tocar lo que el usuario tenga pendiente en su propio chat en paralelo.
-        private (bool Applied, bool Attempted, int ActionCount, System.Collections.Generic.List<ToolCallEntry> Actions, string Error)
-            FlushPendingBatchForObject(string objType, string objName)
+        private AgentFlushResult FlushPendingBatchForObject(string objType, string objName)
         {
             var objKey = (objType ?? "?") + ":" + (objName ?? "?");
             if (_pendingBatch == null || !_pendingBatch.TryRemove(objKey, out var actions) || actions == null || actions.Count == 0)
-                return (false, false, 0, null, null);
+                return AgentFlushResult.Empty();
 
             // MISMO guard atómico que FlushPendingBatch (D3/C5, _batchFlushInProgress) — si otra
             // corrección de Sentinel ya está en curso (de este método o del general), no se anida un
@@ -364,7 +374,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 Log.Info($"[GxBrain] FlushPendingBatchForObject('{objKey}'): ya hay un flush en curso — se reencola sin procesar ahora.");
                 _pendingBatch.AddOrUpdate(objKey, actions, (k, existing) => { existing.AddRange(actions); return existing; });
-                return (false, true, 0, actions, "otro flush/corrección en curso");
+                return AgentFlushResult.AllWith(actions, AgentActionOutcome.Requeued, AgentFlushResult.BusyReason);
             }
             try
             {
@@ -377,7 +387,7 @@ namespace GxBrain.Nexus.Plugin
             }
         }
 
-        private (bool Applied, bool Attempted, int ActionCount, System.Collections.Generic.List<ToolCallEntry> Actions, string Error)
+        private AgentFlushResult
             FlushPendingBatchForObjectCore(string objKey, System.Collections.Generic.List<ToolCallEntry> actions)
         {
             Log.Info($"[GxBrain] FlushPendingBatchForObject: {actions.Count} acción(es) para '{objKey}'.");
@@ -385,7 +395,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 // Validar código descomentado de suggest_code_hunks ANTES del DryRun.
                 // El DryRun recibe el código YA comentado (// New, // For Each) → el parser de
-                // GeneXus no ve comandos reales → no detecta errores. Validamos acá con el
+                // GeneXus no ve comandos reales → no detecta errores. Validamos aquí con el
                 // contenido ACTIVO hipotético (descomentado) vía AgentCodeDomainValidator
                 // (R2: New en Transaction, R3: For Each en Transaction, R4: eventos inválidos).
                 foreach (var a in actions)
@@ -417,7 +427,7 @@ namespace GxBrain.Nexus.Plugin
                         {
                             var violationMsg = string.Join(" | ", domainViolations);
                             Log.Warn($"[GxBrain] FlushPendingBatchForObject('{objKey}'): suggest_code_hunks rechazado por AgentCodeDomainValidator. {violationMsg}");
-                            return (false, true, 0, actions, violationMsg);
+                            return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, violationMsg);
                         }
 
                         // Pedido explícito del usuario (2026-07-29, bug real reproducido: un agente
@@ -430,7 +440,7 @@ namespace GxBrain.Nexus.Plugin
                         // inerte — nunca llega a compilar el codigo real, nunca detecta el error.
                         // Mismo mecanismo que ValidateAgentProposedCode ya usa para el camino de
                         // 'resp.Actions' (parser REAL de GeneXus vía validate_part_syntax, en memoria,
-                        // sin grabar nada) — acá faltaba para el camino de suggest_code_hunks EN VIVO.
+                        // sin grabar nada) — aquí faltaba para el camino de suggest_code_hunks EN VIVO.
                         // Regla del usuario: si el agente es 'commented: true', el DryRun DEBE validar
                         // el codigo SIN comentar primero; solo si es valido se comenta e inserta.
                         if (_toolsWrapper != null && !string.IsNullOrWhiteSpace(actionObjName))
@@ -455,7 +465,7 @@ namespace GxBrain.Nexus.Plugin
                                         ?? new List<string>();
                                     var detail = errorTexts.Count > 0 ? string.Join("; ", errorTexts) : (jObj.Value<string>("errorText") ?? "sintaxis inválida");
                                     Log.Warn($"[GxBrain] FlushPendingBatchForObject('{objKey}'): suggest_code_hunks rechazado por el parser real de GeneXus. {detail}");
-                                    return (false, true, 0, actions, detail);
+                                    return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, detail);
                                 }
                             }
                             else if (syntaxResult?.Success == false)
@@ -474,32 +484,32 @@ namespace GxBrain.Nexus.Plugin
                 if (validated == null || validated.Count == 0)
                 {
                     Log.Warn($"[GxBrain] FlushPendingBatchForObject('{objKey}'): no pasó DryRun+Sentinel. {explanation}");
-                    return (false, true, 0, actions, explanation);
+                    return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed,
+                        string.IsNullOrWhiteSpace(explanation) ? "no pasó la validación (DryRun/Sentinel)" : explanation);
                 }
                 if (_execEngine == null)
-                    return (false, true, 0, actions, "ExecutionEngine no disponible");
+                    return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, "ExecutionEngine no disponible");
 
                 var exec = _execEngine.Execute(_session, validated);
                 if (!exec.Success)
                 {
                     Log.Warn($"[GxBrain] FlushPendingBatchForObject('{objKey}'): ejecución falló: {exec.Error}");
-                    return (false, true, 0, actions, exec.Error);
+                    return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, exec.Error ?? "error desconocido al ejecutar");
                 }
 
-                if (!ExecResultAppliedSomething(exec))
-                {
-                    // Todo lo que se intentó aplicar ya estaba (ej. suggest_code_hunks con
-                    // hunksApplied=0 — duplicado de otra corrida) — no es error, no hay nada nuevo.
+                // Resultado POR ACCIÓN (issue #10): lo ejecutado se clasifica en aplicada / no-op
+                // (duplicada, suggest_code_hunks con hunksApplied=0); lo que el original traía y no
+                // sobrevivió a la validación queda como descartada. Así el llamador sigue con el resto
+                // de las acciones en lugar de salir antes.
+                var result = AgentFlushResult.FromExecution(actions, validated, exec);
+                if (!result.Applied)
                     Log.Info($"[GxBrain] FlushPendingBatchForObject('{objKey}'): ejecutó sin error pero no aplicó nada nuevo (duplicado).");
-                    return (false, true, validated.Count, actions, null);
-                }
-
-                return (true, false, validated.Count, validated, null);
+                return result;
             }
             catch (Exception ex)
             {
                 Log.Error($"[GxBrain] FlushPendingBatchForObject('{objKey}').", ex);
-                return (false, true, 0, actions, ex.Message);
+                return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, ex.Message);
             }
         }
 

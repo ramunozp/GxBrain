@@ -16,14 +16,14 @@ Leer antes de actuar: `knowledge/rag/genexus-attribute-rag.md`
 
 ### Caso: Crear atributo nuevo en la KB
 1. `check_object_exists` (objectName, objectType: "Attribute") → si existe, ir al caso Modificar
-2. `create_object` (name, type: "Attribute")
-3. `update_object_property` (name: DataType o Domain, value: tipo base o nombre de dominio existente)
-4. Si corresponde: `update_object_property` (name: Length / Decimals / Description)
+2. `create_object` (objectName, objectType: "Attribute", description)
+3. `update_object_property` (objectName, propertyName: DataType o Domain, propertyValue: tipo base o nombre de dominio existente)
+4. Si corresponde: `update_object_property` (objectName, propertyName: Length / Decimals / Description, propertyValue)
 
 ### Caso: Agregar atributo existente a una Transaction
 1. `check_object_exists` (objectName: nombre de la Transaction, objectType: "Transaction") → verificar que la Transaction existe
 2. `check_object_exists` (objectName: nombre del atributo, objectType: "Attribute") → verificar que el atributo existe en la KB
-3. `add_transaction_attribute` (transactionName, attributeName, position)
+3. `add_transaction_attribute` (objectName: nombre de la Transaction, objectType: "Transaction", attributeName, dataType/length/decimals si aplica, description, columnTitle)
 
 ### Caso: Modificar atributo existente
 1. `check_object_exists` (objectName, objectType: "Attribute") → confirmar existencia

@@ -27,7 +27,7 @@ namespace GxBrain.Core.Models
         /// amplio puede explicar cómo construir bien ese tipo de objeto.</summary>
         Create,
 
-        /// <summary>Eliminar lógica u objeto. Sin poda: las relaciones son MÁS importantes acá
+        /// <summary>Eliminar lógica u objeto. Sin poda: las relaciones son MÁS importantes aquí
         /// (detectar impacto en quién depende de lo que se borra), no menos.</summary>
         Delete,
 

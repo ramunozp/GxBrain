@@ -14,9 +14,9 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear Stencil nuevo
 1. `check_object_exists` — verificar que no exista
-2. `create_object` (name, type=Stencil, folder)
+2. `create_object` (objectName, objectType=Stencil, description) → carpeta: `move_object_to_folder` (targetFolder)
 3. `get_object_properties` — revisar propiedades base del Stencil
-4. `update_object_property` — configurar propiedades visuales y de comportamiento
+4. `update_object_property` (propertyName, propertyValue) — configurar propiedades visuales y de comportamiento
 
 ### Caso: Consultar o modificar propiedad de Stencil existente
 1. `check_object_exists`

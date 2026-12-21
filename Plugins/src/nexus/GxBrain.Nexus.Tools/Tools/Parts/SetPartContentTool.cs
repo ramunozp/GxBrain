@@ -25,7 +25,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Required("objectName", "string", "Nombre del objeto a modificar"),
             Optional("objectType", "string", "Tipo del objeto GeneXus. Si se omite, se auto-detecta.", null),
             Required("partName",   "string",
-                "Part a modificar: SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart"),
+                "Part a modificar: SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart, DocumentationPart"),
             Required("content",    "string",
                 "Nuevo contenido completo del Part (texto GeneXus)")
         );
@@ -52,12 +52,12 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             }
             sb.AppendLine();
             sb.AppendLine("GUÍA DE CORRECCIÓN:");
-            sb.AppendLine("- El error de validación puede estar en CUALQUIER Part del objeto, no solo en la que editás.");
+            sb.AppendLine("- El error de validación puede estar en CUALQUIER Part del objeto, no solo en la que editas.");
             sb.AppendLine("  REGLAS OBLIGATORIAS:");
             sb.AppendLine("  1. Re-leer VariablesPart con get_variables_part — variables mal definidas son causa común.");
             sb.AppendLine("  2. Si el código usa SDT colección: NUNCA usar ':='. Patrón:&Item = new() → &Item.Prop = valor → &Coleccion.Add(&Item).");
             sb.AppendLine("  3. Verificar que todas las variables referenciadas estén declaradas en el objeto.");
-            sb.AppendLine("  4. Si el error dice 'Invalid attribute' (u otro nombre de atributo/campo desconocido): ese atributo NO EXISTE en esa tabla, punto. NO lo reescribas igual ni con un nombre parecido por memoria o suposición — volvé a llamar a get_transaction_attributes/get_variables_part de esa tabla ANTES de reintentar y usá EXCLUSIVAMENTE los nombres que aparecen tal cual en esa respuesta.");
+            sb.AppendLine("  4. Si el error dice 'Invalid attribute' (u otro nombre de atributo/campo desconocido): ese atributo NO EXISTE en esa tabla, punto. NO lo reescribas igual ni con un nombre parecido por memoria o suposición — vuelve a llamar a get_transaction_attributes/get_variables_part de esa tabla ANTES de reintentar y usa EXCLUSIVAMENTE los nombres que aparecen tal cual en esa respuesta.");
             sb.AppendLine("  5. Tras corregir, SIEMPRE re-leer las Parts involucradas antes de re-intentar set_part_content.");
             return sb.ToString().TrimEnd();
         }
@@ -127,8 +127,20 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                             return ToolResult.Fail($"'{type}:{name}' no es un objeto API.");
                         apiObj.ServiceGroupSource.Source = content;
                         break;
+                    case GxPart.Documentation:
+                    {
+                        // DocumentationPart.Content es de solo lectura en el SDK; el texto se
+                        // escribe en su WikiPage (Page.Content tiene setter; EditableContent está obsoleto).
+                        var docPart = obj.Parts.Get<DocumentationPart>();
+                        if (docPart == null)
+                            return ToolResult.Fail($"'{type}:{name}' no expone DocumentationPart en este SDK.");
+                        if (docPart.Page == null)
+                            return ToolResult.Fail($"'{type}:{name}': DocumentationPart sin página wiki asociada, no se puede escribir.");
+                        docPart.Page.Content = content;
+                        break;
+                    }
                     default:
-                        return ToolResult.Fail($"set_part_content para '{part}' no está soportado. Solo: SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart.");
+                        return ToolResult.Fail($"set_part_content para '{part}' no está soportado. Solo: SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart, DocumentationPart.");
                 }
 
                 obj.Save();

@@ -145,7 +145,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Chunking
                 : string.Join("\n", lines.Skip(startLine - 1).Take(endLine - startLine + 1));
 
             var prompt =
-                "Sos un generador de código GeneXus acotado a UN bloque puntual de un archivo mucho más " +
+                "Eres un generador de código GeneXus acotado a UN bloque puntual de un archivo mucho más " +
                 "grande. NO ves el archivo completo — solo el fragmento de abajo. Tu única tarea es " +
                 "devolver el código NUEVO de ese bloque puntual.\n\n" +
                 "Pedido original del usuario:\n" + userRequest + "\n\n" +
@@ -154,14 +154,14 @@ namespace GxBrain.Nexus.Plugin.Mcp.Chunking
                 before + "\n\n" +
                 (isInsertion
                     ? "[PUNTO_DE_INSERCIÓN — el código que generes se va a insertar DESPUÉS de los antecedentes de arriba y ANTES de los siguientes]\n"
-                    : "[BLOQUE_A_MODIFICAR — reemplazalo entero por tu versión nueva]\n" + blockText + "\n\n") +
+                    : "[BLOQUE_A_MODIFICAR — reemplázalo entero por tu versión nueva]\n" + blockText + "\n\n") +
                 "[ANTECEDENTES_SOLO_LECTURA — líneas SIGUIENTES, NUNCA las repitas en tu respuesta]\n" +
                 after + "\n\n" +
                 "IMPORTANTE: los antecedentes son SOLO para que entiendas variables globales, ciclos " +
                 "abiertos o contexto circundante — NUNCA los repitas ni los modifiques en tu respuesta. " +
-                "Devolvé ÚNICAMENTE el código nuevo de " + (isInsertion ? "la inserción" : "el bloque") +
+                "Devuelve ÚNICAMENTE el código nuevo de " + (isInsertion ? "la inserción" : "el bloque") +
                 ", envuelto EXACTAMENTE así, sin texto antes ni después:\n" +
-                "<<<BLOQUE_NUEVO>>>\n(tu código acá)\n<<<FIN_BLOQUE_NUEVO>>>";
+                "<<<BLOQUE_NUEVO>>>\n(tu código aquí)\n<<<FIN_BLOQUE_NUEVO>>>";
 
             var opts = new LlmRunOptions
             {

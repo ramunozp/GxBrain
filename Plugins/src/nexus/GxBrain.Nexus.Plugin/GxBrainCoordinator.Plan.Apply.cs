@@ -100,7 +100,7 @@ namespace GxBrain.Nexus.Plugin
         }
 
         // El modelo devolvió validate_plan / apply_plan como acción del envelope. RESUELVE las acciones YA
-        // VALIDADAS para mostrarlas en el chat con botones (NO aplica acá; aplica HandleApprove al confirmar).
+        // VALIDADAS para mostrarlas en el chat con botones (NO aplica aquí; aplica HandleApprove al confirmar).
         // Devuelve (acciones, explicación). validate_plan o sin plan → lista vacía + texto informativo.
         private (System.Collections.Generic.List<ToolCallEntry>, string) ResolvePlanActionsForChat(ToolCallEntry planAction,
             CancellationToken cancellationToken = default(CancellationToken))
@@ -129,7 +129,7 @@ namespace GxBrain.Nexus.Plugin
                 return (empty, Msg.PlanAlreadyExecutedOrExpired(_language));
 
             // Validar/corregir antes de mostrar el plan al usuario. cancellationToken: mismo turno que
-            // "Detener" puede cortar (ver ProcessPrompt) — sin propagarlo acá, un apply_plan/validate_plan
+            // "Detener" puede cortar (ver ProcessPrompt) — sin propagarlo aquí, un apply_plan/validate_plan
             // devuelto por el modelo COMO ACCIÓN en su respuesta final corría este DryRun/Sentinel con un
             // token que nunca se cancela, así que el botón no tenía efecto y el plan igual se mostraba.
             var vc = ValidateAndCorrect(actions, "", cancellationToken);
@@ -148,16 +148,16 @@ namespace GxBrain.Nexus.Plugin
 
             // Ver comentario igual en ApplyPlanForTerminal: el DryRun previo prueba contra un objeto
             // temporal, no contra el real — un plan que toca un objeto inexistente sin crearlo pasa el
-            // DryRun igual mostrando "ejecutable" y termina en diff/ejecución rota. Cortar acá cubre
+            // DryRun igual mostrando "ejecutable" y termina en diff/ejecución rota. Cortar aquí cubre
             // TODOS los que llaman a ApplyPlanCore (FlushPendingBatch incluido), no solo el llamador directo.
             if (PhaseActionsMissingCreate(actions))
                 return ToolResult.Fail(Msg.PlanMissingCreateShort(_language));
 
             // Nota: la caché / "ya aplicado" es SOLO del chat de GeneXus. En el terminal opencode ya maneja
-            // eso por su cuenta, así que acá no se aplica ningún guard ni marcado de caché.
+            // eso por su cuenta, así que aquí no se aplica ningún guard ni marcado de caché.
             // Regla del proyecto: CREATE nunca lleva diff (no hay "antes" que comparar). MODIFY/DELETE
             // sí. La aprobación de un CREATE pasa por la tarjeta de plan del chat (ver ApplyPlanForTerminal:
-            // ya no llega acá sin que el usuario haya aprobado esa tarjeta primero).
+            // ya no llega aquí sin que el usuario haya aprobado esa tarjeta primero).
             ToolResult result;
             string appliedMsg;
             if (isCreate || IsDirectExecuteOnly(actions))
@@ -191,7 +191,7 @@ namespace GxBrain.Nexus.Plugin
 
                     // Red de seguridad: si este grupo terminó sin NINGÚN diff real que mostrar (por
                     // cualquier causa — hoy resuelta la de table_manage_index('list'), pero esto cubre
-                    // cualquier otra combinación futura que llegue acá sin texto que comparar), abrir
+                    // cualquier otra combinación futura que llegue aquí sin texto que comparar), abrir
                     // la ventana igual solo confunde (queda vacía, el usuario no sabe qué aprobar). El
                     // usuario YA aprobó el plan en la tarjeta anterior — se ejecuta directo, mismo
                     // camino que CREATE (que tampoco muestra diff).

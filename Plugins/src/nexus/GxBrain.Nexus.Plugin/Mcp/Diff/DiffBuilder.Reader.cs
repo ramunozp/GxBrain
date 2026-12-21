@@ -50,8 +50,31 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
 
             var sb = new StringBuilder();
             foreach (var v in vars)
-                sb.AppendLine($"&{v["name"]} ({v["dataType"]})");
+                sb.AppendLine(FormatVariableLine((string)v["name"], (string)v["dataType"], (string)v["description"]));
             return sb.ToString().TrimEnd();
+        }
+
+        // Línea de variable para el diff; incluye la descripción (si hay) para que se vea su cambio.
+        private static string FormatVariableLine(string name, string typeStr, string description)
+        {
+            return string.IsNullOrWhiteSpace(description)
+                ? $"&{name} ({typeStr})"
+                : $"&{name} ({typeStr}) \"{description}\"";
+        }
+
+        // Entrada actual de una variable (name/dataType/description) o null si no se puede leer.
+        private JToken ReadVariableEntry(string objName, string objType, string varName, SessionContext session)
+        {
+            var result = _tools.Invoke("get_variables_part", new Dictionary<string, object>
+            {
+                { "objectName", objName }, { "objectType", objType }
+            }, session);
+            if (!result.Success || result.Data == null) return null;
+            var vars = JObject.Parse(JsonConvert.SerializeObject(result.Data))["variables"] as JArray;
+            if (vars == null) return null;
+            foreach (var v in vars)
+                if (string.Equals((string)v["name"], varName, StringComparison.OrdinalIgnoreCase)) return v;
+            return null;
         }
 
         private string ReadAttrList(string objName, string objType, SessionContext session)

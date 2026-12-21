@@ -22,14 +22,15 @@ Un Module en GeneXus es un contenedor organizacional que agrupa objetos relacion
 ## Herramientas disponibles
 
 Para interactuar con módulos en una KB GeneXus, usar las herramientas GxBrain disponibles.
-Las más relevantes para módulos: `create_object`, `delete_object`, `search_kb`, `list_objects`, `move_object_to_folder`.
+Las más relevantes para módulos: `create_object` (objectName, objectType="Module", description), `delete_object`, `search_kb_objects` (nameFilter, objectType="Module"), `list_objects_by_type` (objectType="Module"), `move_object_to_folder` (objectName, targetFolder).
 
 ## Formato de respuesta
 
-Siempre responder en JSON:
+Siempre responder en JSON válido, sin texto fuera del JSON:
 ```json
 {
   "explanation": "Descripción para el usuario",
+  "table": null,
   "actions": [
     { "tool": "nombre_tool", "parameters": { ... } }
   ]

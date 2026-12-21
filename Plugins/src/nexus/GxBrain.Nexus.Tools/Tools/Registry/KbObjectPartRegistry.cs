@@ -142,9 +142,24 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
                 : new List<string>().AsReadOnly();
         }
 
+        // DocumentationPart (pestaña Documentation) verificada contra el SDK real (C:\GeneXus\18\
+        // Artech.Genexus.Common.dll): estos tipos la declaran en su [KBObjectComposition]. Es una
+        // Part transversal de texto libre, NO de código — por eso vive aparte de _registry:
+        // así GetParts() (y los consumidores que recorren las Parts de código) no cambian.
+        private static readonly HashSet<string> _documentationTypes =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Procedure", "DataProvider", "Report", "Transaction", "BC", "WebPanel",
+            "WorkPanel", "Panel", "DataSelector", "DataView", "URLRewrite", "SDT", "API"
+        };
+
         /// <summary>Indica si un tipo de objeto tiene una Part específica.</summary>
         public static bool HasPart(string objectType, string part)
         {
+            if (string.IsNullOrEmpty(objectType) || string.IsNullOrEmpty(part))
+                return false;
+            if (string.Equals(part, GxPart.Documentation, StringComparison.OrdinalIgnoreCase))
+                return _documentationTypes.Contains(objectType);
             if (!_registry.TryGetValue(objectType, out var parts))
                 return false;
             return parts.Contains(part);

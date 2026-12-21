@@ -72,7 +72,7 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                         return ToolResult.Fail(
                             $"No se puede remover '{attrName}' de '{name}' — el atributo es parte de la " +
                             "estructura interna de GeneXus (posiblemente la clave primaria automática). " +
-                            "Las PKs automáticas (<TransactionName>Id) son inmutables. Quitá esta acción del plan.");
+                            "Las PKs automáticas (<TransactionName>Id) son inmutables. Quita esta acción del plan.");
                     }
                 }
 

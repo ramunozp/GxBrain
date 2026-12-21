@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GxBrain.Core.Models;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp.Protocol;
 
 namespace GxBrain.Nexus.Plugin.Mcp
@@ -20,21 +21,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
         private const string AbortPhasesToolName    = "abort_phases";
         private const string RunDocsToolName        = "generate_kb_report";
 
-        // Tools de escritura estructural que los agentes autónomos NO deben ver ni usar.
-        // Los agentes trabajan con validate_plan (plan completo validado) + suggest_code_hunks (código comentado).
-        // Si ven estas tools en la lista, el LLM puede llamarlas directamente — el runtime las bloquea
-        // pero el LLM no sabe cómo recuperarse y se cuelga (timeout 300s+90s+90s).
-        private static readonly HashSet<string> AgentForbiddenTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "create_object", "delete_object", "rename_object",
-            "add_transaction_attribute", "add_variable", "add_rule", "add_event", "set_part_content",
-            "add_sdt_item", "add_sdt_level", "add_transaction_level",
-            "remove_variable", "remove_transaction_attribute", "remove_sdt_item", "remove_transaction_level",
-            "update_transaction_attribute", "update_variable", "update_sdt_item",
-            "set_kb_property", "set_object_property", "set_attribute_property", "set_variable_property",
-            "add_kb_config", "remove_kb_config",
-            "apply_plan",
-        };
+        // La lista de tools de escritura permitidas a agentes (y su restricción al objeto disparador) vive
+        // en AgentWritePolicy (Agents\AgentWritePolicy.cs), única fuente de verdad — issue #5.
 
         private McpToolListResult BuildToolList()
         {
@@ -48,12 +36,12 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 if (!string.IsNullOrEmpty(agentRef))
                     actionsDesc += agentRef;
 
-                var isAgent = _isAgentCall?.Invoke() == true;
+                var isAgent = _agentContext != null;
                 var validateDesc = isAgent
                     ? "Valida y CORRIGE un plan de creación/modificación contra GeneXus (DryRun real + Sentinel). " +
                       "ATENCIÓN: esta tool es ASÍNCRONA para agentes. Devuelve {\"status\":\"validating\",\"planId\":\"...\"}. " +
-                      "Después de llamarla, usá get_plan_status(planId) para esperar el resultado final. " +
-                      "Una vez que recibas las acciones validadas, devolvelas en tu respuesta JSON."
+                      "Después de llamarla, usa get_plan_status(planId) para esperar el resultado final. " +
+                      "Una vez que recibas las acciones validadas, devuélvelas en tu respuesta JSON."
                     : "Valida y CORRIGE un plan de creación/modificación contra GeneXus (DryRun real + Sentinel) ANTES de mostrárselo al usuario. " +
                       "OBLIGATORIO: para CREAR o MODIFICAR objetos llama esta tool PRIMERO con tu plan; presenta al usuario el plan corregido que devuelve (con su planId) y pide su aprobación. " +
                       "NO llames las tools de escritura una por una para crear/modificar: usa este flujo (validate_plan → apply_plan).";
@@ -84,7 +72,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 {
                     Name        = ApplyPlanToolName,
                     Description = "Aplica un plan YA aprobado por el usuario. Para MODIFICAR abre la ventana de diferencias (diff) en GeneXus y aplica solo si el usuario aprueba el diff; para CREAR ejecuta directo. " +
-                                  "Re-valida el plan por seguridad. Llamala SOLO después de que el usuario aprobó el plan que devolvió validate_plan. Pasá el planId que te dio validate_plan.",
+                                  "Re-valida el plan por seguridad. Llámala SOLO después de que el usuario aprobó el plan que devolvió validate_plan. Pasa el planId que te dio validate_plan.",
                     InputSchema = new McpInputSchema
                     {
                         Type       = "object",
@@ -155,14 +143,14 @@ namespace GxBrain.Nexus.Plugin.Mcp
             }
 
             // Tools sintéticas del pipeline de fases (Terminal): mismo PhaseOrchestrator que usa el Chat
-            // (tarjeta de fases con botones), expuesto acá como texto plano + tool-calls.
+            // (tarjeta de fases con botones), expuesto aquí como texto plano + tool-calls.
             if (_proposePhases != null)
             {
                 definitions.Add(new McpToolDefinition
                 {
                     Name        = ProposePhasesToolName,
                     Description = "Propone un plan de fases para un pedido grande (varios objetos o cambios extensos). " +
-                                  "Usala ANTES de tocar nada si el pedido conviene trocearlo: dividí el trabajo en 2 o más fases atómicas. " +
+                                  "Úsala ANTES de tocar nada si el pedido conviene trocearlo: divide el trabajo en 2 o más fases atómicas. " +
                                   "Devuelve un planId para confirmar con confirm_phases tras la aprobación del usuario.",
                     InputSchema = new McpInputSchema
                     {
@@ -231,7 +219,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 definitions.Add(new McpToolDefinition
                 {
                     Name        = GetPlanStatusToolName,
-                    Description = "Consulta el estado de una validación asíncrona iniciada con validate_plan. Usala después de validate_plan para esperar el resultado sin hacer timeout. Pasa el planId que devolvió validate_plan.",
+                    Description = "Consulta el estado de una validación asíncrona iniciada con validate_plan. Úsala después de validate_plan para esperar el resultado sin hacer timeout. Pasa el planId que devolvió validate_plan.",
                     InputSchema = new McpInputSchema
                     {
                         Type       = "object",
@@ -255,7 +243,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 {
                     Name        = ContextToolName,
                     Description = "Contexto GeneXus para una tarea: reglas/leyes de GxBrain, patrones (RAG) y skills del tipo de objeto detectado, contenido actual del objeto en foco y datos de la KB. " +
-                                  "LLAMAR PRIMERO antes de crear/modificar objetos o escribir código GeneXus — no escribas código de memoria, basate en lo que devuelve.",
+                                  "LLAMAR PRIMERO antes de crear/modificar objetos o escribir código GeneXus — no escribas código de memoria, básate en lo que devuelve.",
                     InputSchema = new McpInputSchema
                     {
                         Type       = "object",
@@ -273,10 +261,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
             }
 
             definitions.AddRange(_tools.GetToolSchemas()
-                .Where(schema => (_allowedTools == null || _allowedTools.Any(t =>
-                        string.Equals(t, schema.Name, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t, "gxbrain_" + schema.Name, StringComparison.OrdinalIgnoreCase)))
-                              && (_isAgentCall?.Invoke() != true || !AgentForbiddenTools.Contains(schema.Name)))
+                .Where(schema => IsToolInAllowedList(schema.Name)
+                              && (_agentContext == null || AgentWritePolicy.IsListedForAgent(schema.Name, AgentWritePolicy.Classify(_tools, schema.Name), _agentContext)))
                 .Select(schema => new McpToolDefinition
             {
                 Name        = schema.Name,
@@ -284,7 +270,22 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 InputSchema = BuildInputSchema(schema.Parameters)
             }));
 
+            // _allowedTools también filtra las tools sintéticas (validate_plan, get_plan_status, ...): misma regla que tools/call.
+            definitions = definitions.Where(d => IsToolInAllowedList(d.Name)
+                && (_agentContext == null || AgentWritePolicy.IsSyntheticListedForAgent(d.Name) || _tools.GetAvailableToolNames().Any(n => string.Equals(n, d.Name, StringComparison.OrdinalIgnoreCase)))).ToList();
+
             return new McpToolListResult { Tools = definitions };
+        }
+
+        // true si 'name' (con o sin prefijo gxbrain_) está en la lista de tools declaradas del servidor.
+        // _allowedTools == null = sin restricción (servidor del chat/terminal).
+        private bool IsToolInAllowedList(string name)
+        {
+            if (_allowedTools == null) return true;
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            return _allowedTools.Any(t =>
+                string.Equals(t, name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "gxbrain_" + name, StringComparison.OrdinalIgnoreCase));
         }
 
         private static McpInputSchema BuildInputSchema(IReadOnlyList<ToolParameter> parameters)
@@ -328,9 +329,9 @@ namespace GxBrain.Nexus.Plugin.Mcp
 
         private string BuildWriteToolReferenceForAgents()
         {
-            if (_isAgentCall?.Invoke() != true) return null;
+            if (_agentContext == null) return null;
             var writeSchemas = _tools.GetToolSchemas()
-                .Where(s => AgentForbiddenTools.Contains(s.Name))
+                .Where(s => AgentWritePolicy.IsAllowedWriteTool(s.Name))
                 .OrderBy(s => s.Name)
                 .ToList();
             if (writeSchemas.Count == 0) return null;

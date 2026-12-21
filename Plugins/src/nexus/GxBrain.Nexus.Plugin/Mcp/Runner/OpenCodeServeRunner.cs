@@ -74,9 +74,24 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
 
         public void SetPort(int port) { _servePort = port; }
 
+        // Contraseña Basic (usuario "opencode") con la que arranca el proceso. Se genera al construir el
+        // runner y NO cambia mientras viva la instancia: un reinicio/re-spawn del serve la reutiliza, así
+        // el cliente HTTP (que la lee de aquí en cada request) nunca queda desfasado. Nunca se loguea.
+        public string ServePassword => _servePassword;
+
         public void SetServePassword(string password)
         {
+            if (string.IsNullOrEmpty(password)) return;
             _servePassword = password;
+        }
+
+        // 32 bytes criptográficos → base64url (sin '+', '/', '=').
+        public static string GeneratePassword()
+        {
+            var bytes = new byte[32];
+            using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider())
+                rng.GetBytes(bytes);
+            return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 
         public string ServeUrl
@@ -110,7 +125,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             try
             {
                 // Se llama a netstat directo (sin cmd.exe ni pipe a findstr): el filtro por puerto/estado
-                // se hace acá en C#, sin construir un comando de shell por interpolación de string.
+                // se hace aquí en C#, sin construir un comando de shell por interpolación de string.
                 var psi = new ProcessStartInfo("netstat", "-ano")
                 {
                     UseShellExecute        = false,
@@ -146,8 +161,9 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             }
         }
 
-        // Levanta el serve. Siempre arranca el propio — no reutiliza serves externos
-        // porque pueden tener CWD/opencode.json incorrecto de sesiones anteriores.
+        // Levanta el serve. Siempre arranca el propio — no reutiliza ni adopta serves externos
+        // (CWD/opencode.json incorrecto y contraseña desconocida): KillProcessOnPort mata lo que escuche en
+        // el puerto antes de Start, y el proceso nuevo nace con la contraseña de ESTE runner.
         public void EnsureRunning(string workingDirectory = null)
         {
             lock (_syncRoot)
@@ -209,18 +225,14 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             _opencodePath = string.IsNullOrWhiteSpace(opencodePath)
                 ? ResolveOpenCodePath()
                 : opencodePath;
+            _servePassword = GeneratePassword();
         }
 
         private static string ResolveOpenCodePath()
         {
-            var userProfile = Environment.GetEnvironmentVariable("USERPROFILE");
-            if (!string.IsNullOrEmpty(userProfile))
-            {
-                var exe = Path.Combine(userProfile, "AppData", "Roaming", "npm",
-                                       "node_modules", "opencode-ai", "bin", "opencode.exe");
-                if (File.Exists(exe)) return exe;
-            }
-            Log.Warn("[MCP:SERVE] opencode.exe no encontrado. Usando 'opencode' literal.");
+            var located = GxBrain.Nexus.Panel.OpenCodeLocator.Locate();
+            if (located != null) return located;
+            Log.Error("[MCP:SERVE] " + GxBrain.Nexus.Panel.OpenCodeLocator.NotFoundHint + ". Usando 'opencode' literal.");
             return "opencode";
         }
 
@@ -252,12 +264,10 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             foreach (var kv in ExtraEnvVars)
                 psi.EnvironmentVariables[kv.Key] = kv.Value;
 
-            if (!string.IsNullOrEmpty(_servePassword))
-            {
-                psi.EnvironmentVariables["OPENCODE_SERVER_USERNAME"] = "gxbrain";
-                psi.EnvironmentVariables["OPENCODE_SERVER_PASSWORD"] = _servePassword;
-                Log.Info("[MCP:SERVE] Auth habilitada (gxbrain).");
-            }
+            // Siempre se fija la contraseña: sin ella opencode 2.x genera una aleatoria y responde 401 a todo.
+            // opencode 2.x ignora OPENCODE_SERVER_USERNAME: el usuario Basic es siempre "opencode".
+            psi.EnvironmentVariables["OPENCODE_SERVER_PASSWORD"] = _servePassword;
+            Log.Info($"[MCP:SERVE] Auth Basic habilitada (puerto {_servePort}; contraseña de {_servePassword.Length} caracteres generada por el runner).");
 
             _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
 

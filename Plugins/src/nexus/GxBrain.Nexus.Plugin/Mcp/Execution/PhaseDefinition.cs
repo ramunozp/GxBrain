@@ -16,7 +16,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
         public List<string> ObjectNames { get; set; } = new List<string>();
         // Tipo GeneXus (Transaction/WebPanel/Panel/Procedure/SDT/Table) por nombre de ObjectNames.
         // Necesario para objetos NUEVOS que la fase va a crear: no están en el inventario de la KB
-        // todavía, así que no hay forma de inferir su tipo salvo que el LLM lo declare acá — sin esto,
+        // todavía, así que no hay forma de inferir su tipo salvo que el LLM lo declare aquí — sin esto,
         // ContextService no puede cargar el RAG del tipo correcto (ej. WebPanel) antes de crearlo.
         [JsonProperty("objectTypes")]
         public Dictionary<string, string> ObjectTypes { get; set; } = new Dictionary<string, string>();

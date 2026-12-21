@@ -17,9 +17,9 @@ Activar cuando el usuario pide:
 ### Caso: Crear nuevo URLRewrite
 1. `check_object_exists` — verificar que no exista URLRewrite con ese nombre
 2. `check_object_exists` — verificar que el objeto destino (WebPanel, Procedure) existe en la KB
-3. `create_object` — `type: URLRewrite`, `name: <Nombre>`, `folder: <carpeta>`
-4. `update_object_property` — definir el patrón de URL (`Pattern`)
-5. `update_object_property` — definir el objeto destino (`Destination`)
+3. `create_object` — `objectType: URLRewrite`, `objectName: <Nombre>`, `description: <descripción>` (carpeta: `move_object_to_folder` con `targetFolder`)
+4. `update_object_property` (propertyName: `Pattern`, propertyValue) — definir el patrón de URL
+5. `update_object_property` (propertyName: `Destination`, propertyValue) — definir el objeto destino
 6. `update_object_property` — mapear parámetros del patrón a variables del objeto destino
 
 ### Caso: Agregar regla a URLRewrite existente

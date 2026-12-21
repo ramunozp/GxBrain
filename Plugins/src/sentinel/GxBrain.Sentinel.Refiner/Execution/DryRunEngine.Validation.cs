@@ -67,7 +67,7 @@ namespace GxBrain.Sentinel.Execution
 
                 // Sin validación de sintaxis aplicable en nivel barato, PERO igual hay que rechazar
                 // tools que no existen — antes cualquier nombre desconocido (ej. una tool alucinada por
-                // el LLM, como "question") pasaba en silencio por acá con Errores=0, y ese plan corrupto
+                // el LLM, como "question") pasaba en silencio por aquí con Errores=0, y ese plan corrupto
                 // se colaba como si estuviera validado (bug real, verificado en log). Si es una tool
                 // real de GxBrain sin validación de sintaxis propia (add_variable, delete_object, etc.),
                 // sigue sin bloquear; solo bloquea lo que ni siquiera está registrado.
@@ -98,7 +98,7 @@ namespace GxBrain.Sentinel.Execution
 
             if (!r.Success)
             {
-                // Si el objeto aún no existe (plan crea+modifica), validate_part_syntax no aplica acá:
+                // Si el objeto aún no existe (plan crea+modifica), validate_part_syntax no aplica aquí:
                 // esos planes se validan en ValidateStrong contra un temporal. No bloquear.
                 var ferr = r.Error ?? string.Empty;
                 if (ferr.IndexOf("no existe", StringComparison.OrdinalIgnoreCase) >= 0 ||

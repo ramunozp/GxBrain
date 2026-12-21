@@ -89,7 +89,7 @@ namespace GxBrain.Cortex.Test.Context
 
             Assert.That(agent, Does.Contain("NUNCA pidas"), "agente debe prohibir pedir aprobación");
             Assert.That(agent, Does.Contain("AGENTE AUTOMÁTICO"), "debe identificarse como agente");
-            Assert.That(agent, Does.Contain("DIRECTAMENTE"), "debe instruir aplicar directo");
+            Assert.That(agent, Does.Contain("Sin pedir aprobación"), "debe instruir devolver las acciones sin pedir aprobación");
             Assert.That(agent, Does.Contain("validate_plan"), "debe instruir validar el plan");
 
             Assert.That(agent, Does.Not.Contain("pide su aprobación"), "agente no debe pedir aprobación explícita");
@@ -104,7 +104,7 @@ namespace GxBrain.Cortex.Test.Context
             var chat = SystemPromptBuilder.Build(new SystemPromptOptions
                 { JsonActions = true, IsAgent = false });
 
-            Assert.That(chat, Does.Contain("pedí su aprobación"), "chat debe pedir aprobación");
+            Assert.That(chat, Does.Contain("pide su aprobación"), "chat debe pedir aprobación");
             Assert.That(chat, Does.Contain("GXBRAIN_CHAT.md"), "chat referencia CHAT");
             Assert.That(chat, Does.Not.Contain("NUNCA pidas"), "chat no debe contener directiva de agente");
         }

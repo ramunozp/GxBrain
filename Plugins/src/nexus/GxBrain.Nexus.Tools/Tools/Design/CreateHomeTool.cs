@@ -92,7 +92,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                     title,
                     applied,
                     note = "Home generada con DSO + master aplicados AL OBJETO. " +
-                           "IMPORTANTE: regenerá/ejecutá la KB (Run/F5) para que la app web tome los cambios — " +
+                           "IMPORTANTE: regenera/ejecuta la KB (Run/F5) para que la app web tome los cambios — " +
                            "el navegador sirve el último build; si ves Unanimo o texto plano, es build viejo."
                 });
             }

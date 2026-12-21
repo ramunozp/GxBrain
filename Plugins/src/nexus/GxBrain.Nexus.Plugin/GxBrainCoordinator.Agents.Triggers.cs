@@ -12,6 +12,7 @@ using GxBrain.Core.CodeHunks;
 using GxBrain.Core.Validation;
 using GxBrain.Cortex.Context;
 using GxBrain.Logging;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
@@ -334,7 +335,7 @@ namespace GxBrain.Nexus.Plugin
                 // liberar porque esta entrada todavía no existía — dejando la corrida huérfana para
                 // siempre en la cola. Al re-comprobar la condición DENTRO de la misma sección crítica que
                 // usa el liberador, cualquier release concurrente queda serializado respecto de este
-                // chequeo: o corrió completo antes (y acá detectamos que ya no está bloqueado, así que no
+                // chequeo: o corrió completo antes (y aquí detectamos que ya no está bloqueado, así que no
                 // encolamos) o corre completo después (y encuentra esta entrada recién agregada).
                 if (!IsObjectLockedByActivePlan(objType, objName))
                 {
@@ -434,44 +435,18 @@ namespace GxBrain.Nexus.Plugin
             }
         }
 
-        // Nombre del agente de fondo CORRIENDO AHORA MISMO, con alcance POR OBJETO (clave
-        // AgentKeyOf(objType, objName), mismo criterio que _perObjectAgentSemaphores de la Tarea 3).
-        // El modelo en modo kb-agent tiene acceso en vivo a las tools MCP de GxBrain (no solo a lo
-        // que devuelve en 'actions') — bug real, reproducido 2026-07-22: llamaba suggest_code_hunks EN
-        // VIVO durante su razonamiento, con un agentName inventado ("db-agent" en vez de
-        // "revisor-foreach-defined-by") y, en teoría, podría haber llamado set_part_content/add_rule/
-        // add_event igual de en vivo, saltándose la regla "los agentes nunca activan código". Este
-        // diccionario es el punto de verdad que ExecuteWriteAction consulta para (a) forzar la
-        // atribución correcta y (b) rechazar cualquier tool de escritura que no sea segura para un
-        // agente autónomo. Entrada agregada/quitada en RunAgentCore, alrededor de agentClient.Run().
-        //
-        // CORRECCIÓN 2026-07-23 (rechazo del Code Reviewer sobre esta misma corrida): antes era un
-        // único campo `volatile string` compartido — seguro solo mientras _agentRunSemaphore era
-        // GLOBAL (nunca más de una corrida de agente activa a la vez). Con el semáforo por objeto de
-        // la Tarea 3, dos agentes sobre objetos DISTINTOS corren en paralelo de verdad; con un único
-        // campo, el `finally` del agente que termina primero ponía `null` de forma GLOBAL y apagaba el
-        // freno para el agente que seguía corriendo sobre otro objeto (una llamada de escritura en vivo
-        // de ese agente pasaba sin filtro). AsyncLocal/ThreadLocal no sirven acá: la llamada de
-        // escritura en vivo llega por una conexión HTTP nueva del proceso opencode-serve dedicado a
-        // agentes (_agentLlmClient, compartido por TODAS las corridas de agente) hacia el ÚNICO
-        // McpHttpServer del Coordinator — no hay ninguna relación de hilo/tarea entre el hilo que
-        // arrancó RunAgentCore y el hilo del HttpListener que atiende esa llamada entrante. La clave
-        // por objeto sí es correcta: el semáforo por objeto (Tarea 3) garantiza que nunca hay más de
-        // un agente activo sobre el MISMO objeto a la vez, así que cada entrada del diccionario
-        // pertenece a una única corrida en todo momento; agente A (objeto X) y agente B (objeto Y) usan
-        // claves distintas y no se pisan. Las escrituras de chat interactivo sobre objetos SIN agente
-        // corriendo no matchean ninguna clave y no se ven afectadas.
+        // Nombre del agente de fondo CORRIENDO AHORA MISMO por objeto (clave AgentKeyOf(objType, objName)).
+        // Desde el issue #5 YA NO decide qué puede escribir un agente (eso lo resuelve AgentWritePolicy con el
+        // AgentWriteContext de la corrida, entregado al servidor MCP dedicado): este diccionario solo sirve para
+        // saber qué agente corre sobre un objeto (cancelación por plan, indicadores). Entrada agregada/quitada en
+        // RunAgentCore. Nunca se usa para decidir si una llamada es de un agente ni de qué agente.
         private readonly ConcurrentDictionary<string, string> _activeBackgroundAgentByObject =
             new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // Tools que un agente de fondo puede llamar EN VIVO sin que sea código activo: suggest_code_hunks
-        // (siempre inerte, controlado aparte) más las de no-código ya consideradas seguras en
-        // AgentWriteTools. Cualquier otra tool de escritura (set_part_content, add_rule, add_event,
-        // delete_object, rename_object, etc.) se rechaza mientras haya un agente corriendo.
-        private static readonly HashSet<string> AgentLiveSafeNonCodeTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "add_variable", "add_sdt_variable", "create_object"
-        };
+        // Corridas de agente en vuelo (clave = runKey de RunAgentCore): permiten que /agent off revoque la política
+        // del agente y cancele su llamada al LLM. Instancia del coordinador (no estático).
+        private readonly ConcurrentDictionary<string, AgentRunHandle> _agentRunHandles =
+            new ConcurrentDictionary<string, AgentRunHandle>();
 
         // ── Anti-doble-disparo simétrico en el chokepoint (corrida 2026-07-23_210727,
         // ver 03_arquitecto_specs.json §anti_doble_disparo) ──────────────────────────

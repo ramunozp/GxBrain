@@ -13,20 +13,22 @@ Activar cuando el usuario pide:
 
 ## Secuencia de herramientas
 
+> **Verificar:** `KbObjectPartRegistry` declara WebComponent sin parts de código; antes de usar `get_*_part`/`set_part_content`/`add_event`, confirmar con `get_available_parts` (objectType: "WebComponent").
+
 ### Caso: Crear WebComponent nuevo
 1. `check_object_exists` — verificar que no exista ya
-2. `create_object` (name, type=WebComponent, folder)
+2. `create_object` (objectName, objectType=WebComponent, description) → carpeta: `move_object_to_folder` (targetFolder)
 3. `get_variables_part` — revisar variables actuales
 4. `add_variable` o `add_sdt_variable` — agregar variables necesarias
 5. `get_events_part` — verificar si existe evento Start
-6. `set_part_content` — escribir EventsPart con Start + eventos personalizados
+6. `set_part_content` (partName: "EventsPart") — escribir EventsPart con Start + eventos personalizados
 7. `get_rules_part` — revisar reglas si aplica parámetros Parm
-8. `set_part_content` (rules) — definir Parm in/out con tipos explícitos
+8. `set_part_content` (partName: "RulesPart") — definir Parm in/out con tipos explícitos
 
 ### Caso: Agregar evento a WebComponent existente
 1. `check_object_exists` — confirmar existencia
 2. `get_events_part` — leer eventos actuales
-3. `add_event` — agregar evento SIN borrar los existentes
+3. `add_event` (objectName, eventName, eventCode) — agregar evento SIN borrar los existentes
 
 ### Caso: Agregar variable a WebComponent existente
 1. `check_object_exists`
@@ -36,7 +38,7 @@ Activar cuando el usuario pide:
 ### Caso: Modificar parámetros Parm (in/out)
 1. `check_object_exists`
 2. `get_rules_part` — leer RulesPart actual
-3. `set_part_content` (rules) — reescribir con nuevas definiciones Parm
+3. `set_part_content` (partName: "RulesPart") — reescribir con nuevas definiciones Parm
 
 ## Restricciones críticas
 - R1: Todo WebComponent debe tener parámetros `in:` o `out:` — sin parámetros no tiene interfaz

@@ -40,7 +40,7 @@ namespace GxBrain.Nexus.Plugin
             if (toDispatch.Count == 0) return;
 
             // Mismo gate que TriggerAgents (ver _chatStartedForAgents) — sin este chequeo, los
-            // agentes diferidos de una sesión anterior se re-despachaban directo por acá, sin pasar
+            // agentes diferidos de una sesión anterior se re-despachaban directo por aquí, sin pasar
             // por TriggerAgents, ignorando el "no correr hasta Iniciar chat" (caso: click en Nueva
             // sesión, que llama a este método para liberar agentes que habían quedado en espera).
             if (!_chatStartedForAgents)
@@ -261,6 +261,21 @@ namespace GxBrain.Nexus.Plugin
                 }
 
                 list.Add(new DeferredAgentRun { Agent = agent, ObjType = objType, ObjName = objName });
+            }
+
+            // /agent off: quita las corridas diferidas del agente (en cualquier objeto). Devuelve cuántas quitó.
+            public int RemoveDeferredFor(string agentName)
+            {
+                var removed = 0;
+                lock (_syncRoot)
+                {
+                    foreach (var key in _deferredByObjKey.Keys.ToList())
+                    {
+                        removed += _deferredByObjKey[key].RemoveAll(d => string.Equals(d.Agent?.Name, agentName, StringComparison.OrdinalIgnoreCase));
+                        if (_deferredByObjKey[key].Count == 0) _deferredByObjKey.Remove(key);
+                    }
+                }
+                return removed;
             }
 
             public void OnAgentStarted(string objKey)

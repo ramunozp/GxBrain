@@ -1,0 +1,60 @@
+# Changelog
+
+Cambios por build de GxBrain (versión `0.1.0.x`), de la más nueva a la más vieja.
+
+## 0.1.0.1836
+
+- El selector de tonos queda ordenado alfabéticamente, con "Normal" primero.
+
+## 0.1.0.1835
+
+- El temporal del DryRun conserva las variables auto-definidas (`idIsAutoDefinedVariable`). Antes GeneXus las borraba al guardar y el source fallaba con `src0294 Unknown function`.
+- Las variables que se pierden al guardar el temporal se informan en `notCopied`.
+
+## 0.1.0.1833
+
+- Logs de diagnóstico del DryRun (`DryRunEngine.Diagnostics.cs`) y de `copy_variables` (`CopyVariablesTool`).
+
+## 0.1.0.1832
+
+- Las frases de "pensando" se piden en una sesión propia. Antes aparecían como respuesta en el chat.
+
+## 0.1.0.1831
+
+- `opencode serve` ahora lleva contraseña: OpenCode 2.x exige `OPENCODE_SERVER_PASSWORD` y sin ella todo respondía 401 (`OpenCodeServeRunner`).
+- Un 401 del serve ya no marca al modelo como no disponible.
+
+## 0.1.0.1830
+
+- Nueva tool interna `copy_variables` (no expuesta por MCP): siembra las variables del objeto real en el temporal del DryRun.
+- `get_variables_part` devuelve `isCollection`, `typeName`, `sdtName` y `typeModule`.
+- El filtro de modelos gratis se activa al iniciar (`FreeModelHealthChecker`) y cambia automáticamente de modelo si el elegido falla.
+
+## 0.1.0.1828 - 0.1.0.1829
+
+- Carga de conocimiento: `depends_on` y menciones en `KnowledgeLoader`, tope de 60000 caracteres con `KnowledgeBudget`/`KnowledgeTrimmer` y alias de tipos.
+- RAG y skills corregidos con los nombres reales de los parámetros de las tools.
+- Skill `genexus-gxtools.md` reescrito para clientes externos (Claude Code y otros clientes MCP).
+- Leyes (`GxBrainLaws`) alineadas al flujo real de escritura.
+- Textos sin voseo.
+
+## 0.1.0.1823 - 0.1.0.1827
+
+- Toolbar del chat reordenada.
+- Modelos ordenados: grupo Free primero y luego por proveedor.
+- Migración a la API de OpenCode 2.x (`OpenCodeHttpClient*`, `OpenCodeLocator`).
+- Descripción de `update_variable` corregida.
+- Nombres temporales largos en el DryRun (`TempNameBuilder`).
+
+## 0.1.0.1822
+
+Correcciones de los issues de GitHub #4 a #11:
+
+- #4: la Documentation del objeto no se escribía (`DocumentationPart` no estaba habilitada y los errores se descartaban). Ahora se lee y escribe con el SDK y se informa el resultado real.
+- #5: política de escritura de agentes unificada (`AgentWritePolicy`): un agente activo escribe sin aprobación, pero solo con una lista única de tools y solo sobre el objeto que lo disparó. Matriz en `doc/agent-write-policy.md`.
+- #6: la consulta de existencia de objetos es tri-estado (existe / no existe / desconocido) y un resultado desconocido produce una advertencia no bloqueante.
+- #7: el prevalidador usa los nombres reales de parámetros (`rule`, `eventName`/`eventCode`) y envía `code` y `pendingVariables` a `validate_part_syntax`.
+- #8: la validación por bloque ya no borra todos los errores bloqueantes; solo elimina los de referencia de la misma acción.
+- #9: la tarjeta del agente informa el resultado real por acción (aplicada, sin cambios, fallida, reencolada) en vez de un mensaje fijo de "solo comentario".
+- #10: tras el flush en vivo, el agente ya no sale sin procesar las acciones restantes (`resp.Actions`).
+- #11: `OpenCodeLocator` encuentra OpenCode 2.x (`@opencode/cli`); el panel muestra el motivo cuando no hay modelos, con botón Reintentar, y `opencode models` se ejecuta una sola vez al abrir el panel.

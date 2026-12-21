@@ -34,7 +34,7 @@ namespace GxBrain.Nexus.Plugin
             ClearPendingPlan();   // el usuario decidió — deja de estar pendiente, se haya podido aplicar o no
             EnsureSettings();
             if (_readonly)
-                return ApproveJson(false, "Modo solo lectura activado. Desactivalo en Configuración para aplicar cambios.");
+                return ApproveJson(false, "Modo solo lectura activado. Desactívalo en Configuración para aplicar cambios.");
             System.Collections.Generic.List<ToolCallEntry> actions;
             try { actions = ParseActions(actionsJson); }
             catch (Exception ex) { return ApproveJson(false, "Acciones inválidas: " + ex.Message); }
@@ -48,7 +48,7 @@ namespace GxBrain.Nexus.Plugin
                 return ApproveJson(false, "Pipeline de escritura no inicializado.");
 
             // Punto de resolución de plan (D2/C7): el usuario ya decidió (aprobó) — los objetos de este
-            // plan dejan de estar bloqueados por _pendingPlan (ya se limpió arriba). Re-despachar acá
+            // plan dejan de estar bloqueados por _pendingPlan (ya se limpió arriba). Re-despachar aquí
             // cualquier corrida de agente que hubiera quedado pospuesta esperando este objeto puntual.
             // Best-effort, nunca debe interrumpir la aplicación real del plan.
             try
@@ -80,7 +80,7 @@ namespace GxBrain.Nexus.Plugin
 
             // CREATE (el plan crea el objeto) → sin diff, ejecuta directo.
             // DELETE puro → mismo trato: no hay "antes/después" que comparar, la confirmación ya
-            // pasó por acá (el usuario aprobó este plan) o por el parámetro 'confirm' de delete_object.
+            // pasó por aquí (el usuario aprobó este plan) o por el parámetro 'confirm' de delete_object.
             bool isCreate = actions.Exists(a => string.Equals(a.Tool, "create_object", StringComparison.OrdinalIgnoreCase));
             bool directOnly = IsDirectExecuteOnly(actions);
             Log.Info($"[GxBrain/Approve] isCreate={isCreate} directOnly={directOnly} → " +
@@ -113,7 +113,7 @@ namespace GxBrain.Nexus.Plugin
                 // su propio turno de Chat), su entrada seguía viva en _validatedPlans — la condición (c)
                 // de IsObjectLockedByActivePlan la interpreta como "plan validado, pendiente de aplicar" y
                 // sigue bloqueando agentes autónomos sobre estos objetos aunque ya no haya nada pendiente.
-                // Mismo patrón que InvalidateSupersededPlans (EngineHelpers.cs), reusado acá para limpiar
+                // Mismo patrón que InvalidateSupersededPlans (EngineHelpers.cs), reusado aquí para limpiar
                 // por objeto en vez de por planId (HandleApprove no tiene el planId a mano en este punto).
                 InvalidateSupersededPlans(actions);
                 InvalidateAgentPlanHashes(actions);
@@ -147,7 +147,7 @@ namespace GxBrain.Nexus.Plugin
                 if (wasApplied)
                 {
                     // ShowDiffBlocking.OnApproved YA posteó "✓ Cambios aplicados: ..." — postearlo de
-                    // nuevo acá duplicaba el mensaje en el chat (dos "Cambios aplicados" a 250ms uno del
+                    // nuevo aquí duplicaba el mensaje en el chat (dos "Cambios aplicados" a 250ms uno del
                     // otro), dando la impresión de que algo se había aprobado solo sin intervención.
                     var okMsg = "Cambios aplicados a " + objName + ".";
                     MarkPlanApplied(objActions, okMsg);
@@ -188,7 +188,7 @@ namespace GxBrain.Nexus.Plugin
                     break;
                 }
             }
-            return ApproveJson(true, "Revisá los diffs (antes/después) y aprobalos para aplicar los cambios.");
+            return ApproveJson(true, "Revisá los diffs (antes/después) y apruébalos para aplicar los cambios.");
         }
 
         // Muestra la ventana de diff en GeneXus (no bloquea). Al APROBAR → ejecuta, marca el plan como

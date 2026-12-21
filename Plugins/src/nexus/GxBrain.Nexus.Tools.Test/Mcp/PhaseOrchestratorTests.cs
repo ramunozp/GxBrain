@@ -283,7 +283,7 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
         {
             var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "P_Utilidad" };
             bool result = PhaseDetector.ShouldUsePhases(
-                "Agregá una variable numérica a P_Utilidad",
+                "Agrega una variable numérica a P_Utilidad",
                 "openai/gpt-4o",
                 known
             );
@@ -303,13 +303,13 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
         //
         // GxBrainCoordinator no es testeable por unidad fuera de genexus.exe (SessionContext real,
         // KB/model del SDK Artech) — confirmado en corridas de QA anteriores (ver comentario arriba,
-        // Abort() tests). Por eso NO se instancia GxBrainCoordinator acá. Lo que SÍ es aislable:
+        // Abort() tests). Por eso NO se instancia GxBrainCoordinator aquí. Lo que SÍ es aislable:
         // 1) PhaseDefinition (POCO, serialización JSON) — cubierto abajo.
         // 2) SplitOversizedPhases (GxBrainCoordinator.Plan.cs) es 'private static' y no depende de
         //    ningún estado de instancia (no toca SessionContext/KB) — se invoca por reflexión, sin
         //    necesidad de un GxBrainCoordinator vivo.
         // DecomposeIntoPhases y ExecuteNextPhase (donde RequestedDetails realmente viaja end-to-end)
-        // SÍ son de instancia y dependen de _llmClient/_phaseOrch/_ctxSvc reales — no aislables acá;
+        // SÍ son de instancia y dependen de _llmClient/_phaseOrch/_ctxSvc reales — no aislables aquí;
         // la verificación de ese tramo se hizo por revisión de código (ver 06_qa_test_results.log).
 
         [Test]

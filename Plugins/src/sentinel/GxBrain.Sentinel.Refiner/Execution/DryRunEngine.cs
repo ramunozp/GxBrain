@@ -139,7 +139,7 @@ namespace GxBrain.Sentinel.Execution
             public List<string> CreatedAttrNames = new List<string>(); // atributos GLOBALES nuevos (attributeCreated=true) — no los preexistentes
             // Propiedades que este commit cambió sobre un objeto YA EXISTENTE (update_object_property) —
             // valor ANTERIOR guardado para poder restaurarlo si hay que revertir (a diferencia de un
-            // atributo nuevo, acá no hay "borrar" — el objeto ya existía, hay que devolverlo a como estaba).
+            // atributo nuevo, aquí no hay "borrar" — el objeto ya existía, hay que devolverlo a como estaba).
             public List<(string PropertyName, string PreviousValue)> ChangedProperties = new List<(string, string)>();
         }
 
@@ -213,7 +213,7 @@ namespace GxBrain.Sentinel.Execution
             out RealDependencyCommit commit)
         {
             commit = null;
-            var tempName = TempPrefix + objName;
+            var tempName = TempObjectName(objName, objType);
 
             System.Threading.Monitor.Enter(GetTempLock(tempName));
             try
@@ -250,11 +250,16 @@ namespace GxBrain.Sentinel.Execution
                         && pars.TryGetValue("dataType", out var dt) && dt != null && !string.IsNullOrWhiteSpace(dt.ToString())
                         && pars.TryGetValue("attributeName", out var an) && an != null && !string.IsNullOrWhiteSpace(an.ToString()))
                     {
-                        pars["attributeName"] = TempPrefix + an.ToString();
+                        pars["attributeName"] = TempAttrName(an.ToString());
                     }
                     var r = _tools.Invoke(tool, pars, session);
                     if (!r.Success)
-                        return SanitizeTempName(r.Error, tempName, objName);
+                    {
+                        LogTempSetPartFailure(tool, pars, tempName, objName, r.Error);
+                        var filteredDepError = FilterUncopiedVariableErrors(tempName, objName, tool, pars, r.Error);
+                        if (filteredDepError != null)
+                            return SanitizeTempName(filteredDepError, tempName, objName);
+                    }
                 }
 
                 // Validó OK en el temporal — limpiarlo YA (no hace falta que sobreviva: la dependencia va
@@ -375,7 +380,7 @@ namespace GxBrain.Sentinel.Execution
             // KB real, con su nombre real) — antes de tocar el resto del plan. Así, cuando le toque el
             // turno a un objeto NUEVO del mismo plan que referencia esta dependencia (Pasada 1/2 más
             // abajo), la referencia ya existe de VERDAD con su nombre real — no hace falta simularla ni
-            // renombrarla. Si CUALQUIER otro grupo del plan falla más adelante, todo lo comprometido acá
+            // renombrarla. Si CUALQUIER otro grupo del plan falla más adelante, todo lo comprometido aquí
             // se revierte (ver RollbackRealDependencyCommits) — el plan es todo o nada.
             // ═══════════════════════════════════════════════════════════════════════════════════════
             var simulatedGroupNames = new List<string>();
@@ -414,7 +419,7 @@ namespace GxBrain.Sentinel.Execution
                     cancellationToken, out var commit);
                 if (error != null)
                 {
-                    result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(error, TempPrefix + objName, objName)}");
+                    result.Errores.Add($"{objType}:{objName}: {SanitizeTempName(error, TempObjectName(objName, objType), objName)}");
                     result.GroupActionsHash[objName] = ComputeGroupHash(groupList);
                     result.GroupErrors[objName] = new List<string> { result.Errores[result.Errores.Count - 1] };
                     realDependencyFailed = true;
@@ -436,7 +441,7 @@ namespace GxBrain.Sentinel.Execution
 
             // Mapa global nombre-real→nombre-temporal SOLO para los grupos SIMULADOS (objetos nuevos, o
             // existentes con cambios que no se pueden comprometer reales de antemano — ver
-            // IsRealDependencyEligible). Las dependencias reales de arriba NO entran acá a propósito: ya
+            // IsRealDependencyEligible). Las dependencias reales de arriba NO entran aquí a propósito: ya
             // existen de verdad con su nombre real, así que una referencia a ellas desde el código de un
             // grupo simulado debe quedar TAL CUAL está (sería un bug renombrarla a un temporal que ya no
             // hace falta). Bug real, reproducido 2026-07-19 (AsignacionViaje/ApruebaViaje): un Procedure
@@ -448,7 +453,11 @@ namespace GxBrain.Sentinel.Execution
             // se comprometió real arriba.
             var objectRenameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var gObjName in simulatedGroupNames)
-                objectRenameMap[gObjName] = TempPrefix + gObjName;
+            {
+                groupTypes.TryGetValue(gObjName, out var gType);
+                objectRenameMap[gObjName] = TempObjectName(gObjName, gType);
+            }
+            WarnOnDuplicateTempNames(objectRenameMap, "objetos");
 
             // Mapa global nombre-real→nombre-temporal de los atributos que ALGÚN grupo SIMULADO de este
             // plan va a crear — antes era local a cada grupo (attrRenameMap dentro del loop), así que
@@ -465,9 +474,10 @@ namespace GxBrain.Sentinel.Execution
                     var dt = GetParam(a, "dataType");
                     var an = GetParam(a, "attributeName");
                     if (!string.IsNullOrWhiteSpace(dt) && !string.IsNullOrWhiteSpace(an))
-                        globalAttrRenameMap[an] = TempPrefix + an;
+                        globalAttrRenameMap[an] = TempAttrName(an);
                 }
             }
+            WarnOnDuplicateTempNames(globalAttrRenameMap, "atributos");
 
             var groupStates = new Dictionary<string, GroupDryRunState>(StringComparer.OrdinalIgnoreCase);
 
@@ -531,7 +541,11 @@ namespace GxBrain.Sentinel.Execution
                 }
                 state.ObjType = objType;
 
-                var tempName = TempPrefix + objName;
+                // Mismo nombre que el mapa de renombre global (las referencias cruzadas ya apuntan a él);
+                // el tipo recién resuelto solo se usa si el grupo no estaba en el mapa.
+                var tempName = objectRenameMap.TryGetValue(objName, out var mappedTemp)
+                    ? mappedTemp
+                    : TempObjectName(objName, objType);
                 state.TempName = tempName;
                 state.IsModification = !groupList.Any(a =>
                     string.Equals(ToolNameNormalizer.Normalize(a.Tool), "create_object", StringComparison.OrdinalIgnoreCase));
@@ -541,7 +555,7 @@ namespace GxBrain.Sentinel.Execution
                 // Sentinel disparado mientras el intento anterior todavía no terminó de limpiar su propio
                 // temporal) colisionan sobre el mismo 'tempName' — uno crea, el otro lo encuentra "already
                 // exists", o uno borra el temporal que el otro seguía usando a mitad de validación. Este
-                // lock ahora se mantiene tomado desde ACÁ (Pasada 1) hasta la limpieza final (después de
+                // lock ahora se mantiene tomado desde AQUÍ (Pasada 1) hasta la limpieza final (después de
                 // la Pasada 2) — Monitor.Enter/Exit manual en vez de 'lock(){}' porque el bloque ya no
                 // puede cerrarse dentro de esta misma iteración: el temporal sigue vivo para la Pasada 2.
                 System.Threading.Monitor.Enter(GetTempLock(tempName));
@@ -583,7 +597,7 @@ namespace GxBrain.Sentinel.Execution
 
                     if (!cr.Success)
                     {
-                        // Monitor.Exit NO se llama acá — 'state.Created' queda false y la limpieza final
+                        // Monitor.Exit NO se llama aquí — 'state.Created' queda false y la limpieza final
                         // (después de la Pasada 2) es la ÚNICA que libera este lock, para nunca liberarlo
                         // dos veces (ver 'foreach (var kv in groupStates)' al final del método).
                         result.Errores.Add($"Temporal {objType}:{objName}: {SanitizeTempName(cr.Error, tempName, objName)}");
@@ -625,14 +639,17 @@ namespace GxBrain.Sentinel.Execution
                             && pars.TryGetValue("dataType", out var dt) && dt != null && !string.IsNullOrWhiteSpace(dt.ToString())
                             && pars.TryGetValue("attributeName", out var an) && an != null && !string.IsNullOrWhiteSpace(an.ToString()))
                         {
-                            pars["attributeName"] = TempPrefix + an.ToString();
+                            pars["attributeName"] = TempAttrName(an.ToString());
                         }
                         var r = _tools.Invoke(tool, pars, session);
                         if (!r.Success)
                         {
+                            LogTempSetPartFailure(tool, pars, tempName, objName, r.Error);
                             var rawObjName = pars.TryGetValue("objectName", out var on) && on != null ? on.ToString() : "?";
                             Log.Warn($"[DryRun/ToolError] tool='{tool}' objectName='{rawObjName}' tempName='{tempName}' realName='{objName}' error CRUDO: {r.Error}");
-                            var errMsg = SanitizeTempName(r.Error, tempName, objName);
+                            var filteredError = FilterUncopiedVariableErrors(tempName, objName, tool, pars, r.Error);
+                            if (filteredError == null) { continue; }   // todos los errores eran por variables no copiables
+                            var errMsg = SanitizeTempName(filteredError, tempName, objName);
                             if (!IsDerivedFromPriorError(errMsg, result.Errores))
                                 result.Errores.Add($"{objType}:{objName}: {errMsg}");
                             else
@@ -663,7 +680,7 @@ namespace GxBrain.Sentinel.Execution
                 {
                     // Botón "Detener" — no es un error de validación, debe propagarse tal cual para que
                     // el llamador (Sentinel/ValidateAndCorrect) lo distinga de un fallo real. La limpieza
-                    // final (después de este método) recorre igual todos los estados creados hasta acá.
+                    // final (después de este método) recorre igual todos los estados creados hasta aquí.
                     throw;
                 }
                 catch (Exception ex)
@@ -717,12 +734,15 @@ namespace GxBrain.Sentinel.Execution
                         if (string.Equals(tool, "remove_transaction_attribute", StringComparison.OrdinalIgnoreCase)
                             && pars.TryGetValue("attributeName", out var remAn) && remAn != null && !string.IsNullOrWhiteSpace(remAn.ToString()))
                         {
-                            pars["attributeName"] = TempPrefix + remAn.ToString();
+                            pars["attributeName"] = TempAttrName(remAn.ToString());
                         }
                         var r = _tools.Invoke(tool, pars, session);
                         if (!r.Success)
                         {
-                            var errMsg = SanitizeTempName(r.Error, tempName, objName);
+                            LogTempSetPartFailure(tool, pars, tempName, objName, r.Error);
+                            var filteredError = FilterUncopiedVariableErrors(tempName, objName, tool, pars, r.Error);
+                            if (filteredError == null) { continue; }   // todos los errores eran por variables no copiables
+                            var errMsg = SanitizeTempName(filteredError, tempName, objName);
                             if (!IsDerivedFromPriorError(errMsg, result.Errores))
                                 result.Errores.Add($"{objType}:{objName}: {errMsg}");
                             else
@@ -792,6 +812,7 @@ namespace GxBrain.Sentinel.Execution
                         { "skipRecycleBin", true }
                     }, session);
                     bool deleted = delResult != null && delResult.Success;
+                    if (deleted) _uncopiedVarsByTemp.TryRemove(tempName, out _);
                     if (deleted)
                     {
                         var check = _tools.Invoke("check_object_exists", new Dictionary<string, object>
@@ -899,7 +920,7 @@ namespace GxBrain.Sentinel.Execution
 
             // Plan válido con dependencias reales comprometidas: informar al llamador QUÉ se comprometió
             // (ver DryRunResult.RealDependencyCommits) para que pueda revertirlo si el usuario más tarde
-            // RECHAZA la tarjeta del plan — acá adentro no hay forma de saberlo, esta corrida ya terminó.
+            // RECHAZA la tarjeta del plan — aquí adentro no hay forma de saberlo, esta corrida ya terminó.
             if (result.Executable)
                 foreach (var c in realDependencyCommits)
                     result.RealDependencyCommits[c.ObjName] = new List<string>(c.CreatedAttrNames);
@@ -910,7 +931,7 @@ namespace GxBrain.Sentinel.Execution
 
         // Huella determinística de las acciones de un grupo (mismo objectName), para detectar entre
         // ciclos de Sentinel si ese grupo cambió o no — ver 'previousResult' en ValidateStrong. Solo
-        // sirve para comparar contra una huella calculada de la MISMA forma (acá mismo) en otra
+        // sirve para comparar contra una huella calculada de la MISMA forma (aquí mismo) en otra
         // corrida; no es un hash criptográfico ni estable entre versiones.
         private static string ComputeGroupHash(List<ToolCallEntry> groupList) =>
             JsonConvert.SerializeObject(groupList, Formatting.None);
@@ -1044,6 +1065,13 @@ namespace GxBrain.Sentinel.Execution
         private static string SanitizeTempName(string text, string tempName, string realName)
         {
             if (string.IsNullOrEmpty(text)) return text;
+            // Nombre temporal truncado+hash (objetos de nombre largo): el simple recorte del prefijo
+            // dejaría el nombre truncado, que no es el real → primero se reemplaza por el nombre real.
+            if (!string.IsNullOrEmpty(tempName) && !string.IsNullOrEmpty(realName)
+                && !string.Equals(tempName, TempPrefix + realName, StringComparison.OrdinalIgnoreCase))
+                text = System.Text.RegularExpressions.Regex.Replace(
+                    text, System.Text.RegularExpressions.Regex.Escape(tempName), realName.Replace("$", "$$"),
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             return TempPrefixPattern.Replace(text, string.Empty);
         }
 

@@ -38,82 +38,10 @@ namespace GxBrain.Sentinel.Execution
         // para que GeneXus valide el plan contra el estado completo del objeto, no contra uno vacío.
         private void SeedTemporaryWithExistingState(string tempName, string objType, string realObjName, SessionContext session)
         {
-            // 1. Variables (primitivas y basadas en atributo)
-            try
-            {
-                var r = _tools.Invoke("get_variables_part", new Dictionary<string, object>
-                {
-                    { "objectName", realObjName },
-                    { "objectType", objType }
-                }, session);
-
-                if (r.Success && r.Data != null)
-                {
-                    var jo   = r.Data as JObject ?? JObject.Parse(JsonConvert.SerializeObject(r.Data));
-                    var vars = jo["variables"] as JArray;
-                    int seeded = 0;
-
-                    if (vars != null)
-                    {
-                        foreach (JObject v in vars)
-                        {
-                            var varName     = v.Value<string>("name");
-                            var dataType    = v.Value<string>("dataType");
-                            var length      = v.Value<int?>("length");
-                            var basedOnAttr = v.Value<string>("basedOnAttribute");
-
-                            if (string.IsNullOrWhiteSpace(varName)) continue;
-                            if (ImplicitVariables.Contains(varName)) continue;   // ya existe siempre, no copiar
-
-                            var pars = new Dictionary<string, object>
-                            {
-                                { "objectName",  tempName },
-                                { "objectType",  objType  },
-                                { "variableName", varName },
-                                { "description", "variable existente copiada para validación" },
-                                // Bug real, catastrófico, reproducido: add_variable exige 'columnTitle'
-                                // y este seed nunca lo mandaba — TODAS las variables fallaban al
-                                // copiarse, siempre, así que el objeto temporal de validación quedaba
-                                // vacío de variables en TODA modificación. El temporal es descartable
-                                // (nunca lo ve un usuario), así que el nombre de la variable alcanza.
-                                { "columnTitle", varName }
-                            };
-
-                            if (!string.IsNullOrWhiteSpace(basedOnAttr))
-                                pars["basedOnAttribute"] = basedOnAttr;
-                            else if (!string.IsNullOrWhiteSpace(dataType) && PrimitiveTypes.Contains(dataType))
-                            {
-                                pars["dataType"] = dataType;
-                                if (length.HasValue && length.Value > 0) pars["length"] = length.Value;
-                            }
-                            else
-                            {
-                                // SDT u otro tipo complejo: se omite (necesitaría LinkSdtType, no solo
-                                // dataType/length) — pero se avisa, para no perder de vista qué variables
-                                // reales quedaron afuera del temporal de validación.
-                                Log.Warn($"[DryRun] SeedTemp '{tempName}': variable '&{varName}' con tipo '{dataType}' no copiada (no es primitivo ni basado en atributo).");
-                                continue;
-                            }
-
-                            var addResult = _tools.Invoke("add_variable", pars, session);
-                            if (addResult.Success)
-                                seeded++;
-                            else
-                                // Bug real, reproducido: una variable real que no se pudo copiar al
-                                // temporal se perdía en silencio — el DryRun seguía "probando" contra
-                                // un objeto incompleto sin que nadie se enterara, y Sentinel terminaba
-                                // "corrigiendo" con un add_variable que después chocaba porque la
-                                // variable SÍ existía en el objeto real (duplicada).
-                                Log.Warn($"[DryRun] SeedTemp '{tempName}': no se pudo copiar variable '&{varName}' ({dataType}): {addResult.Error}");
-                        }
-                    }
-                    Log.Debug($"[DryRun] SeedTemp '{tempName}': {seeded} variables copiadas de '{realObjName}'.");
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"[DryRun] SeedTemp '{tempName}': error copiando variables: {ex.Message}");
-            }
+            // 1. Variables: copia fiel con la tool interna copy_variables (clona cada Variable del SDK:
+            // SDT, colección, External Object, tipos de usuario, LONGVARCHAR/CHARACTER...). Si la tool no
+            // está o falla entera, se usa el bucle viejo add_variable (solo primitivas/basadas en atributo).
+            SeedVariables(tempName, objType, realObjName, session);
 
             // 2. Estructura de niveles (Table): el temporal nace con un solo nivel (creado por
             // create_object). Si el objeto real tiene sub-niveles (ej. Factura → Líneas), cualquier
@@ -150,15 +78,25 @@ namespace GxBrain.Sentinel.Execution
 
                     if (string.IsNullOrWhiteSpace(content)) continue;
 
-                    _tools.Invoke("set_part_content", new Dictionary<string, object>
+                    var seedPars = new Dictionary<string, object>
                     {
                         { "objectName", tempName },
                         { "objectType", objType  },
                         { "partName",   partName  },
                         { "content",    content   }
-                    }, session);
+                    };
+                    var sr = _tools.Invoke("set_part_content", seedPars, session);
 
-                    Log.Debug($"[DryRun] SeedTemp '{tempName}': {partName} copiado de '{realObjName}'.");
+                    if (sr != null && sr.Success)
+                    {
+                        Log.Debug($"[DryRun] SeedTemp '{tempName}': {partName} copiado de '{realObjName}'.");
+                    }
+                    else
+                    {
+                        Log.Warn($"[DryRun] SeedTemp '{tempName}': {partName} NO copiado de '{realObjName}': {sr?.Error}");
+                        LogTempSetPartFailure("set_part_content", seedPars, tempName, realObjName, sr?.Error);
+                        LogTempVariables(tempName, objType, session);
+                    }
                 }
                 catch (Exception ex)
                 {

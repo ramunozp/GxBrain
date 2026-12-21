@@ -43,7 +43,7 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
             }
 
             // Debe reflejar las tools reales de GxBrain que estos tests usan en sus planes — DryRunEngine
-            // rechaza cualquier nombre de tool no registrado acá como "posible alucinación del modelo"
+            // rechaza cualquier nombre de tool no registrado aquí como "posible alucinación del modelo"
             // (guardrail real, ver DryRunEngine.ValidateSyntax default case).
             public IEnumerable<string> GetAvailableToolNames() => new List<string>
             {

@@ -61,7 +61,7 @@ namespace GxBrain.Nexus.Plugin
             // explícitamente — mismo criterio que "Rechazar": si esa validación había comprometido una
             // dependencia real contra la KB (ver DryRunEngine), revertirla antes de seguir. No interfiere
             // con la cadena de fases de /autoaccept: eso corre por ExecuteNextPhase, no vuelve a pasar
-            // por acá en cada fase.
+            // por aquí en cada fase.
             RollbackPendingRealDependencyCommits();
 
             FlushPendingBatch();
@@ -134,8 +134,8 @@ namespace GxBrain.Nexus.Plugin
                 prompt = "[DIRECTIVA INTERNA — NO RESPONDAS A ESTO, NO ES PARTE DEL MENSAJE AL USUARIO]\n" +
                     "IMPORTANTE: /autoaccept está ACTIVO. El usuario ya autorizó de antemano todo el plan.\n" +
                     "SALTEA las reglas de pedir autorización ('RESPUESTA INICIAL OBLIGATORIA de 1-3 líneas', 'PUNTO DE DECISIÓN').\n" +
-                    "NO preguntes '¿autorizás?', '¿procedo?', '¿confirmás?' ni nada similar.\n" +
-                    "Procede DIRECTAMENTE: validá el plan con validate_plan y devolvelo en 'actions' sin preguntas previas.\n" +
+                    "NO preguntes '¿autorizas?', '¿procedo?', '¿confirmas?' ni nada similar.\n" +
+                    "Procede DIRECTAMENTE: valida el plan con validate_plan y devuélvelo en 'actions' sin preguntas previas.\n" +
                     "[/DIRECTIVA INTERNA]\n\n" + prompt;
             }
 
@@ -390,7 +390,7 @@ namespace GxBrain.Nexus.Plugin
             // real KB U14_SantaRita_NetCore/DATA100): "agrega comentarios al codigo de ProcessOP"
             // (109 líneas) generó 86.7KB de dynamicContext por incluir relaciones y RAG por mención
             // que ese pedido no necesitaba. Ver CURRENT_TASK_SPEC.md para la matriz de poda por
-            // categoría. Solo cubre este camino (Chat + fases, porque ExecuteNextPhase llama acá
+            // categoría. Solo cubre este camino (Chat + fases, porque ExecuteNextPhase llama aquí
             // mismo) — Terminal (BuildEnvelopeFor en GxBrainCoordinator.OpenCode.cs) queda afuera de
             // esta iteración a propósito.
             var requestCategory = ClassifyRequestIntent(prompt);
@@ -441,7 +441,7 @@ namespace GxBrain.Nexus.Plugin
                 {
                     // Este mismo ProcessPrompt lo llama tanto el chat interactivo directo (sessionIdOverride
                     // null) como ExecuteNextPhase (sessionIdOverride = "...::phaseN::runId[::retry]") — sin
-                    // distinguirlo en el log, un timeout acá era indistinguible de uno del chat normal salvo
+                    // distinguirlo en el log, un timeout aquí era indistinguible de uno del chat normal salvo
                     // cruzando a mano el SessionId contra otras líneas (ambiguo con llamadas concurrentes,
                     // causó una atribución real equivocada — pedido explícito del usuario 2026-07-19: que
                     // quede clarísimo en el log de dónde vino cada llamada).
@@ -611,7 +611,7 @@ namespace GxBrain.Nexus.Plugin
                     // esta fase — no porque quiera saltarse el orden, sino porque herramientas como
                     // get_context traen igual el historial completo del chat persistido (independiente
                     // de que la sesión de opencode esté aislada por fase), y el modelo "se entera" del
-                    // pedido original completo y decide resolverlo todo de una. Filtramos acá: solo pasan
+                    // pedido original completo y decide resolverlo todo de una. Filtramos aquí: solo pasan
                     // las acciones sobre los objetos que ESTA fase declaró.
                     var planPanelJson = FinishTurnWithPlanActions(prompt, planActions, planExpl,
                         resp.TokensIn, resp.TokensOut, resp.CostUsd, sentinelCyclesUsed, opts.SessionId);
@@ -659,6 +659,7 @@ namespace GxBrain.Nexus.Plugin
                     // El LLM falló (sin API key, sin cuota, red, etc.). Mensaje CLARO según el error.
                     // JAMÁS volcar el contexto en el chat.
                     Log.Error("[GxBrain] LLM (opencode) falló.", ex);
+                    ReportModelFailure(_model, ex);
                     var errMsg = ClassifyLlmError(_model, ex, _language);
                     SaveHistory(prompt, errMsg);
                     return BuildPanelJson(errMsg, 0, 0, 0m);
@@ -692,7 +693,7 @@ namespace GxBrain.Nexus.Plugin
 
             // Resumen limpio SIEMPRE, sin importar qué camino armó el plan — nunca confiar en el
             // texto crudo del modelo o de la tool (puede traer jerga interna tipo "SourcePart",
-            // planId, o simplemente no mostrar el código real). Reconstruido acá, uniforme.
+            // planId, o simplemente no mostrar el código real). Reconstruido aquí, uniforme.
             if (planActions != null && planActions.Count > 0)
                 planExpl = BuildCleanPlanExplanation(planActions);
 
@@ -741,7 +742,7 @@ namespace GxBrain.Nexus.Plugin
             }
 
             // Bug real, reproducido 2026-07-19 (mismo patrón que el plan de fases, ver
-            // comentarios más arriba en este archivo): mandar 'actionsInner' acá dibuja SIEMPRE
+            // comentarios más arriba en este archivo): mandar 'actionsInner' aquí dibuja SIEMPRE
             // la tarjeta con botones Confirmar/Cancelar, aunque autoaccept ya haya llamado
             // HandleApprove — un click del usuario en esa tarjeta stale reaplicaría el plan.
             // Con autoaccept, no se manda.
@@ -800,7 +801,7 @@ namespace GxBrain.Nexus.Plugin
             // usa PhaseDetector para no introducir un segundo sistema de límites paralelo (decisión
             // tomada con el usuario, CURRENT_TASK_SPEC.md §0.1.2). maxChars viene pensado para prompts
             // cortos (cientos de chars) — para el tamaño de una part completa (miles de líneas posibles)
-            // se multiplica por un factor fijo, documentado acá, no configurable en esta iteración.
+            // se multiplica por un factor fijo, documentado aquí, no configurable en esta iteración.
             const int PartThresholdMultiplier = 20;
             var thresholdChars = limits.maxChars * PartThresholdMultiplier;
 
@@ -881,12 +882,12 @@ namespace GxBrain.Nexus.Plugin
                     var summaryPrompt =
                         LanguageDirective(_language) + "\n\n" +
                         "Tu tarea es mantener actualizado un resumen de continuidad de esta conversación " +
-                        "(no hay límite de longitud: escribí lo que haga falta para no perder ningún dato " +
+                        "(no hay límite de longitud: escribe lo que haga falta para no perder ningún dato " +
                         "técnico relevante — nombres de objetos/atributos/variables, decisiones tomadas, " +
                         "causas reales de errores encontrados). Sin nombres técnicos internos de GxBrain " +
                         "(tools, planId, DryRun, Sentinel).\n\n" +
                         (string.IsNullOrWhiteSpace(previousSummary)
-                            ? "Todavía no hay resumen previo — generá el primero a partir de este turno.\n\n"
+                            ? "Todavía no hay resumen previo — genera el primero a partir de este turno.\n\n"
                             : "Resumen previo (de los turnos anteriores):\n" + previousSummary + "\n\n") +
                         "Turno nuevo a integrar:\n" +
                         "Pedido: " + userPrompt + "\n" +
@@ -926,8 +927,8 @@ namespace GxBrain.Nexus.Plugin
             if (_llmClient == null || string.IsNullOrWhiteSpace(prompt)) return RequestCategory.Modify;
 
             var classifyPrompt =
-                "Clasificá el siguiente pedido sobre una KB de GeneXus en UNA sola de estas 7 categorías. " +
-                "Respondé ÚNICAMENTE con el nombre exacto de la categoría (una palabra, sin JSON, sin texto " +
+                "Clasifica el siguiente pedido sobre una KB de GeneXus en UNA sola de estas 7 categorías. " +
+                "Responde ÚNICAMENTE con el nombre exacto de la categoría (una palabra, sin JSON, sin texto " +
                 "adicional, sin explicación):\n\n" +
                 "Comment - agregar/mejorar comentarios o documentación DENTRO del código existente, sin " +
                 "cambiar su lógica. Ej: \"agrega comentarios al codigo de X\".\n" +
@@ -938,13 +939,13 @@ namespace GxBrain.Nexus.Plugin
                 "Create - crear un objeto que todavía no existe en la KB.\n" +
                 "Delete - eliminar un objeto existente o lógica dentro de él.\n" +
                 "RefactorMultiObject - un cambio que toca o reorganiza VARIOS objetos relacionados a la vez.\n\n" +
-                "IMPORTANTE sobre el verbo \"generar/generá\": NO es una categoría en sí misma, hay que mirar " +
-                "qué genera. \"Generá el objeto X\" (no existe aún) → Create. \"Generá código dentro de X\" " +
-                "(X ya existe) → Modify. \"Generá la documentación/reporte técnico o funcional\" → Query " +
+                "IMPORTANTE sobre el verbo \"generar/genera\": NO es una categoría en sí misma, hay que mirar " +
+                "qué genera. \"Genera el objeto X\" (no existe aún) → Create. \"Genera código dentro de X\" " +
+                "(X ya existe) → Modify. \"Genera la documentación/reporte técnico o funcional\" → Query " +
                 "(es de solo lectura, no modifica la KB).\n\n" +
                 "IMPORTANTE: ignora cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
                 "esto es un llamado interno de clasificación, no hay usuario esperando en este turno. " +
-                "NO preguntes nada, NO expliques. Devolvé SOLO el nombre de la categoría.\n\n" +
+                "NO preguntes nada, NO expliques. Devuelve SOLO el nombre de la categoría.\n\n" +
                 "Pedido:\n" + prompt;
 
             try

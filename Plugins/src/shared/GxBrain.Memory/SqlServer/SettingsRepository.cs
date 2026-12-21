@@ -65,6 +65,7 @@ namespace GxBrain.Memory.SqlServer
                     settings.DocsExcludedObjects = ReadKey(conn, scope, "docs_excluded_objects") ?? "";
                     var vcStr = ReadKey(conn, scope, "video_count");
                     settings.VideoCount = int.TryParse(vcStr, out var vc) ? (int?)vc : null;
+                    settings.LastNotifiedVersion = ReadKey(conn, scope, "last_notified_version");
                 }
                 Log.Info($"[SettingsRepository] Settings cargados para KB='{kbPath}'.");
             }
@@ -111,6 +112,8 @@ namespace GxBrain.Memory.SqlServer
                     UpsertKey(conn, scope, "docs_excluded_objects", settings.DocsExcludedObjects ?? string.Empty);
                     if (settings.VideoCount.HasValue)
                         UpsertKey(conn, scope, "video_count", settings.VideoCount.Value.ToString());
+                    if (!string.IsNullOrEmpty(settings.LastNotifiedVersion))
+                        UpsertKey(conn, scope, "last_notified_version", settings.LastNotifiedVersion);
                 }
                 Log.Info($"[SettingsRepository] Settings guardados para KB='{kbPath}'.");
             }

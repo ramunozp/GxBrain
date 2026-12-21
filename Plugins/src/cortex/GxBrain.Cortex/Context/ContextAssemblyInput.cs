@@ -14,6 +14,7 @@ namespace GxBrain.Cortex.Context
         // así que no se pueden detectar por texto/inventario como el objeto en foco.
         public string PhaseObjectsRag { get; set; }
         public string MentionedRag { get; set; }       // RAG traído por MENCIÓN (keywords del prompt)
+        public string MentionedSkill { get; set; }     // skills traídos por MENCIÓN (keywords del catálogo)
         public string SdtDefinitions { get; set; }      // estructura real de SDT mencionados (leída de la KB)
         public string ObjectContent { get; set; }      // parts del objeto en foco
         public string History { get; set; }            // historial reciente

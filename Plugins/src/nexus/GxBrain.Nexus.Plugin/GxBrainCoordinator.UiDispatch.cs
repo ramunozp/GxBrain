@@ -113,7 +113,7 @@ namespace GxBrain.Nexus.Plugin
                         actions.RemoveAt(stripIdx);
                     }
                     // Si el plan solo contenía esa acción (ej. un intento de agregar/quitar SOLO la
-                    // PK auto-generada), no queda nada que validar — cortar acá en vez de mandar un
+                    // PK auto-generada), no queda nada que validar — cortar aquí en vez de mandar un
                     // DryRun vacío a la KB real.
                     if (actions.Count == 0)
                     {
@@ -145,7 +145,7 @@ namespace GxBrain.Nexus.Plugin
                 var agentModel = string.IsNullOrWhiteSpace(_agentModel) ? _model : _agentModel;
                 // 'dry' de arriba ya es el resultado de validar estas MISMAS actions — pasarlo evita que
                 // el ciclo 1 de Refine repita la validación completa (crear temporal + clonar todo el
-                // objeto real) para llegar exactamente al mismo resultado que ya tenemos acá.
+                // objeto real) para llegar exactamente al mismo resultado que ya tenemos aquí.
                 string kbLimitsHint = null;
                 try { kbLimitsHint = KbToolBase.BuildKbLimitsContextBlock(); }
                 catch (Exception ex) { Log.Warn("[GxBrain] BuildKbLimitsContextBlock falló en ValidateAndCorrect: " + ex.Message); }

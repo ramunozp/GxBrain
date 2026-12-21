@@ -49,7 +49,7 @@ namespace GxBrain.Nexus.Plugin.Notices
                 catch (Exception ex) { Log.Warn("[GitHubNoticesChecker] No se pudo forzar TLS1.2: " + ex.Message); }
 
                 await CheckVideosAsync(http, settings, onSettingsChanged, notices);
-                await CheckReleaseAsync(http, notices);
+                await CheckReleaseAsync(http, settings, onSettingsChanged, notices);
             }
 
             return notices;
@@ -102,7 +102,8 @@ namespace GxBrain.Nexus.Plugin.Notices
             }
         }
 
-        private async Task CheckReleaseAsync(HttpClient http, System.Collections.Generic.List<NoticeInfo> notices)
+        private async Task CheckReleaseAsync(HttpClient http, GxBrainSettings settings,
+            Action<GxBrainSettings> onSettingsChanged, System.Collections.Generic.List<NoticeInfo> notices)
         {
             try
             {
@@ -125,11 +126,19 @@ namespace GxBrain.Nexus.Plugin.Notices
                 var runningVersion = Assembly.GetExecutingAssembly().GetName().Version;
                 if (releaseVersion > runningVersion)
                 {
-                    notices.Add(new NoticeInfo
+                    // Solo notificar si esta release es más nueva que la última ya notificada.
+                    var lastNotified = settings.LastNotifiedVersion;
+                    if (string.IsNullOrEmpty(lastNotified) ||
+                        releaseVersion > Version.Parse(lastNotified))
                     {
-                        Text = $"Hay una actualización de GxBrain ({releaseVersion})",
-                        Url  = RepoUrl
-                    });
+                        notices.Add(new NoticeInfo
+                        {
+                            Text = $"Hay una actualización de GxBrain ({releaseVersion})",
+                            Url  = RepoUrl
+                        });
+                        settings.LastNotifiedVersion = releaseVersion.ToString();
+                        onSettingsChanged?.Invoke(settings);
+                    }
                 }
             }
             catch (Exception ex)

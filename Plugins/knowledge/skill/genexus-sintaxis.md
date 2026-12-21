@@ -21,13 +21,13 @@ Leer antes de actuar: `knowledge/rag/genexus-sintaxis-rag.md`
 1. `check_object_exists` (objectName, objectType)
 2. `get_source_part` o `get_events_part` según tipo de objeto → leer código con error
 3. Aplicar correcciones según standard (ver restricciones)
-4. `set_part_content` → escribir código corregido
+4. `set_part_content` (partName: "SourcePart" para Procedure/DataProvider, "EventsPart" para WebPanel/Transaction) → escribir código corregido
 
 ### Caso: Corregir sintaxis en rules
 1. `check_object_exists` (objectName, objectType)
 2. `get_rules_part` → leer rules actuales
 3. Corregir formato (parm multilínea, reglas con `When ... stop`)
-4. `set_part_content` (part: "rules") → incluir TODAS las rules, no solo la corregida
+4. `set_part_content` (partName: "RulesPart") → incluir TODAS las rules, no solo la corregida
 
 ### Caso: Verificar sintaxis antes de escribir código nuevo
 1. Revisar el código a escribir contra las reglas del standard

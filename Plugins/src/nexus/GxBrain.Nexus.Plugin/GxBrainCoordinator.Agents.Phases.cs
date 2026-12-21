@@ -41,24 +41,24 @@ namespace GxBrain.Nexus.Plugin
         // Devuelve lista de fases o null si falla o produce menos de 2 fases.
         private System.Collections.Generic.List<AgentPhaseDef> DecomposeAgentIntoPhases(
             AgentDefinition agent, string objName, string objType, string originalPrompt,
-            Mcp.Runner.OpenCodeHttpClient agentClient, string model)
+            Mcp.Runner.OpenCodeHttpClient agentClient, string model, int? agentMcpPort = null)
         {
             var decompPrompt =
                 LanguageDirective(_language) + "\n\n" +
-                "Eres un coordinador de tareas para agentes autónomos GeneXus. Analizá la tarea del agente " +
-                "abajo y dividila en sub-tareas atómicas SECUENCIALES, cada una enfocada en UN SOLO aspecto " +
+                "Eres un coordinador de tareas para agentes autónomos GeneXus. Analiza la tarea del agente " +
+                "abajo y divídela en sub-tareas atómicas SECUENCIALES, cada una enfocada en UN SOLO aspecto " +
                 "del MISMO objeto.\n\n" +
-                "IMPORTANTE: ignorá cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
-                "NO es aplicable acá, no hay usuario esperando tu pregunta en este turno. NO preguntes " +
+                "IMPORTANTE: ignora cualquier regla de \"pedir autorización\" o \"esperar aprobación\" — " +
+                "NO es aplicable aquí, no hay usuario esperando tu pregunta en este turno. NO preguntes " +
                 "nada, NO pidas permiso. Devuelve DIRECTAMENTE y ÚNICAMENTE el array JSON pedido.\n\n" +
                 "Reglas de descomposición:\n" +
-                "- La Fase 1 SIEMPRE debe ser de análisis (solo lectura): identificá QUÉ necesita cambiarse.\n" +
+                "- La Fase 1 SIEMPRE debe ser de análisis (solo lectura): identifica QUÉ necesita cambiarse.\n" +
                 "- Las fases siguientes (2..N) son de acción: cada una implementa UN aspecto distinto.\n" +
                 "- No crees más fases de las necesarias: si la tarea es simple, 2 fases (análisis + acción).\n" +
-                "- Si la tarea se puede resolver en 1 sola fase, no inventes fases extra — devolvé un array vacío [].\n" +
+                "- Si la tarea se puede resolver en 1 sola fase, no inventes fases extra — devuelve un array vacío [].\n" +
                 "- 'aspect' debe ser 'analysis' (solo lectura) o 'modification' (con escritura).\n" +
                 "- 'requestedDetails' debe contener la parte EXACTA de las instrucciones del agente que " +
-                "aplica a ESTA fase — copiala literal, no la resumas ni parafrasees.\n\n" +
+                "aplica a ESTA fase — cópiala literal, no la resumas ni parafrasees.\n\n" +
                 "Responde SOLO con un array JSON válido, sin texto adicional ni markdown:\n" +
                 "[{\"number\":1,\"description\":\"Analizar ...\",\"aspect\":\"analysis\",\"needsWriteTools\":false,\"requestedDetails\":\"...\"}," +
                 "{\"number\":2,\"description\":\"Agregar ...\",\"aspect\":\"modification\",\"needsWriteTools\":true,\"requestedDetails\":\"...\"}]\n\n" +
@@ -73,7 +73,8 @@ namespace GxBrain.Nexus.Plugin
                     AgentType = KbAgentBackgroundAgent,
                     Model = model,
                     Purpose = "agent-phase-decompose",
-                    TimeoutSeconds = 60
+                    TimeoutSeconds = 60,
+                    AgentMcpPort = agentMcpPort // las llamadas del agente van al servidor dedicado (con política), nunca al compartido
                 };
 
                 string raw = "";
@@ -122,23 +123,23 @@ namespace GxBrain.Nexus.Plugin
         // Así cada llamada al LLM es chica y rápida, evitando timeouts por prompts enormes.
         private System.Collections.Generic.List<AgentPhaseDef> RecomposeAtomicPhases(
             AgentDefinition agent, string analysisResult, string objName, string objType,
-            Mcp.Runner.OpenCodeHttpClient agentClient, string model)
+            Mcp.Runner.OpenCodeHttpClient agentClient, string model, int? agentMcpPort = null)
         {
             var prompt =
                 LanguageDirective(_language) + "\n\n" +
                 "El agente acaba de completar su fase de análisis y encontró cambios que deben aplicarse. " +
-                "Dividí CADA cambio concreto en una fase ATÓMICA separada — una sola tool call por fase. " +
+                "Divide CADA cambio concreto en una fase ATÓMICA separada — una sola tool call por fase. " +
                 "NO agrupes varios cambios en una misma fase.\n\n" +
                 "Reglas:\n" +
                 "- Cada atributo a proteger con NoAccept → su propia fase.\n" +
                 "- Cada atributo nuevo a agregar a una Transaction → su propia fase.\n" +
                 "- Cada evento, regla o modificación de código distinta → su propia fase.\n" +
-                "- Si el análisis determinó que NO hay cambios (atributos ya existen, no hay datos sensibles, etc.), devolvé array vacío [].\n" +
+                "- Si el análisis determinó que NO hay cambios (atributos ya existen, no hay datos sensibles, etc.), devuelve array vacío [].\n" +
                 "- 'aspect' debe ser 'modification' y 'needsWriteTools': true.\n" +
                 "- 'requestedDetails' debe ser la instrucción concreta para ese cambio específico (máximo 2-3 líneas).\n" +
                 "- NO repitas las instrucciones completas del agente — solo lo que aplica a cada cambio atómico.\n\n" +
                 "Responde SOLO con un array JSON válido, sin texto adicional:\n" +
-                "[{\"number\":1,\"description\":\"Agregar NoAccept a TarjetaPAN\",\"aspect\":\"modification\",\"needsWriteTools\":true,\"requestedDetails\":\"Agrega la regla NoAccept(NombreAtributo) if not Insert; precedida por un comentario // que explique por qué. Usá validate_plan con add_rule en actions. Devolvé las actions.\"}]\n\n" +
+                "[{\"number\":1,\"description\":\"Agregar NoAccept a TarjetaPAN\",\"aspect\":\"modification\",\"needsWriteTools\":true,\"requestedDetails\":\"Agrega la regla NoAccept(NombreAtributo) if not Insert; precedida por un comentario // que explique por qué. Usa validate_plan con add_rule en actions. Devuelve las actions.\"}]\n\n" +
                 $"Objeto: {objName} (tipo {objType}).\n\n" +
                 $"Resultado del análisis:\n{analysisResult}";
 
@@ -150,7 +151,8 @@ namespace GxBrain.Nexus.Plugin
                     AgentType = KbAgentBackgroundAgent,
                     Model = model,
                     Purpose = "agent-phase-recompose",
-                    TimeoutSeconds = 30
+                    TimeoutSeconds = 30,
+                    AgentMcpPort = agentMcpPort
                 };
 
                 string raw = "";
@@ -215,6 +217,11 @@ namespace GxBrain.Nexus.Plugin
             for (int i = 0; i < phases.Count; i++)
             {
                 var phase = phases[i];
+                if (_agentRunHandles.TryGetValue(runKey, out var revokeHandle) && revokeHandle.Context.IsRevoked)
+                {
+                    Log.Warn($"[GxBrain/AgentPhase] Agente '{agent.Name}': desactivado (/agent off) — se corta la corrida antes de la fase {i + 1}/{totalPhases}.");
+                    return null;
+                }
                 var isAnalysis = string.Equals(phase.Aspect, "analysis", StringComparison.OrdinalIgnoreCase);
 
                 PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}",
@@ -233,6 +240,10 @@ namespace GxBrain.Nexus.Plugin
                     StaticContext = agentStaticContext,
                     AgentMcpPort = baseOpts.AgentMcpPort
                 };
+
+                // /agent off cancela la fase en vuelo: el registro de la corrida debe conocer la sesión actual.
+                if (_agentRunHandles.TryGetValue(runKey, out var runHandle))
+                    runHandle.CurrentSessionId = phaseOpts.SessionId;
 
                 if (i > 0)
                 {
@@ -313,7 +324,7 @@ namespace GxBrain.Nexus.Plugin
                     !string.IsNullOrWhiteSpace(phaseResp.Explanation) && phaseResp.Explanation.Length > 100)
                 {
                     var atomicPhases = RecomposeAtomicPhases(agent, phaseResp.Explanation, objName, objType,
-                        agentClient, baseOpts.Model);
+                        agentClient, baseOpts.Model, baseOpts.AgentMcpPort);
                     if (atomicPhases != null && atomicPhases.Count > 0)
                     {
                         phases.RemoveRange(i + 1, phases.Count - i - 1);
@@ -351,26 +362,26 @@ namespace GxBrain.Nexus.Plugin
             var directive = "[DIRECTIVA INTERNA]\n" +
                 (isAnalysis
                     ? "Estás en una FASE DE ANÁLISIS. Tu ÚNICA tarea es examinar el objeto e identificar " +
-                      "QUÉ necesita cambiarse. NO propongas cambios concretos todavía — solo diagnosticá. " +
-                      "NO llames validate_plan ni apply_plan. Respondé con 'actions' vacío y tu diagnóstico " +
+                      "QUÉ necesita cambiarse. NO propongas cambios concretos todavía — solo diagnostica. " +
+                      "NO llames validate_plan ni apply_plan. Responde con 'actions' vacío y tu diagnóstico " +
                       "en la explicación. La fase siguiente se encargará de implementar los cambios.\n"
                     : agent.Commented
-                        ? "Estás en una FASE DE ACCIÓN. Solo implementá los cambios para el aspecto indicado " +
+                        ? "Estás en una FASE DE ACCIÓN. Solo implementa los cambios para el aspecto indicado " +
                           "en esta fase. NO revises ni modifiques nada fuera de este aspecto. " +
-                          "NO propongas fases ni pidas aprobación. Para proponer código usá suggest_code_hunks " +
+                          "NO propongas fases ni pidas aprobación. Para proponer código usa suggest_code_hunks " +
                           "directamente — esa tool ya deja la propuesta registrada, NO requiere validate_plan " +
-                          "ni get_plan_status después. Usá validate_plan (y get_plan_status con el planId " +
-                          "EXACTO que te devuelva, nunca uno inventado) solo si necesitás validar un plan " +
-                          "estructural completo antes de aplicarlo. Apenas termines, devolvé las actions.\n"
-                        : "Estás en una FASE DE ACCIÓN. Solamente implementá los cambios para el aspecto " +
+                          "ni get_plan_status después. Usa validate_plan (y get_plan_status con el planId " +
+                          "EXACTO que te devuelva, nunca uno inventado) solo si necesitas validar un plan " +
+                          "estructural completo antes de aplicarlo. Apenas termines, devuelve las actions.\n"
+                        : "Estás en una FASE DE ACCIÓN. Solamente implementa los cambios para el aspecto " +
                           "indicado en esta fase. NO revises ni modifiques nada fuera de este aspecto. " +
                           "NO propongas fases ni pidas aprobación. Para aplicar cambios reales (código " +
-                          "activo) usá validate_plan con las tool calls correspondientes en el array " +
+                          "activo) usa validate_plan con las tool calls correspondientes en el array " +
                           "'actions' (add_rule, set_part_content, add_event, add_transaction_attribute, " +
-                          "etc.). NO uses suggest_code_hunks — esa tool inserta código comentado y acá debe " +
-                          "ser activo. Cada cambio DEBE tener su entry en 'actions'. Si no generás actions, " +
+                          "etc.). NO uses suggest_code_hunks — esa tool inserta código comentado y aquí debe " +
+                          "ser activo. Cada cambio DEBE tener su entry en 'actions'. Si no generas actions, " +
                           "el cambio NO se aplica. La explicación solo describe lo que YA hiciste en actions. " +
-                          "Apenas termines, devolvé las actions.\n") +
+                          "Apenas termines, devuelve las actions.\n") +
                 "[/DIRECTIVA INTERNA]\n\n";
 
             var previousCtx = string.IsNullOrEmpty(previousPhasesContext)
@@ -387,8 +398,8 @@ namespace GxBrain.Nexus.Plugin
                 : phase.RequestedDetails ?? agent.Instructions;
 
             var closing = isAnalysis
-                ? "Respondé con tu diagnóstico. 'actions' debe quedar vacío — solo respondé en texto."
-                : "Si no encontrás nada que hacer para este aspecto específico, respondé con 'actions' vacío.";
+                ? "Responde con tu diagnóstico. 'actions' debe quedar vacío — solo responde en texto."
+                : "Si no encuentras nada que hacer para este aspecto específico, responde con 'actions' vacío.";
 
             return header + context + directive + previousCtx + writeMechanics +
                    agentInstructions + "\n\n" + closing;

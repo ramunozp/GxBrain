@@ -1,8 +1,11 @@
-﻿<!-- creado por RAMP -->
-# GxTools — Referencia Completa (40 tools)
+<!-- creado por RAMP -->
+# GxTools — Referencia Completa (80 tools + 9 sintéticas)
 
-Todas las tools operan sobre la KB activa en `UIServices.KB.CurrentKB.DesignModel`.
-Retornan `{ success: bool, data: object | null, error: string | null }`.
+Todas las tools operan sobre la KB activa en `UIServices.KB.CurrentKB.DesignModel`. Sin KB abierta responden "No hay KB activa en el IDE de GeneXus.".
+Las tools reales retornan `{ success: bool, data: object | null, error: string | null }`; por MCP el texto de la respuesta es el `data` serializado (o el error, con `isError=true`).
+Guía operativa (conexión, flujo de escritura, ejemplos): `knowledge/skill/genexus-gxtools.md`.
+
+Convención de las tablas: ✓ = obligatorio, — = opcional. "escribe" = tool de escritura: por MCP debe ir dentro de un plan (`validate_plan` → `apply_plan`), nunca suelta (ver "Trampa del lote").
 
 ---
 
@@ -26,7 +29,7 @@ Retornan `{ success: bool, data: object | null, error: string | null }`.
 
 ---
 
-## Reglas Anti-Hallucination (Obligatorias)
+## Reglas Anti-alucinación (Obligatorias)
 
 ### 1. Respuestas basadas SOLO en datos de tools
 - NUNCA resumas o interpretes datos diferente a como los retornó la tool
@@ -35,7 +38,7 @@ Retornan `{ success: bool, data: object | null, error: string | null }`.
 
 ### 2. Si la tool retorna error
 - Responde el error exactamente como lo retornó la tool
-- NO intentes "arreglarlo"
+- NO intentes "arreglarlo" con otra explicación; corrige el parámetro señalado y reintenta, o informa al usuario
 
 ### 3. Si la tool retorna vacío
 - Responde: "No hay datos disponibles"
@@ -56,637 +59,521 @@ Retornan `{ success: bool, data: object | null, error: string | null }`.
 
 ---
 
+## Límites generales
+
+| Límite | Valor |
+|---|---|
+| `description` (objetos, variables, atributos, items, métodos) | ≤ 256 caracteres. Si se supera se **rechaza** (no se trunca) y el error indica el máximo exacto |
+| Nombre de objeto | `SignificantObjectNameLength` de la KB (Transaction/Table usan `SignificantTableNameLength`). El valor real viene inyectado en el schema de la tool (`tools/list`); el DryRun no impone un número fijo (antes 23) |
+| Nombre de atributo / variable / item de SDT | `SignificantAttributeNameLength` de la KB (también inyectado en el schema) |
+| Siempre | Usa el nombre MÁS CORTO que describa el elemento; no te acerques al límite |
+
+## Trampa del lote (escrituras sueltas por MCP)
+
+Una tool de escritura llamada suelta no escribe: responde `{"batched":true,"tool":"...","pendingCount":N}` y deja la acción en un lote en memoria (se aplica en la siguiente lectura por MCP o en el siguiente prompt del chat del panel, sin plan validado ni aprobación; se pierde al cerrar GeneXus o reiniciar el coordinador). Se ejecutan de inmediato, sin lote: `delete_object`, `restore_object` y `table_manage_index` con `action=list`. Regla: **siempre `validate_plan` → `apply_plan`**.
+
+---
+
+## Tools sintéticas del flujo (9)
+
+Las inyecta el servidor MCP (no son tools del SDK). `actions` y `phases` son **strings** que contienen un array JSON.
+
+| Tool | Parámetros | Descripción |
+|---|---|---|
+| `get_context` | `prompt` ✓ | Contexto GxBrain para la tarea: leyes, patrones RAG, skills del tipo detectado, contenido actual del objeto en foco. Llamar primero antes de escribir código GeneXus |
+| `validate_plan` | `actions` ✓ — string `[{"tool":"create_object","parameters":{...}}, ...]` | DryRun real + corrección del plan. Respuesta síncrona (chat/terminal): texto con `planId`, sección "PARA EL USUARIO" (resumen + código) e "INSTRUCCIÓN INTERNA". Agentes: asíncrona `{"status":"validating","planId"}` + `get_plan_status`. Con 2+ objetos distintos responde una propuesta de fases |
+| `apply_plan` | `planId` (preferido) o `actions` | Aplica el plan aprobado (re-valida). MODIFICAR abre el diff en GeneXus que el usuario aprueba; CREAR va directo. El `planId` expira con el siguiente prompt del chat del panel |
+| `get_plan_status` | `planId` ✓ | Agentes: resultado de la validación asíncrona; `unknown_plan_id` si el id nunca existió |
+| `propose_phases` | `phases` ✓ — string `[{"number":1,"description":"...","objectNames":["Obj"],"scope":"..."}]` (mín. 2) | Propone fases para pedidos grandes; devuelve `planId` de fases |
+| `confirm_phases` | `planId` ✓ | Inicia el plan de fases tras aprobación del usuario; devuelve la fase 1 |
+| `get_phase_status` | — | Fase actual, total, alcance y resumen de lo aplicado |
+| `abort_phases` | — | Cancela el plan de fases y revierte lo aplicado en la corrida |
+| `generate_kb_report` | `view` (`funcional`/`tecnico`/`ambos`), `sketch`, `animate`, `shadow` | Pipeline de documentación completa de la KB (HTML + SVG) en `web/GxBrain/docs`; asíncrono |
+
+---
+
 ## IDE (3 tools)
 
 ### `get_kb_info`
-Info de la KB activa: nombre, ruta, connectionString (password enmascarado), sessionId.
-Sin parámetros.
+Info de la KB activa: nombre, ruta, connectionString (password enmascarado), sessionId. Sin parámetros.
 ```json
 { "tool": "get_kb_info", "parameters": {} }
 ```
 
 ### `get_active_environment`
-Environment activo del IDE: `environmentPath`, `modelId`, `kbName`, `kbLocation`.
-Sin parámetros. Solo disponible dentro del IDE (no en tests sin IDE).
-```json
-{ "tool": "get_active_environment", "parameters": {} }
-```
+Environment activo del IDE: `environmentPath`, `modelId`, `kbName`, `kbLocation`. Sin parámetros. Solo disponible dentro del IDE.
 
 ### `list_open_objects`
-Lista los objetos abiertos en el IDE usando `IDocumentManagerService.OpenedDocuments()`.
-Sin parámetros.
+Lista los objetos abiertos en el IDE (`IDocumentManagerService.OpenedDocuments()`). Sin parámetros. Es una buena lectura simple para verificar la conexión.
 
 ---
 
-## Navegación (7 tools)
+## Navegación (9 tools)
 
 ### `check_object_exists`
-Verifica si existe un objeto en la KB. Retorna `{ exists: bool, objectName, objectType }`.
+Retorna `{ exists: bool, objectName, objectType }`.
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | Nombre del objeto |
-| `objectType` | string | — | Tipo (si se omite, busca en todos los tipos) |
+| `objectType` | string | — | Tipo (si se omite, busca en todos) |
 
 ```json
 { "tool": "check_object_exists", "parameters": { "objectName": "Cliente", "objectType": "Transaction" }}
 ```
 
 ### `get_object_type`
-Retorna el tipo GeneXus de un objeto dado su nombre.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del objeto |
-
-```json
-{ "tool": "get_object_type", "parameters": { "objectName": "Cliente" }}
-```
-Respuesta: `{ objectName: "Cliente", objectType: "Transaction" }`
+Tipo GeneXus de un objeto dado su nombre. Parámetro: `objectName` ✓. Respuesta: `{ objectName, objectType }`.
 
 ### `get_object_context`
-Contexto completo: tipo, Parts disponibles, flags (hasSourcePart, hasEventsPart, etc.), descripción, módulo.
-Si se provee `objectType`, usa el registry estático (sin acceder la KB).
+Contexto completo: tipo, Parts disponibles, flags (`hasSourcePart`, `hasEventsPart`, etc.), descripción, módulo. Primer llamado al trabajar con un objeto nuevo.
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
-| `objectName` | string | ✓ | Nombre del objeto |
-| `objectType` | string | — | Tipo (si se omite, infiere desde la KB) |
-
-```json
-{ "tool": "get_object_context", "parameters": { "objectName": "Cliente", "objectType": "Transaction" }}
-```
+| `objectName` | string | ✓ | |
+| `objectType` | string | — | Si se omite, se infiere desde la KB |
 
 ### `get_available_parts`
-Parts disponibles para un tipo de objeto. **No requiere KB activa.** Usa registry estático.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectType` | string | ✓ | Tipo GeneXus (Transaction, Procedure, WebPanel, SDT, etc.) |
-
-```json
-{ "tool": "get_available_parts", "parameters": { "objectType": "Transaction" }}
-```
-Respuesta incluye: `availableParts[]`, `supportsSource`, `supportsEvents`, `supportsRules`, `supportsVars`, `supportsTable`, `supportsSdt`.
+Parts disponibles para un tipo (registry estático; no requiere KB activa). Parámetro: `objectType` ✓. Respuesta: `availableParts[]`, `supportsSource`, `supportsEvents`, `supportsRules`, `supportsVars`, `supportsTable`, `supportsSdt`.
 
 ### `search_kb_objects`
-Búsqueda por nombre parcial, tipo y/o descripción. Todos los filtros son opcionales.
+Búsqueda por nombre parcial, tipo y/o descripción (todos opcionales).
 | Parámetro | Tipo | Req | Default | Descripción |
 |---|---|---|---|---|
-| `nameFilter` | string | — | | Filtro parcial por nombre (case-insensitive) |
+| `nameFilter` | string | — | | Parcial, case-insensitive |
 | `objectType` | string | — | | Filtrar por tipo |
 | `descriptionFilter` | string | — | | Filtro por descripción |
-| `maxResults` | integer | — | 50 | Límite de resultados |
-
-```json
-{ "tool": "search_kb_objects", "parameters": { "nameFilter": "Cliente", "objectType": "Transaction" }}
-```
+| `maxResults` | integer | — | 50 | |
 
 ### `list_objects_by_type`
-Lista todos los objetos de un tipo. Retorna nombre, descripción y módulo de cada uno.
-| Parámetro | Tipo | Req | Default | Descripción |
-|---|---|---|---|---|
-| `objectType` | string | ✓ | | Tipo a listar |
-| `maxResults` | integer | — | 100 | Límite de resultados |
-
-```json
-{ "tool": "list_objects_by_type", "parameters": { "objectType": "Procedure" }}
-```
+Lista objetos de un tipo (nombre, descripción, módulo). `objectType` ✓, `maxResults` (default 100).
 
 ### `get_object_properties`
-Propiedades del objeto: descripción, SecurityLevel, GenerateObject, idISBUSINESSCOMPONENT, isMain, módulo.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del objeto |
-| `objectType` | string | ✓ | Tipo del objeto |
+Propiedades: descripción, SecurityLevel, GenerateObject, BusinessComponent, isMain, módulo. `objectName` ✓, `objectType` (auto-detecta).
 
-```json
-{ "tool": "get_object_properties", "parameters": { "objectName": "Cliente", "objectType": "Transaction" }}
-```
+### `open_kb_objects`
+Abre en el editor del IDE los objetos cuyo nombre contenga el filtro (substring) y reporta los no encontrados. `nameFilter` ✓, `objectType`.
+
+### `find_attribute_usage`
+A qué tablas y Transactions pertenece un atributo (útil para resolver la tabla base de un For Each). `attributeName` ✓ (nombre exacto).
 
 ---
 
-## Lectura de Parts (5 tools)
+## Lectura de Parts (7 tools)
 
 ### `get_source_part`
-Código fuente (ProcedurePart o DataProviderSource). Solo aplica a: Procedure, DataProvider, Report, MasterPage, BC, DataView.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del objeto |
-| `objectType` | string | ✓ | Debe tener SourcePart |
-
-```json
-{ "tool": "get_source_part", "parameters": { "objectName": "ProcFactura", "objectType": "Procedure" }}
-```
-Respuesta: `{ objectName, objectType, source: "..." }`
+Código fuente. Aplica a Procedure, DataProvider, Report, MasterPage, DataView. `objectName` ✓, `objectType`. Respuesta: `{ objectName, objectType, source }`.
 
 ### `get_rules_part`
-RulesPart (texto). Aplica a: Transaction, BC, WebPanel, Panel, Procedure, DataProvider, Report, DataSelector, URLRewrite.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | Debe tener RulesPart |
-
-```json
-{ "tool": "get_rules_part", "parameters": { "objectName": "Cliente", "objectType": "Transaction" }}
-```
-Respuesta: `{ objectName, objectType, rules: "..." }`
+RulesPart. Aplica a Transaction, BC, WebPanel, Panel, Procedure, DataProvider, Report, DataSelector, URLRewrite. Respuesta: `{ objectName, objectType, rules }`.
 
 ### `get_events_part`
-EventsPart (texto). Solo aplica a: Transaction, WebPanel, Panel.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | Transaction, WebPanel o Panel |
-
-```json
-{ "tool": "get_events_part", "parameters": { "objectName": "Cliente", "objectType": "Transaction" }}
-```
-Respuesta: `{ objectName, objectType, events: "..." }`
+EventsPart. Aplica a Transaction, BC, WebPanel, Panel, WorkPanel, MasterPage. Respuesta: `{ objectName, objectType, events }`.
 
 ### `get_variables_part`
-VariablesPart. Aplica a: Procedure, DataProvider, Transaction, WebPanel, Panel, Report, MasterPage, BC, DataSelector.
-Retorna lista de variables con `name`, `dataType`, `length`, `basedOnAttribute`.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | Debe tener VariablesPart |
-
-```json
-{ "tool": "get_variables_part", "parameters": { "objectName": "ProcFactura", "objectType": "Procedure" }}
-```
+VariablesPart. Aplica a Procedure, DataProvider, Transaction, WebPanel, Panel, Report, MasterPage, BC, DataSelector, API. Retorna por variable: `name`, `description`, `dataType`, `length`, y si está basada en Domain o Atributo (`basedOnAttribute`).
 
 ### `get_part_content`
-Part genérico. Para SourcePart/RulesPart/EventsPart retorna texto; para VariablesPart delega a `get_variables_part`.
+Part genérico (valida que el tipo la tenga).
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | |
-| `partName` | string | ✓ | SourcePart, RulesPart, EventsPart, VariablesPart |
+| `objectType` | string | — | Auto-detecta |
+| `partName` | string | ✓ | SourcePart, RulesPart, EventsPart, VariablesPart, WebFormPart, FormPart, TablePart, IndexPart, SDTPart, DocumentationPart |
 
-```json
-{ "tool": "get_part_content", "parameters": { "objectName": "ProcFactura", "objectType": "Procedure", "partName": "SourcePart" }}
-```
+### `get_form_layout`
+Árbol de layout compacto del WebForm (tablas, grids, botones, campos, textblocks; sin estilos ni XML) de un WebPanel, WebComponent, Transaction o MasterPage; para wireframes. `objectName` ✓, `objectType`.
+
+### `validate_part_syntax`
+Valida código GeneXus contra el parser del IDE **sin modificar la KB**.
+| Parámetro | Tipo | Req | Descripción |
+|---|---|---|---|
+| `objectName` | string | ✓ | Objeto de contexto |
+| `objectType` | string | — | |
+| `code` | string | ✓ | Código candidato |
+| `partName` | string | — | EventsPart (default), RulesPart, SourcePart |
+| `pendingVariables` | string | — | JSON array de variables que el plan creará antes: `{variableName, sdtName?, isCollection?, sdtModule?, dataType?, length?}` |
 
 ---
 
-## Escritura de Parts (6 tools)
+## Escritura de Parts (8 tools, escriben)
 
 ### `set_part_content`
 **Reemplaza COMPLETO** el contenido de un Part. No hace append.
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | |
-| `partName` | string | ✓ | SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart |
+| `objectType` | string | — | Auto-detecta |
+| `partName` | string | ✓ | SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart, DocumentationPart |
 | `content` | string | ✓ | Nuevo contenido completo |
 
 ```json
 { "tool": "set_part_content", "parameters": {
-  "objectName": "ProcFactura", "objectType": "Procedure",
-  "partName": "SourcePart",
+  "objectName": "ProcFactura", "objectType": "Procedure", "partName": "SourcePart",
   "content": "For Each\n    Where FacturaFecha = &Fecha\n    &Total = FacturaTotal\nEndFor"
 }}
 ```
-Respuesta: `{ objectName, partName, bytesWritten }`
+Respuesta: `{ objectName, partName, bytesWritten }`.
 
 ### `add_event`
-Append de un event handler al EventsPart. Solo aplica a: Transaction, WebPanel, Panel.
-Eventos predefinidos (sin comillas en `eventName`): `Start`, `Refresh`, `Load`, `After Trn`, `Exit`.
-Eventos de usuario: cualquier nombre → se agrega como `Event 'Nombre'`.
+Append de un event handler al EventsPart (Transaction, WebPanel, Panel). Predefinidos (sin comillas): `Start`, `Refresh`, `Load`, `After Trn`, `Exit`; cualquier otro nombre se agrega como `Event 'Nombre'`.
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | Transaction, WebPanel o Panel |
-| `eventName` | string | ✓ | Nombre del evento |
-| `eventCode` | string | ✓ | Código GeneXus del handler |
-
-```json
-{ "tool": "add_event", "parameters": {
-  "objectName": "Cliente", "objectType": "Transaction",
-  "eventName": "Start",
-  "eventCode": "    &ClienteNombre = 'Default'"
-}}
-```
+| `objectType` | string | — | |
+| `eventName` | string | ✓ | |
+| `eventCode` | string | ✓ | Código del handler |
 
 ### `add_rule`
-Append de una rule al RulesPart (sin borrar las existentes).
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | Debe tener RulesPart |
-| `rule` | string | ✓ | Texto de la rule |
-
+Append de una rule al RulesPart sin borrar las existentes. `objectName` ✓, `objectType`, `rule` ✓.
 ```json
-{ "tool": "add_rule", "parameters": {
-  "objectName": "Cliente", "objectType": "Transaction",
-  "rule": "Error('Nombre requerido') if ClienteNombre.IsEmpty();"
-}}
+{ "tool": "add_rule", "parameters": { "objectName": "Cliente", "objectType": "Transaction",
+  "rule": "Error('Nombre requerido') if ClienteNombre.IsEmpty();" }}
 ```
 
 ### `add_variable`
-Agrega variable **primitiva** al VariablesPart. Solo para: tipo primitivo, Domain o Attribute. **Para SDT usar `add_sdt_variable`.**
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | |
-| `objectType` | string | — | Debe tener VariablesPart |
-| `variableName` | string | ✓ | Nombre sin `&` |
-| `dataType` | string | — | VarChar, Numeric, Date, DateTime, Boolean, GUID |
-| `length` | integer | — | Longitud |
-| `basedOnDomain` | string | — | Nombre de Domain en KB |
-| `basedOnAttribute` | string | — | Nombre de Atributo en KB |
+Variable **primitiva**, basada en Domain o en Atributo. Para SDT usar `add_sdt_variable`.
+| Parámetro | Tipo | Req | Default | Descripción |
+|---|---|---|---|---|
+| `objectName` | string | ✓ | | |
+| `objectType` | string | — | | Debe tener VariablesPart |
+| `variableName` | string | ✓ | | Sin `&`; ≤ límite de atributo de la KB |
+| `dataType` | string | — | | VarChar, Numeric, Date, DateTime, Boolean, GUID |
+| `length` | integer | — | 0 | Longitud total (Numeric(12,2) → 12) |
+| `decimals` | integer | — | 0 | Solo Numeric (Numeric(12,2) → 2) |
+| `basedOnDomain` | string | — | | |
+| `basedOnAttribute` | string | — | | |
+| `description` | string | ✓ | | Qué almacena y su propósito, ≤ 256 |
+| `columnTitle` | string | ✓ | | Etiqueta visual corta (ej. 'Precio Final'), no el nombre de la variable |
 
 ```json
 { "tool": "add_variable", "parameters": {
-  "objectName": "ProcFactura", "objectType": "Procedure",
-  "variableName": "Total", "dataType": "Numeric", "length": 12
+  "objectName": "ProcFactura", "objectType": "Procedure", "variableName": "Total",
+  "dataType": "Numeric", "length": 12, "decimals": 2,
+  "description": "Total de la factura con impuestos", "columnTitle": "Total"
 }}
 ```
 
 ### `add_sdt_variable`
-Agrega variable basada en SDT al VariablesPart. Usar para: `Messages`, `Messages.Message`, SDT custom (simple o colección), sub-tipos de SDT. **Nunca usar `add_variable` para SDT.**
+Variable basada en SDT. **Nunca usar `add_variable` para SDT.**
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | — | Si se omite, se auto-detecta |
-| `variableName` | string | ✓ | Nombre sin `&` |
-| `sdtName` | string | ✓ | Nombre del SDT. Acepta simple (`Messages`), sub-tipo (`Messages.Message`), custom (`MiSDT`), sub-tipo custom (`MiSDT.MiItem`) |
-| `isCollection` | boolean | — | `true` si la variable es colección (ej: `&Messages`). `false` para ítem simple (ej: `&Message`). Default: false |
-| `sdtModule` | string | — | Módulo/namespace del SDT built-in (ej: `GeneXus.Common`). Omitir para SDT custom. |
+| `objectType` | string | — | |
+| `variableName` | string | ✓ | Sin `&` |
+| `sdtName` | string | ✓ | Simple (`Messages`), sub-tipo (`Messages.Message`), custom (`MiSDT`) o sub-tipo custom (`MiSDT.MiItem`) |
+| `isCollection` | boolean | — | `true` si es colección (default false) |
+| `sdtModule` | string | — | Módulo del SDT built-in (`GeneXus.Common`); omitir en custom |
+| `description` | string | ✓ | ≤ 256 |
 
-**Regla de selección:**
-- `&Messages (Messages, GeneXus.Common)` → `sdtName="Messages"`, `isCollection=true`, `sdtModule="GeneXus.Common"`
-- `&Message (Messages.Message, GeneXus.Common)` → `sdtName="Messages.Message"`, `isCollection=false`, `sdtModule="GeneXus.Common"`
-- `&MiVar (MiSDT)` custom simple → `sdtName="MiSDT"`, `isCollection=false`
-- `&MiLista (MiSDT)` custom colección → `sdtName="MiSDT"`, `isCollection=true`
-
+Selección: `&Messages` → `sdtName="Messages"`, `isCollection=true`, `sdtModule="GeneXus.Common"`; `&Message` → `sdtName="Messages.Message"`, `isCollection=false`, `sdtModule="GeneXus.Common"`; SDT custom simple/colección → `sdtName="MiSDT"` con `isCollection` false/true.
 ```json
 { "tool": "add_sdt_variable", "parameters": {
-  "objectName": "Home", "objectType": "WebPanel",
-  "variableName": "Messages", "sdtName": "Messages",
-  "isCollection": true, "sdtModule": "GeneXus.Common"
-}}
-```
-```json
-{ "tool": "add_sdt_variable", "parameters": {
-  "objectName": "Home", "objectType": "WebPanel",
-  "variableName": "Message", "sdtName": "Messages.Message",
-  "isCollection": false, "sdtModule": "GeneXus.Common"
+  "objectName": "Home", "objectType": "WebPanel", "variableName": "Messages", "sdtName": "Messages",
+  "isCollection": true, "sdtModule": "GeneXus.Common", "description": "Mensajes de error y aviso de la pantalla"
 }}
 ```
 
 ### `update_variable`
-Modifica tipo de dato y/o longitud de una variable existente.
+Modifica una variable existente: tipo, longitud, decimales y/o descripción. Hay que indicar al menos un cambio.
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | |
-| `variableName` | string | ✓ | Nombre sin `&` |
-| `dataType` | string | ✓ | VarChar, Numeric, Date, DateTime, Boolean, GUID |
-| `length` | integer | — | Nueva longitud |
+| `objectType` | string | — | |
+| `variableName` | string | ✓ | Sin `&` |
+| `dataType` | string | — | Nuevo tipo; omitir si solo cambia la descripción |
+| `description` | string | — | Nueva descripción ≤ 256; omitir si solo cambia el tipo |
+| `length` | integer | — | Nueva longitud total |
+| `decimals` | integer | — | Decimales (Numeric) |
 
 ```json
-{ "tool": "update_variable", "parameters": {
-  "objectName": "ProcFactura", "objectType": "Procedure",
-  "variableName": "Total", "dataType": "Numeric", "length": 15
-}}
+{ "tool": "update_variable", "parameters": { "objectName": "ProcFactura", "objectType": "Procedure",
+  "variableName": "Total", "description": "Total de la factura con impuestos incluidos" }}
 ```
+
+### `remove_variable`
+Quita una variable. `objectName` ✓, `objectType`, `variableName` ✓ (sin `&`).
 
 ### `update_object_property`
-Actualiza una propiedad del objeto. No modifica código fuente.
-Propiedades comunes: `Description`, `SecurityLevel`, `idISBUSINESSCOMPONENT`, `isMain`, `CallProtocol`.
+Actualiza una propiedad del objeto (no toca el código). Comunes: `Description` (≤ 256), `SecurityLevel`, `BusinessComponent` (Transaction), `CallProtocol` (WebPanel/Panel).
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | |
-| `propertyName` | string | ✓ | Nombre de la propiedad |
-| `propertyValue` | string | ✓ | Nuevo valor (se convierte al tipo correcto) |
+| `objectType` | string | — | |
+| `propertyName` | string | ✓ | |
+| `propertyValue` | string | ✓ | Se convierte al tipo correcto |
 
-```json
-{ "tool": "update_object_property", "parameters": {
-  "objectName": "Cliente", "objectType": "Transaction",
-  "propertyName": "idISBUSINESSCOMPONENT", "propertyValue": "true"
-}}
-```
+### `suggest_code_hunks`
+Propone cambios puntuales como comentarios atribuidos (uso de agentes autónomos); nunca modifica código activo. `objectName` ✓, `objectType`, `partName` ✓ (SourcePart/RulesPart/EventsPart), `agentName` ✓, `hunks` ✓ (string JSON `[{"op":"insert_after|insert_before|replace|delete","anchor":"texto EXACTO existente","content":"..."}]`; con la part vacía el `anchor` es opcional en insert_*; replace/delete se rechazan).
 
 ---
 
-## CRUD de Objetos (4 tools)
+## CRUD de Objetos (4 tools, escriben)
 
 ### `create_object`
-Crea un nuevo objeto en la KB. Transaction crea automáticamente atributo PK `{name}Id` Numeric(4). SDT crea con item inicial 'Item' VarChar(50).
+Crea un objeto en la KB. Transaction crea automáticamente el atributo clave `{name}Id`; SDT crea con un item inicial `Item` VarChar(50); Module se crea bajo el módulo raíz.
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
-| `objectName` | string | ✓ | PascalCase, sin espacios |
-| `objectType` | string | ✓ | Ver tipos soportados |
-| `description` | string | — | Descripción del objeto |
+| `objectName` | string | ✓ | PascalCase, sin espacios; ≤ límite de la KB |
+| `objectType` | string | ✓ | Ver tipos |
+| `description` | string | ✓ | ≤ 256 (límite de `OBJECT.obj_title`) |
+
+(`temporary` existe pero es de uso interno del DryRun: crea el objeto en memoria con prefijo `GxBTmp_`; no usarlo.)
 
 **Tipos soportados:** Transaction, Procedure, DataProvider, Report, WebPanel, Panel, WorkPanel, SDT, Domain, DataSelector, DataView, URLRewrite, Theme, Menu, ExternalObject, UserControl, Folder, API, Module.
-**No soportados:** MasterPage, Query, Dashboard, Document, WorkWith, Table, Image, BC (habilitar via `update_object_property`).
-
+**No soportados:** MasterPage (usar `create_masterpage`), Query, Dashboard, Document, WorkWith, Table, Image, BC (se habilita con `update_object_property` BusinessComponent).
 ```json
 { "tool": "create_object", "parameters": { "objectName": "Factura", "objectType": "Transaction", "description": "Cabecera de factura" }}
 ```
-Respuesta: `{ objectName, objectType, description, availableParts[] }`
+Respuesta: `{ objectName, objectType, description, availableParts[] }`.
 
 ### `delete_object`
-Elimina un objeto. **IRREVERSIBLE.** Requiere `confirm: true`.
+Elimina un objeto. Se guarda antes en la **papelera** y se recupera con `restore_object`. Se ejecuta de inmediato (sin lote).
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | |
-| `confirm` | boolean | ✓ | Debe ser `true`. `false` = error de seguridad |
+| `objectType` | string | — | Auto-detecta |
+| `confirm` | boolean | ✓ | Debe ser `true`; `false` = error de seguridad |
 
-```json
-{ "tool": "delete_object", "parameters": { "objectName": "ClienteTemp", "objectType": "Procedure", "confirm": true }}
-```
+(`skipRecycleBin` es interno del DryRun; no usarlo.)
 
 ### `rename_object`
-Renombra un objeto. GeneXus actualiza referencias automáticamente.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre actual |
-| `objectType` | string | ✓ | |
-| `newObjectName` | string | ✓ | Nuevo nombre (PascalCase) |
+Renombra un objeto; GeneXus actualiza las referencias. `objectName` ✓, `objectType`, `newObjectName` ✓.
 
-```json
-{ "tool": "rename_object", "parameters": { "objectName": "ClienteViejo", "objectType": "Procedure", "newObjectName": "ClienteNuevo" }}
-```
-
-### `move_object_to_folder` ⚠️ PARCIAL
-Mueve un objeto a carpeta o módulo. Solo el nombre de la carpeta/módulo destino (no ruta completa).
-Puede fallar si el destino es un Folder (no Module) debido a cast API del SDK.
+### `move_object_to_folder`
+Mueve un objeto a un Module o Folder. `targetFolder` es el **nombre exacto** del Módulo o Folder destino (se busca por nombre; **no** se interpretan rutas tipo `Modulo.SubModulo`, a pesar de lo que sugiere el ejemplo de la descripción del schema). Si no existe responde "Carpeta/módulo '...' no encontrado en la KB.". Maneja Module (`obj.Module`) y Folder (`obj.Parent`).
 | Parámetro | Tipo | Req | Descripción |
 |---|---|---|---|
 | `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | |
-| `targetFolder` | string | ✓ | Nombre de la carpeta o módulo destino |
-
-```json
-{ "tool": "move_object_to_folder", "parameters": { "objectName": "Cliente", "objectType": "Transaction", "targetFolder": "Clientes" }}
-```
+| `objectType` | string | — | Auto-detecta |
+| `targetFolder` | string | ✓ | Nombre del Módulo/Folder destino |
 
 ---
 
-## Transaction (4 tools)
+## Transaction y tablas (6 tools)
 
 ### `get_transaction_attributes`
-Atributos de una Transaction o BC con nombre, tipo, longitud, decimales, isPK.
-| Parámetro | Tipo | Req | Default | Descripción |
-|---|---|---|---|---|
-| `objectName` | string | ✓ | | Nombre de la Transaction |
-| `objectType` | string | ✓ | | Transaction o BC |
-| `levelIndex` | integer | — | 0 | Índice de nivel (0 = raíz) |
+Atributos de una Transaction/BC: nombre, tipo, longitud, decimales, isPK. `objectName` ✓, `objectType` ✓ (Transaction|BC), `levelIndex` (default 0).
+Respuesta: `{ transactionName, levelIndex, levelTable, count, attributes[{ name, dataType, length, decimals, isPK, description }] }`.
 
+### `get_transaction_levels`
+Jerarquía de niveles con tabla asociada y cantidad de atributos. `objectName` ✓, `objectType` ✓ (Transaction|BC).
 ```json
-{ "tool": "get_transaction_attributes", "parameters": { "objectName": "Cliente", "objectType": "Transaction" }}
+{ "tool": "get_transaction_levels", "parameters": { "objectName": "Factura", "objectType": "Transaction" }}
 ```
-Respuesta: `{ transactionName, levelIndex, levelTable, count, attributes[{ name, dataType, length, decimals, isPK, description }] }`
+Respuesta: `{ transactionName, levelCount, levels[{ levelIndex, levelName, associatedTable, attributeCount }] }`.
 
-### `add_transaction_attribute`
-Agrega atributo a Transaction o BC. Crea el atributo global si no existe y se provee `dataType`.
-Convención: prefijo con nombre de Transaction (ej: `ClienteNombre`).
+### `add_transaction_attribute` (escribe)
+Agrega un atributo a una Transaction/BC. Si el atributo global no existe y se da `dataType`, lo crea. Convención: prefijo con el nombre de la Transaction (`ClienteNombre`). Si coincide con el atributo clave automático `{name}Id` creado por `create_object`, lo actualiza en vez de fallar.
 | Parámetro | Tipo | Req | Default | Descripción |
 |---|---|---|---|---|
 | `objectName` | string | ✓ | | |
 | `objectType` | string | ✓ | | Transaction o BC |
-| `attributeName` | string | ✓ | | Nombre del atributo |
-| `dataType` | string | — | | VarChar, Numeric, Date, DateTime, Boolean, GUID (si hay que crearlo) |
+| `attributeName` | string | ✓ | | ≤ `SignificantAttributeNameLength` |
+| `dataType` | string | — | | VarChar, Numeric, Date, DateTime, Boolean, GUID (al crear) |
 | `length` | integer | — | 0 | |
-| `isPrimaryKey` | boolean | — | false | Si es PK (*) |
+| `decimals` | integer | — | 0 | Solo Numeric |
+| `isPrimaryKey` | boolean | — | false | |
 | `isNullable` | boolean | — | false | |
-| `description` | string | — | | |
+| `description` | string | ✓ | | ≤ 256 |
+| `columnTitle` | string | ✓ | | Etiqueta visual corta; solo aplica si el atributo se crea en este llamado |
 | `levelIndex` | integer | — | 0 | Nivel destino |
 
 ```json
 { "tool": "add_transaction_attribute", "parameters": {
-  "objectName": "Cliente", "objectType": "Transaction",
-  "attributeName": "ClienteNombre", "dataType": "VarChar", "length": 100
+  "objectName": "Cliente", "objectType": "Transaction", "attributeName": "ClienteNombre",
+  "dataType": "VarChar", "length": 100, "description": "Nombre completo del cliente", "columnTitle": "Nombre"
 }}
 ```
 
-### `get_transaction_levels`
-Jerarquía de niveles de una Transaction con tabla asociada y cantidad de atributos por nivel.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | |
-| `objectType` | string | ✓ | Transaction o BC |
+### `add_transaction_level` (escribe)
+Crea un sub-nivel (1:N) con su atributo clave (cabecera Factura + sub-nivel Líneas). El atributo clave se crea si no existe y se da `dataType`.
+| Parámetro | Tipo | Req | Default | Descripción |
+|---|---|---|---|---|
+| `objectName` | string | ✓ | | |
+| `objectType` | string | ✓ | | Transaction o BC |
+| `levelName` | string | ✓ | | Nombre del sub-nivel |
+| `keyAttributeName` | string | ✓ | | Atributo clave del sub-nivel |
+| `dataType` | string | — | Numeric | |
+| `length` | integer | — | 4 | |
+| `decimals` | integer | — | 0 | |
+| `parentLevelIndex` | integer | — | 0 | Nivel padre |
+| `description` | string | ✓ | | Descripción del atributo clave, ≤ 256 |
 
----
+### `remove_transaction_attribute` (escribe)
+Saca un atributo de una Transaction/BC. `objectName` ✓, `objectType` ✓, `attributeName` ✓, `deleteGlobal` (default false; si true borra también el atributo global si quedó sin uso).
 
-## XPZ Tools (6 tools)
-
-### `read_xpz`
-Lee un archivo XPZ y lista los objetos que contiene. **No importa ni modifica la KB.**
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `filePath` | string | ✓ | Ruta absoluta del archivo .xpz |
-
-Retorna: `{ totalCount, objects: [{Name, Type}] }`
-```json
-{ "tool": "read_xpz", "parameters": { "filePath": "C:\\exports\\mis_objetos.xpz" } }
-```
-
-### `export_objects_xpz`
-Exporta objetos de la KB a un XPZ. Tres modos mutuamente excluyentes. Timestamp `_YYYYMMDD_HHmmss` se agrega automáticamente al nombre del archivo.
-
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `filePath` | string | ✓ | Ruta absoluta del .xpz a generar |
-| `objectType` | string | ⚠️ | Tipo GeneXus o `"*"` para todos. Requerido si no se usa `objectSpecs`. |
-| `objectNames` | string | ⚠️ | Nombres separados por coma, o `"*"`. Requerido si no se usa `objectSpecs`. |
-| `objectSpecs` | string | ⚠️ | `"Nombre1:Tipo1,Nombre2:Tipo2"`. Ignora `objectType`+`objectNames`. |
-| `groupByType` | boolean | — | `true` → un XPZ por tipo. Solo aplica con múltiples tipos. Default: false. |
-| `onlyStructure` | boolean | — | Solo Transaction/BC: sin código/variables/patterns. Default: false. |
-
-⚠️ = requerido si el otro modo no está presente.
-
-**Modo 1 — Un tipo específico:**
-```json
-{ "tool": "export_objects_xpz", "parameters": { "objectType": "Transaction", "objectNames": "*", "filePath": "D:\\tmp\\trns.xpz" } }
-```
-
-**Modo 2 — Todos los tipos en un XPZ:**
-```json
-{ "tool": "export_objects_xpz", "parameters": { "objectType": "*", "objectNames": "*", "filePath": "D:\\tmp\\all.xpz" } }
-```
-
-**Modo 3 — Todos los tipos, uno por tipo** (genera `all_Transaction_YYYYMMDD.xpz`, `all_WebPanel_YYYYMMDD.xpz`, etc.):
-```json
-{ "tool": "export_objects_xpz", "parameters": { "objectType": "*", "objectNames": "*", "groupByType": true, "filePath": "D:\\tmp\\all.xpz" } }
-```
-
-**Modo 4 — Objetos de tipos distintos:**
-```json
-{ "tool": "export_objects_xpz", "parameters": { "objectSpecs": "Cliente:Transaction,BuscarProducto:WebPanel,Calcular:Procedure", "filePath": "D:\\tmp\\mixed.xpz" } }
-```
-
-**Modo 5 — Transactions solo estructura:**
-```json
-{ "tool": "export_objects_xpz", "parameters": { "objectType": "Transaction", "objectNames": "*", "onlyStructure": true, "filePath": "D:\\tmp\\trns_clean.xpz" } }
-```
-
-Retorna (modo single): `{ mode:"single", exportedCount, filePath, sizeBytes, onlyStructure }`
-Retorna (modo grouped): `{ mode:"groupedByType", groupCount, onlyStructure, files:[{typeName, filePath, count, sizeBytes}] }`
-
-### `export_refs_xpz`
-Exporta un objeto raíz junto con sus referencias directas (1 nivel). No incluye dependencias transitivas.
-
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del objeto raíz |
-| `objectType` | string | ✓ | Tipo del objeto raíz |
-| `direction` | string | ✓ | `"calls"` / `"callers"` / `"both"` |
-| `filePath` | string | ✓ | Ruta absoluta del .xpz a generar |
-| `onlyStructure` | boolean | — | Solo Transaction/BC: sin código/variables/patterns. Default: false. |
-
-**Objeto + lo que llama directamente:**
-```json
-{ "tool": "export_refs_xpz", "parameters": { "objectName": "Cliente", "objectType": "Transaction", "direction": "calls", "filePath": "D:\\tmp\\cliente_calls.xpz" } }
-```
-
-**Objeto + todos los que lo llaman directamente:**
-```json
-{ "tool": "export_refs_xpz", "parameters": { "objectName": "Calcular", "objectType": "Procedure", "direction": "callers", "filePath": "D:\\tmp\\calcular_callers.xpz" } }
-```
-
-**Objeto + ambas direcciones:**
-```json
-{ "tool": "export_refs_xpz", "parameters": { "objectName": "SDTCliente", "objectType": "SDT", "direction": "both", "filePath": "D:\\tmp\\sdt_both.xpz" } }
-```
-
-Retorna: `{ rootObject, direction, exportedCount, filePath, sizeBytes, onlyStructure }`
-Nota: referencias a objetos externos o eliminados se omiten silenciosamente.
-
-### `import_xpz`
-Importa objetos desde un XPZ a la KB activa.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `filePath` | string | ✓ | Ruta absoluta del .xpz a importar |
-| `overwrite` | boolean | — | Sobreescribe objetos existentes. Default: false |
-
-```json
-{ "tool": "import_xpz", "parameters": { "filePath": "C:\\exports\\mis_objetos.xpz", "overwrite": false } }
-```
-
-### `open_xpz_objects`
-Lee un XPZ y abre en el editor los objetos que existen en la KB. **No importa el XPZ.**
-Retorna `{ opened: [{Name, Type}], notFound: [{Name, Type}] }`
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `filePath` | string | ✓ | Ruta absoluta del .xpz |
-
----
-
-## Papelera de Reciclaje (3 tools)
-
-Al usar `delete_object`, el objeto se guarda automáticamente en la papelera antes de eliminarse (si la DB está configurada) y puede restaurarse con `restore_object`.
-
-### `list_recycle_bin`
-Lista los objetos eliminados de la KB actual no restaurados, ordenados por fecha.
-Sin parámetros. Retorna: `{ count, items: [{Id, ObjectName, ObjectType, deletedAt}] }`
-```json
-{ "tool": "list_recycle_bin", "parameters": {} }
-```
-
-### `restore_object`
-Restaura un objeto eliminado desde la papelera. Si ya existe en la KB, lo sobreescribe. Restaura la versión más reciente.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del objeto |
-| `objectType` | string | ✓ | Tipo del objeto |
-
-```json
-{ "tool": "restore_object", "parameters": { "objectName": "ClienteTrn", "objectType": "Transaction" } }
-```
-
-### `empty_recycle_bin`
-Vacía la papelera de la KB actual. **Irreversible.**
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `confirm` | boolean | ✓ | Debe ser true |
-
-```json
-{ "tool": "empty_recycle_bin", "parameters": { "confirm": true } }
-```
-
-```json
-{ "tool": "get_transaction_levels", "parameters": { "objectName": "Factura", "objectType": "Transaction" }}
-```
-Respuesta: `{ transactionName, levelCount, levels[{ levelIndex, levelName, associatedTable, attributeCount }] }`
-
-### `table_manage_index` ⚠️ PARCIAL
-Gestión de índices. Solo `action: "list"` funciona. `create` y `drop` retornan mensaje informativo.
+### `table_manage_index` (list es lectura; create/drop escriben)
+Gestión de índices; **list, create y drop están implementados**.
 | Parámetro | Tipo | Req | Default | Descripción |
 |---|---|---|---|---|
 | `objectName` | string | ✓ | | Transaction, BC o Table |
 | `objectType` | string | ✓ | | Transaction, BC o Table |
-| `action` | string | ✓ | | "list", "create" o "drop" |
-| `indexName` | string | — | | Para create/drop |
-| `columns` | string | — | | Atributos separados por coma |
+| `action` | string | ✓ | | `list`, `create`, `drop` |
+| `indexName` | string | — | | Requerido en create y drop |
+| `columns` | string | — | | Atributos separados por coma (requerido en create) |
 | `isUnique` | boolean | — | false | |
+| `levelIndex` | integer | — | 0 | Nivel de la Transaction (0 = raíz); ignorado con `objectType=Table`. Sin indicarlo se asume nivel 0, nunca el de un subnivel |
 
+Alternativa para un subnivel: `objectType=Table` con el nombre físico (`levelTable` de `get_transaction_attributes`).
 ```json
 { "tool": "table_manage_index", "parameters": { "objectName": "Cliente", "objectType": "Transaction", "action": "list" }}
 ```
 
 ---
 
-## SDT / Domain (4 tools)
+## SDT / Domain (6 tools)
 
 ### `get_sdt_structure`
-Estructura completa del SDT: items, tipos, colecciones. Solo para SDT.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del SDT |
-
-```json
-{ "tool": "get_sdt_structure", "parameters": { "objectName": "MensajesSDT" }}
-```
-Respuesta: `{ sdtName, itemCount, items[{ name }] }`
+Estructura completa del SDT. `objectName` ✓. Respuesta: `{ sdtName, itemCount, items[{ name }] }`.
 
 ### `get_sdt_items`
-Items de primer nivel del SDT. Para jerarquía completa usar `get_sdt_structure`.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del SDT |
+Items de primer nivel. `objectName` ✓. Para la jerarquía completa usar `get_sdt_structure`.
 
-```json
-{ "tool": "get_sdt_items", "parameters": { "objectName": "MensajesSDT" }}
-```
+### `get_domain_values`
+Info de un Domain (tipo base, longitud, descripción). `objectName` ✓. Respuesta: `{ domainName, description, dataType, length }`.
 
-### `add_sdt_item`
-Agrega item al nivel raíz del SDT. Acepta tipo primitivo o Domain.
+### `add_sdt_item` (escribe)
+Agrega un item al nivel raíz del SDT. Tipo primitivo (`dataType`), Domain (`basedOnDomain`) o SDT anidado (`basedOnSdt`): **mutuamente excluyentes**.
 | Parámetro | Tipo | Req | Default | Descripción |
 |---|---|---|---|---|
 | `objectName` | string | ✓ | | Nombre del SDT |
-| `itemName` | string | ✓ | | Nombre del nuevo item (PascalCase) |
+| `itemName` | string | ✓ | | PascalCase; ≤ límite de atributo |
 | `dataType` | string | — | | VarChar, Numeric, Date, DateTime, Boolean, GUID |
-| `length` | integer | — | 0 | |
-| `basedOnDomain` | string | — | | Nombre de Domain en KB |
-| `isCollection` | boolean | — | false | Si es colección |
-| `description` | string | — | | |
+| `length` | integer | — | 0 | Solo primitivos |
+| `basedOnDomain` | string | — | | |
+| `basedOnSdt` | string | — | | SDT anidado (`MiSDT`, `Messages.Message`) |
+| `sdtModule` | string | — | | Módulo si el SDT es built-in (`GeneXus.Common`); omitir en custom |
+| `isCollection` | boolean | — | false | |
+| `description` | string | ✓ | | ≤ 256 |
 
 ```json
-{ "tool": "add_sdt_item", "parameters": { "objectName": "ClienteSDT", "itemName": "Nombre", "dataType": "VarChar", "length": 100 }}
+{ "tool": "add_sdt_item", "parameters": { "objectName": "ClienteSDT", "itemName": "Nombre",
+  "dataType": "VarChar", "length": 100, "description": "Nombre del cliente" }}
 ```
 
-### `get_domain_values`
-Info de un Domain: tipo base, longitud, descripción. Solo para tipo Domain.
-| Parámetro | Tipo | Req | Descripción |
-|---|---|---|---|
-| `objectName` | string | ✓ | Nombre del Domain |
-
-```json
-{ "tool": "get_domain_values", "parameters": { "objectName": "DomEstado" }}
-```
-Respuesta: `{ domainName, description, dataType, length }`
+### `add_sdt_level` (escribe)
+Sub-nivel (estructura anidada/colección) en un SDT. `objectName` ✓, `levelName` ✓ (PascalCase), `isCollection` (default true), `collectionItemName` (nombre singular del item), `parentLevelName` (si se omite, va a la raíz).
 
 ---
 
-## Resumen de limitaciones
+## XPZ Tools (5 tools)
 
-| Tool | Estado | Motivo |
+### `read_xpz`
+Lista los objetos de un XPZ **sin importar ni modificar la KB**. `filePath` ✓ (ruta absoluta). Retorna `{ totalCount, objects: [{Name, Type}] }`.
+
+### `export_objects_xpz`
+Exporta objetos a un XPZ (el timestamp `_YYYYMMDD_HHmmss` se agrega al nombre).
+| Parámetro | Tipo | Req | Descripción |
+|---|---|---|---|
+| `filePath` | string | ✓ | Ruta absoluta del .xpz |
+| `objectType` | string | ⚠️ | Tipo o `"*"`. Requerido si no se usa `objectSpecs` |
+| `objectNames` | string | ⚠️ | Nombres separados por coma o `"*"`. Requerido si no se usa `objectSpecs` |
+| `objectSpecs` | string | ⚠️ | `"Nombre1:Tipo1,Nombre2:Tipo2"`; ignora `objectType`/`objectNames` |
+| `groupByType` | boolean | — | Un XPZ por tipo (default false) |
+| `onlyStructure` | boolean | — | Solo Transaction/BC: sin código/variables/patterns |
+| `excludeParts` | string | — | Parts a excluir de la copia exportada, por coma: SourcePart, RulesPart, EventsPart, VariablesPart, WebFormPart. El objeto real no se modifica; se ignora si el tipo no tiene esa Part |
+
+```json
+{ "tool": "export_objects_xpz", "parameters": { "objectType": "Transaction", "objectNames": "*", "excludeParts": "WebFormPart", "filePath": "D:\\tmp\\trns.xpz" } }
+```
+```json
+{ "tool": "export_objects_xpz", "parameters": { "objectSpecs": "Cliente:Transaction,BuscarProducto:WebPanel", "filePath": "D:\\tmp\\mixed.xpz" } }
+```
+Retorna (single): `{ mode:"single", exportedCount, filePath, sizeBytes, onlyStructure }`; (grouped): `{ mode:"groupedByType", groupCount, onlyStructure, files:[{typeName, filePath, count, sizeBytes}] }`.
+
+### `export_refs_xpz`
+Objeto raíz + referencias directas (1 nivel, sin transitivas). `objectName` ✓, `objectType`, `direction` ✓ (`calls`/`callers`/`both`), `filePath` ✓, `onlyStructure`. Retorna `{ rootObject, direction, exportedCount, filePath, sizeBytes, onlyStructure }`. Referencias a objetos externos o eliminados se omiten.
+
+### `import_xpz` (escribe)
+Importa un XPZ a la KB activa. `filePath` ✓, `overwrite` (default false).
+
+### `open_xpz_objects`
+Lee un XPZ y abre en el editor los objetos que ya existen en la KB (no importa). `filePath` ✓. Retorna `{ opened: [{Name, Type}], notFound: [{Name, Type}] }`.
+
+---
+
+## Papelera de Reciclaje (3 tools)
+
+Al usar `delete_object`, el objeto se guarda en la papelera antes de eliminarse y puede restaurarse con `restore_object`.
+
+### `list_recycle_bin`
+Lista los objetos eliminados no restaurados, por fecha. Sin parámetros. Retorna `{ count, items: [{Id, ObjectName, ObjectType, deletedAt}] }`.
+
+### `restore_object` (escribe, inmediato)
+Restaura la versión más reciente desde la papelera; si el objeto ya existe lo sobreescribe. `objectName` ✓, `objectType` ✓.
+
+### `empty_recycle_bin` (escribe)
+Vacía la papelera. **Irreversible.** `confirm` ✓ (debe ser `true`). Pedir confirmación explícita al usuario antes.
+
+---
+
+## Historial y memoria (6 tools, lectura)
+
+| Tool | Parámetros | Descripción |
 |---|---|---|
-| `list_open_objects` | ✅ Funcional | Usa `OpenedDocuments()` en `IDocumentManagerService` |
-| `move_object_to_folder` | ✅ Funcional | Maneja Module y Folder por separado (`obj.Module` vs `obj.Parent`) |
-| `table_manage_index` | ✅ Funcional | list/create/drop implementados con `Index.Create()`, `IndexMember`, `Index.Delete()` |
+| `get_object_history` | `objectName` ✓, `objectType`, `max_results` (20) | Historial nativo de cambios de GeneXus (quién, cuándo, operación; requiere historial habilitado en la KB) con `versionId` |
+| `get_object_version` | `objectName` ✓, `objectType`, `versionId` ✓ (integer, EntityVersionId de `get_object_history`) | Contenido de una versión específica |
+| `get_recent_history` | `count` (máx. 20, default 5) | Últimas interacciones de la sesión actual, de más reciente a más antigua |
+| `search_history` | `query` ✓, `max_results` (5) | Full-Text Search en el historial de conversación de la sesión actual |
+| `get_usage_stats` | `scope` (`session` default / `kb`) | Uso del LLM: prompts, tokens, costo USD y ciclos de corrección promedio |
+
+---
+
+## Documentación (2 tools, lectura)
+
+| Tool | Parámetros | Descripción |
+|---|---|---|
+| `generate_kb_documentation` | `scope` ✓ (`single_object`/`full_kb`), `objectName`, `objectType`, `maxObjects`, `view` | Extrae metadata estructurada (parts, reglas, eventos, variables, relaciones) de un objeto o de toda la KB (solo la solución del usuario + framework usado). Para el reporte completo usa `generate_kb_report`; no recorrer la KB a mano |
+| `save_kb_documentation` | `reportType` ✓ (`tecnico`/`funcional`), `markdown` ✓, `mode` (`create`/`append`), `isFinal` (default true) | Guarda el `.md` en `web/GxBrain/docs/Reporte-{fecha}/`; `isFinal=true` genera además visor HTML y SVG. Reportes largos: primera parte `create`+`isFinal=false`, siguientes `append`, última `append`+`isFinal=true` |
+
+---
+
+## UI, ExternalObject, Menu, Theme (9 tools, escriben)
+
+| Tool | Obligatorios | Opcionales | Descripción |
+|---|---|---|---|
+| `set_webform_content` | `objectName`, `content` | `objectType` (WebPanel, WorkWith, Panel, MasterPage) | Reemplaza el WebForm (GxMultiForm XML) |
+| `set_usercontrol_source` | `objectName` | `screenTemplate` (HTML/handlebars), `propertiesXml` | Screen Template y Properties de un UserControl |
+| `add_external_method` | `objectName` (ExternalObject), `methodName` | `returnType` (default VarChar), `length`, `isCollection`, `description` (≤256), `externalType` | Agrega un método al ExternalObject (se edita por `EXOStructurePart`) |
+| `add_menu_option` | `objectName` (Menu), `description` | `targetObject`, `targetType`, `callType` (`Call`/`Submit`) | Opción de menú |
+| `add_dataselector_condition` | `objectName`, `condition` | `definedByAttribute` | Condición en un DataSelector (ej. `Atributo > 0`) |
+| `add_urlrewrite_rule` | `objectName`, `friendlyName`, `targetObject` | | Regla de URL amigable |
+| `add_theme_color` | `objectName`, `colorName`, `colorHex` | | Color de paleta (`#0078D7`) |
+| `add_theme_style` | `objectName`, `css` | | Estilo CSS en un Theme |
+
+---
+
+## Diseño / Design System (13 tools)
+
+Lectura: `list_designs`, `list_dsos`, `list_controls` (sin parámetros); `describe_design(name ✓)`, `dump_dso(name ✓)`, `describe_control(controlName ✓)`, `get_design_class(name ✓, className ✓)`.
+Escritura:
+| Tool | Obligatorios | Opcionales | Descripción |
+|---|---|---|---|
+| `create_design` | `name`, `tokensJson` | `source`, `baseLibrary` | Crea un Design System Object (DSO) |
+| `apply_design` | | `dsoName` (DSO_GxBrain), `masterName` | Activa el DSO y la master por defecto |
+| `create_home` | | `homeName`, `dsoName`, `masterName`, `title`, `cards`, `tableRows` | WebPanel Home/dashboard |
+| `create_masterpage` | | `xpzPath`, `brand` | MasterPage desde plantilla (tipo no creable con `create_object`) |
+| `import_template` | `url` | `dsoName`, `analyzeOnly` | Importa una plantilla web como DSO + objetos; `analyzeOnly=true` solo analiza |
+| `cleanup_design` | | `includeMaster` | Limpia lo generado por una importación |
+
+---
+
+## Otras escrituras
+
+### `create_datastore` (escribe)
+Crea/actualiza un Data Store **MySQL** en el environment activo (DBMS fijo en MySQL). `name`, `serverName`, `databaseName`, `userId`, `userPassword` ✓; `port`, `mysqlVersion` (4x, 5.0, 5.7, 8; default 8), `generateComments` (default true).
+
+---
+
+## Resumen de estado
+
+| Tool | Estado | Nota |
+|---|---|---|
+| `list_open_objects` | ✅ | Usa `OpenedDocuments()` |
+| `move_object_to_folder` | ✅ | Por nombre exacto de Module/Folder; sin rutas |
+| `table_manage_index` | ✅ | list/create/drop con `levelIndex` |
+| `delete_object` | ✅ | A la papelera; restaurable con `restore_object` |
+| Query | — | Sin parts editables |
+| WorkWithPlus | ✗ | No soportado |
 
 
 ---
@@ -847,7 +734,7 @@ EndIf
 
 ---
 
-# Sintaxis y Palabras Clave de GenExus
+# Sintaxis y Palabras Clave de GeneXus
 
 ## Estructura de declaraciones
 
@@ -1479,7 +1366,7 @@ EndFor
 
 ---
 
-# GenExus Best Practices
+# GeneXus Best Practices
 
 ## 1. Arquitectura y Organización
 
@@ -2123,8 +2010,8 @@ WebPanel ReporteVentas
 
 ## Referencias
 
-- GenExus Documentation: https://docs.genexus.com
-- GenExus Wiki: https://wiki.genexus.com
+- GeneXus Documentation: https://docs.genexus.com
+- GeneXus Wiki: https://wiki.genexus.com
 - Best Practices Community: https://community.genexus.com
 
 ## Patrones de Arquitectura

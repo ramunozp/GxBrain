@@ -21,7 +21,7 @@ Leer antes de actuar: `knowledge/rag/genexus-usercontrol-rag.md`
 
 ### Caso: Crear UserControl nuevo en la KB
 1. `check_object_exists` (objectName, objectType: "UserControl") → verificar que no exista
-2. `create_object` (name, type: "UserControl", description)
+2. `create_object` (objectName, objectType: "UserControl", description)
 3. `get_object_context` → confirmar creación
 
 > **Nota:** El archivo `.control` (XML con propiedades/eventos/scripts) se crea y edita fuera de la KB, en el directorio del proyecto. No es editable vía MCP tools.
@@ -34,7 +34,7 @@ Leer antes de actuar: `knowledge/rag/genexus-usercontrol-rag.md`
 2. `check_object_exists` (objectName: nombre del UC, objectType: "UserControl") → confirmar que existe
 3. `get_events_part` (objectName: nombre del WebPanel) → leer eventos actuales
 4. Agregar código de inicialización del UC en el evento Start o Load
-5. `set_part_content` (objectName, partName: "EventsPart", content: código actualizado)
+5. `set_part_content` (objectName, objectType: "WebPanel", partName: "EventsPart", content: código actualizado) — o `add_event` si solo se agrega un evento
 
 | Regla | Descripción |
 |-------|-------------|

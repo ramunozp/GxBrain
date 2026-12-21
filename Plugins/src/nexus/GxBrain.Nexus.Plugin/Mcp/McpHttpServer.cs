@@ -12,6 +12,7 @@ using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
 using GxBrain.Cortex.Context;
 using GxBrain.Logging;
+using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp.Protocol;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -43,7 +44,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
         // en vez de depender de que el modelo relaye el plan textualmente (bug real, verificado en log).
         private readonly Func<string, string, string> _validatePlan;
         private readonly Func<string, string> _applyPlan;
-        // (argsJson, origin) → texto. Ver _confirmPhases para el porqué de threadear origin acá.
+        // (argsJson, origin) → texto. Ver _confirmPhases para el porqué de threadear origin aquí.
         private readonly Func<string, string, string> _proposePhases;
         // (argsJson, origin) → texto. origin viene del header X-GxBrain-Origin de la conexión MCP
         // ("chat" o "terminal", según quién escribió el opencode.json que hizo esta llamada) — así
@@ -54,7 +55,9 @@ namespace GxBrain.Nexus.Plugin.Mcp
         private readonly Func<string, string> _abortPhases;
         private readonly Func<string, string> _runDocs;
         private readonly Action _preReadAction;
-        private readonly Func<bool> _isAgentCall;
+        // != null = este servidor es el DEDICADO de UNA corrida de agente: toda llamada pasa por AgentWritePolicy
+        // con este contexto. null = servidor compartido (chat/terminal): sin política de agente.
+        private readonly AgentWriteContext _agentContext;
         private readonly List<string> _allowedTools;
         private SessionContext _session;
         private HttpListener _listener;
@@ -91,7 +94,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
             Func<string, string> phaseStatus = null,
             Func<string, string> abortPhases = null,
             Func<string, string> runDocs = null,
-            Func<bool> isAgentCall = null,
+            AgentWriteContext agentContext = null,
             List<string> allowedTools = null)
         {
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
@@ -105,7 +108,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
             _phaseStatus   = phaseStatus;   // consulta el estado del plan de fases en curso (Terminal)
             _abortPhases   = abortPhases;   // cancela el plan de fases en curso y revierte lo aplicado (Terminal)
             _runDocs       = runDocs;       // pipeline de documentación por secciones (Chat y Terminal)
-            _isAgentCall   = isAgentCall;   // null = sin filtro (chat/terminal), != null = filtrar tools para agentes
+            _agentContext  = agentContext;  // null = sin política de agente (chat/terminal), != null = servidor dedicado de un agente
             _allowedTools  = allowedTools;  // null = todas las tools, != null = solo estas tools (servidor de agente dedicado)
         }
 
@@ -241,7 +244,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     case "tools/call":
                         // "chat" o "terminal" según el header X-GxBrain-Origin que cada opencode.json
                         // (el del Chat, el de una Terminal conectada) manda en cada request — así se
-                        // identifica quién llama sin depender de qué camino de código lo procesó acá.
+                        // identifica quién llama sin depender de qué camino de código lo procesó aquí.
                         // Sin header (config vieja / cliente MCP ajeno): null, y cada consumidor decide
                         // su propio fallback (hoy, "terminal" — mismo comportamiento que antes de esto).
                         var callerOrigin = ctx.Request.Headers["X-GxBrain-Origin"];

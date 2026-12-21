@@ -4,7 +4,7 @@
 ## Triggers
 Activar cuando el usuario pide:
 - "qué código tenía la versión 3 de [objeto]"
-- "mostrá el fuente de la versión 5"
+- "muestra el fuente de la versión 5"
 - "cómo estaba el objeto en la versión 2"
 - "ver el estado del objeto en esa fecha"
 - "versión anterior de [objeto]"

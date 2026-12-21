@@ -17,7 +17,7 @@ Leer antes de actuar: `knowledge/rag/genexus-folder-rag.md`
 
 ### Caso: Crear Folder nuevo
 1. `check_object_exists` (objectName, objectType: "Folder") → verificar que no exista
-2. `create_object` (name, type: "Folder", description, [folder: carpeta padre si aplica])
+2. `create_object` (objectName, objectType: "Folder", description) → si hay carpeta padre: `move_object_to_folder` (targetFolder: carpeta padre)
 3. `get_object_context` → confirmar creación
 
 ### Caso: Mover objetos a un Folder
@@ -29,8 +29,8 @@ Leer antes de actuar: `knowledge/rag/genexus-folder-rag.md`
 1. `get_object_context` (objectName: nombre del folder) → ver contenido y estructura
 
 ### Caso: Crear estructura de folders jerárquica
-1. `create_object` (name: "NombreCarpetaPadre", type: "Folder")
-2. `create_object` (name: "NombreSubcarpeta", type: "Folder", folder: "NombreCarpetaPadre")
+1. `create_object` (objectName: "NombreCarpetaPadre", objectType: "Folder", description)
+2. `create_object` (objectName: "NombreSubcarpeta", objectType: "Folder", description) → luego `move_object_to_folder` (objectName: "NombreSubcarpeta", objectType: "Folder", targetFolder: "NombreCarpetaPadre")
 3. `move_object_to_folder` para cada objeto que corresponda
 
 | Regla | Descripción |

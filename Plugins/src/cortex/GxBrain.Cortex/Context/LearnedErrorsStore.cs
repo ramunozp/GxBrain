@@ -11,7 +11,7 @@ namespace GxBrain.Cortex.Context
     /// ni por versión de GeneXus) — para que la lección esté disponible sin importar qué KB o qué
     /// versión de GeneXus (U14, U15, ...) esté usando el plugin en esa máquina. Mismo patrón de
     /// carpeta que ya usa opencode para su propia config (ver GxBrainCoordinator.ResolveOpencodeAuthPath).
-    /// Best-effort: un fallo acá no debe romper el flujo de Sentinel, pero se loguea como Warn.
+    /// Best-effort: un fallo aquí no debe romper el flujo de Sentinel, pero se loguea como Warn.
     /// </summary>
     public static class LearnedErrorsStore
     {
