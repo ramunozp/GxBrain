@@ -118,7 +118,11 @@ namespace GxBrain.Nexus.Plugin
 
                 var planId = Guid.NewGuid().ToString("N");
                 if (!isAgentCall)
+                {
                     _validatedPlans[planId] = corrected;
+                    if (string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase))
+                        _chatPlanIds[planId] = 0;
+                }
 
                 if (isAgentCall)
                 {

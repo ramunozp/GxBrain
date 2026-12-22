@@ -210,6 +210,23 @@ namespace GxBrain.Nexus.Panel
             s.Append("#kbProgress{display:none;position:fixed;bottom:16px;right:16px;background:rgba(24,24,37,.9);border:1px solid #45475a;border-radius:8px;padding:10px 14px;z-index:300;min-width:240px;max-width:360px}");
             s.Append("#kbProgress.vis{display:block}");
             s.Append("#kbProgress .pmsg{font-size:12px;color:#cdd6f4}");
+            // Login con GitHub: tarjeta a pantalla completa mientras no hay sesión + chip de cuenta en la barra de stats.
+            // Sin flex/grid ni transform: el WebBrowser IE11 es el motor (centrado con tabla/margen automático).
+            s.Append("#loginOverlay{display:block;position:fixed;top:0;left:0;right:0;bottom:0;background:#1e1e2e;z-index:1000;overflow:auto}");
+            s.Append("#loginCard{width:300px;max-width:92%;margin:60px auto 0;background:#181825;border:1px solid #45475a;border-radius:10px;padding:20px;text-align:center}");
+            s.Append("#loginCard h3{margin:0 0 10px;font-size:15px;color:#cdd6f4}");
+            s.Append("#loginCard p{margin:0 0 12px;font-size:12px;color:#a6adc8;line-height:1.5}");
+            s.Append(".loginBtn{display:block;width:100%;margin-top:8px;padding:9px;border:none;border-radius:6px;background:#89b4fa;color:#1e1e2e;font-size:13px;font-weight:700;cursor:pointer}");
+            s.Append(".loginBtn.sec{background:#45475a;color:#cdd6f4}");
+            s.Append(".loginBtn[disabled]{background:#45475a;color:#6c7086;cursor:not-allowed}");
+            s.Append("#loginCode{margin:6px 0 10px;padding:10px;background:#11111b;border:1px dashed #89b4fa;border-radius:6px;font-family:Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:3px;color:#a6e3a1}");
+            s.Append("#loginCard p#loginNotice{margin:12px 0 0;font-size:11px;color:#f9e2af}");
+            s.Append("#loginMsg{margin-top:10px;font-size:11px;color:#f38ba8}");
+            s.Append("#loginWaitTxt{margin-top:10px;font-size:11px;color:#a6adc8}");
+            s.Append("#acct{float:left;white-space:nowrap}");
+            s.Append("#acct img{width:16px;height:16px;border-radius:50%;vertical-align:middle;margin-right:5px}");
+            s.Append("#acct a{color:#89b4fa;cursor:pointer;margin-left:8px}");
+            s.Append("#acct a:hover{text-decoration:underline}");
             s.Append("</style></head><body bgcolor='#1e1e2e'>");
 
             // ── HTML ──────────────────────────────────────────────────────────
@@ -228,7 +245,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("</tr></table>");
             s.Append("</div>");
 
-            s.Append("<div id='stats'><span class='stat'>&uarr; <span id='stIn'>0</span></span><span class='stat'>&darr; <span id='stOut'>0</span></span><span class='stat'>$<span id='stCost'>0.0000</span></span></div>");
+            s.Append("<div id='stats'><span id='acct' style='display:none'><img id='acctAvatar' alt='' onerror=\"this.style.display='none'\"/><span id='acctName'></span><a id='acctLogout' onclick='doLogout()'>Cerrar sesi&#243;n</a></span><span class='stat'>&uarr; <span id='stIn'>0</span></span><span class='stat'>&darr; <span id='stOut'>0</span></span><span class='stat'>$<span id='stCost'>0.0000</span></span></div>");
 
             s.Append("<div id='welcomeScreen'><div id='logoWrap'>");
             s.Append("<div style='font-size:9px;color:#ffffff;font-family:sans-serif;letter-spacing:1px;line-height:1.4;text-align:left;margin-bottom:-10px;'>powered by</div>");
@@ -311,6 +328,25 @@ namespace GxBrain.Nexus.Panel
 
             // KB Progress
             s.Append("<div id='kbProgress'><span class='pmsg'></span></div>");
+
+            // Login con GitHub (device flow). Visible hasta que el host confirma la sesión (mensaje loginState).
+            s.Append("<div id='loginOverlay'><div id='loginCard'>");
+            s.Append("<h3>&#129504; GxBrain</h3>");
+            s.Append("<div id='loginChecking'><p>Verificando sesi&#243;n&hellip;</p></div>");
+            s.Append("<div id='loginStart' style='display:none'>");
+            s.Append("<p>Para usar GxBrain inicia sesi&#243;n con tu cuenta de GitHub. Se hace una sola vez en este equipo.</p>");
+            s.Append("<button id='loginBtn' class='loginBtn' onclick='doLoginStart()'>Inicia sesi&#243;n con GitHub</button>");
+            s.Append("</div>");
+            s.Append("<div id='loginWait' style='display:none'>");
+            s.Append("<p>Abre GitHub e ingresa este c&#243;digo:</p>");
+            s.Append("<div id='loginCode'></div>");
+            s.Append("<button id='loginCopyBtn' class='loginBtn sec' onclick='doLoginCopy()'>Copiar c&#243;digo</button>");
+            s.Append("<button id='loginOpenBtn' class='loginBtn' onclick='doLoginOpen()'>Abrir GitHub</button>");
+            s.Append("<div id='loginWaitTxt'>Esperando autorizaci&#243;n&hellip;</div>");
+            s.Append("</div>");
+            s.Append("<p id='loginNotice'>Al iniciar sesi&#243;n, tu usuario de GitHub aparece en la lista p&#250;blica de usuarios de GxBrain.</p>");
+            s.Append("<div id='loginMsg'></div>");
+            s.Append("</div></div>");
 
             // ── JS ──────────────────────────────────────────────────────────
             s.Append("<script>");
@@ -408,6 +444,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("case'phaseMessage':{if(!_chatStarted){_pendingAgentMsgs.push(json.json);break}renderPhaseMessage(json.json);break}");
             s.Append("case'serveAuth':alert('gxbrain / '+((json.auth||{}).password||'?'));break;");
             s.Append("case'resetChat':gxResetChat();break;");
+            s.Append("case'loginState':gxOnLogin(json);break;");
             // Indicador persistente de agentes autónomos trabajando (ver PushAgentStatus en
             // GxBrainCoordinator.Agents.cs) — visible en welcome y en chat (misma área, fuera de los
             // dos contenedores). Se re-renderiza entero con la lista actual cada vez que llega:
@@ -428,6 +465,23 @@ namespace GxBrain.Nexus.Panel
             // JS → C# bridge
             s.Append("function jsPost(type,params){try{window.external.ProcessMessage(JSON.stringify({type:type,params:params||{}}))}catch(e){}}");
             s.Append("function jsCall(type,params){return new Promise(function(ok,err){var id='s'+(++_pseq);_pmap[id]=[ok,err];try{window.external.ProcessMessage(JSON.stringify({type:type,id:id,params:params||{}}))}catch(e){err(e)}})}");
+
+            // Login con GitHub. _loginSt: checking | loggedOut | waiting | loggedIn (estado que manda el host).
+            s.Append("var _loginSt='checking';var _loginUri='';var _loginCopyTimer=null;");
+            s.Append("function loginShow(id,on){var e=document.getElementById(id);if(e)e.style.display=on?'block':'none'}");
+            s.Append("function gxOnLogin(j){_loginSt=j.state;var ov=document.getElementById('loginOverlay');var acct=document.getElementById('acct');");
+            s.Append("var msg=document.getElementById('loginMsg');if(msg)msg.textContent=j.failure||'';");
+            s.Append("if(j.state==='loggedIn'){if(ov)ov.style.display='none';if(acct){acct.style.display='block';");
+            s.Append("var nm=document.getElementById('acctName');if(nm){nm.textContent=(j.name&&j.name!==j.login)?(j.name+' (@'+j.login+')'):('@'+j.login);nm.title=j.validatedOnline?'Sesi\\u00F3n validada con GitHub':'Sesi\\u00F3n guardada (sin conexi\\u00F3n a GitHub)'}");
+            s.Append("var av=document.getElementById('acctAvatar');if(av){if(j.avatarUrl){av.style.display='';av.src=j.avatarUrl+(j.avatarUrl.indexOf('?')>=0?'&':'?')+'s=32'}else{av.style.display='none'}}}return}");
+            s.Append("if(acct)acct.style.display='none';if(ov)ov.style.display='block';");
+            s.Append("loginShow('loginChecking',false);loginShow('loginStart',j.state==='loggedOut');loginShow('loginWait',j.state==='waiting');");
+            s.Append("var b=document.getElementById('loginBtn');if(b){b.disabled=false;b.textContent='Inicia sesi\\u00F3n con GitHub'}");
+            s.Append("if(j.state==='waiting'){_loginUri=j.verificationUri||'';var c=document.getElementById('loginCode');if(c)c.textContent=j.userCode||''}}");
+            s.Append("function doLoginStart(){var b=document.getElementById('loginBtn');if(b){b.disabled=true;b.textContent='Solicitando c\\u00F3digo\\u2026'}var m=document.getElementById('loginMsg');if(m)m.textContent='';jsPost('loginStart',{})}");
+            s.Append("function doLoginCopy(){jsPost('loginCopyCode',{});var b=document.getElementById('loginCopyBtn');if(b){b.textContent='C\\u00F3digo copiado';if(_loginCopyTimer)clearTimeout(_loginCopyTimer);_loginCopyTimer=setTimeout(function(){b.textContent='Copiar c\\u00F3digo'},1500)}}");
+            s.Append("function doLoginOpen(){if(_loginUri)jsPost('openExternalUrl',{url:_loginUri})}");
+            s.Append("function doLogout(){jsPost('loginLogout',{})}");
 
             // Markdown renderer
             s.Append("function renderMd(raw){var s=raw,blocks=[];");
@@ -596,7 +650,7 @@ namespace GxBrain.Nexus.Panel
 
             // Send prompt
             s.Append("function hk(e){if(e.keyCode===13&&!e.shiftKey){e.preventDefault();snd();return}if(e.ctrlKey&&e.keyCode===65){var t=e.target||e.srcElement;if(t.id!=='txt')return;e.preventDefault();t.select()}return true}");
-            s.Append("function snd(){if(busy)return;if(!_ctxReady){addStatusMsg((_cfg.labels&&_cfg.labels.generatingContextWait)||'Generando el contexto de la KB\u2026 esper\u00E1 unos segundos.');return;}");
+            s.Append("function snd(){if(busy)return;if(_loginSt!=='loggedIn')return;if(!_ctxReady){addStatusMsg((_cfg.labels&&_cfg.labels.generatingContextWait)||'Generando el contexto de la KB\u2026 esper\u00E1 unos segundos.');return;}");
             s.Append("var t=document.getElementById('txt');var v=t.value.trim();if(!v)return;t.value='';busy=true;setBusy(true);addMsg('u',v,null);");
             s.Append("var tb=document.getElementById('thinkBubble');if(tb){document.getElementById('hist').appendChild(tb);tb.className='thinking vis';}");
             s.Append("jsCall('sendPrompt',{text:v}).then(function(d){if(tb)tb.className='thinking';");

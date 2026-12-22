@@ -53,7 +53,14 @@ namespace GxBrain.Nexus.Plugin
                         case "getModels":
                             SendInitModels(panel, true);
                             break;
+                        case "loginStart":
+                        case "loginLogout":
+                        case "loginRefresh":
+                        case "loginCopyCode":
+                            HandleLoginPanelMessage(type);
+                            break;
                         case "init":
+                            PushLoginState();
                             EnsureSettings();
                             SendInitModels(panel, false);
                             panel.SendToJs(new { type = "initSettings", settings = BuildSettingsJson() });
@@ -65,6 +72,14 @@ namespace GxBrain.Nexus.Plugin
                             var text = (string)prms?["text"];
                             if (!string.IsNullOrEmpty(text))
                             {
+                                // Login obligatorio: sin sesión de GitHub el chat no procesa prompts.
+                                if (!IsLoggedInForChat())
+                                {
+                                    Log.Warn("[Login] Prompt del chat bloqueado: no hay sesión de GitHub.");
+                                    panel.SendToJs(new { type = "response", id, json = BuildPanelJson(LoginRequiredChatMessage(), null, 0, 0, 0m) });
+                                    PushLoginState();
+                                    break;
+                                }
                                 if (_phaseOrch != null && _phaseOrch.IsActive)
                                 {
                                     panel.SendToJs(new { type = "response", id, json = BuildPanelJson(Msg.PhasesRunningWait(_language), null, 0, 0, 0m) });
@@ -354,6 +369,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 Log.Info("[GxBrain] IePanel OnPanelReady _contextReady=" + _contextReady + " _summary=" + !string.IsNullOrEmpty(_summary));
                 EnsureSettings();
+                PushLoginState();
                 try
                 {
                     SendInitModels(panel, false);
@@ -457,7 +473,8 @@ namespace GxBrain.Nexus.Plugin
                     // Conocimiento custom del usuario: {environment}/web/GxBrain/rag|skill/<tipo>_<contexto>.md,
                     // se suma al rag/skill base del plugin (ver KnowledgeLoader.LoadCustomKnowledge).
                     var customKnowledgePath = Path.Combine(baseDir, "web", "GxBrain");
-                    _ctxSvc = new ContextService(reader, store, this, content, knowledgePath, customKnowledgePath); // 'this' = IContextProgress
+                    var patternReader = new UiPatternInfoReader(new KbPatternInfoReader(), ui);
+                    _ctxSvc = new ContextService(reader, store, this, content, knowledgePath, customKnowledgePath, patternReader); // 'this' = IContextProgress
 
                     var result = _ctxSvc.Build(_language);
                     _summary = BuildSummary(result, _language);

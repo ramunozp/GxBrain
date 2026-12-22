@@ -8,9 +8,11 @@ using GxBrain.Nexus.Tools.Tools.Documentation;
 using GxBrain.Nexus.Tools.Tools.Exo;
 using GxBrain.Nexus.Tools.Tools.History;
 using GxBrain.Nexus.Tools.Tools.Ide;
+using GxBrain.Nexus.Tools.Tools.LoginTools;
 using GxBrain.Nexus.Tools.Tools.Memory;
 using GxBrain.Nexus.Tools.Tools.Navigation;
 using GxBrain.Nexus.Tools.Tools.Parts;
+using GxBrain.Nexus.Tools.Tools.Patterns;
 using GxBrain.Nexus.Tools.Tools.RecycleBin;
 using GxBrain.Nexus.Tools.Tools.Sdt;
 using GxBrain.Nexus.Tools.Tools.Transaction;
@@ -34,11 +36,13 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             new Dictionary<string, IKbTool>(StringComparer.OrdinalIgnoreCase);
         private readonly IRecycleBinRepository _recycleBin;
         private readonly IMemoryService _memory;
+        private readonly ILoginService _login;
 
-        public ToolRegistry(IRecycleBinRepository recycleBin = null, IMemoryService memory = null)
+        public ToolRegistry(IRecycleBinRepository recycleBin = null, IMemoryService memory = null, ILoginService login = null)
         {
             _recycleBin = recycleBin;
             _memory     = memory;
+            _login      = login;
             _tools = new Dictionary<string, IKbTool>(StringComparer.OrdinalIgnoreCase);
             Log.Info("[ToolRegistry] Iniciando RegisterAll()...");
             RegisterAll();
@@ -52,6 +56,13 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new ListOpenObjectsTool());
             Register(new GetKbInfoTool());
             Register(new GetActiveEnvironmentTool());
+
+            // Patrones (instancias y objetos generados; solo lectura)
+            Register(new ListPatternInstancesTool());
+            Register(new GetPatternInstanceTool());
+            Register(new GetGeneratedObjectsForInstanceTool());
+            Register(new GetInstanceForGeneratedObjectTool());
+            Register(new GetPatternDefinitionTool());
 
             // Navegación
             Register(new CheckObjectExistsTool());
@@ -167,6 +178,15 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new GenerateKbDocumentationTool());
             Register(new SaveKbDocumentationTool());
             Register(new GetFormLayoutTool());
+
+            // Login con GitHub (solo si hay servicio de login): únicas tools permitidas sin sesión.
+            if (_login != null)
+            {
+                Register(new GxBrainLoginTool(_login));
+                Register(new GxBrainLoginStatusTool(_login));
+                Register(new GxBrainWhoAmITool(_login));
+                Register(new GxBrainLogoutTool(_login));
+            }
 
             // Internas (ocultas al LLM, ver InternalToolNames)
             RegisterInternal(new CopyVariablesTool());

@@ -13,6 +13,8 @@ El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa p
 - [Descarga e instalación](#instalación)
 - [Interfaces disponibles](#interfaces-disponibles)
 - [Usar GxBrain desde Claude Code](#usar-gxbrain-desde-claude-code)
+- [Login con GitHub](#login-con-github)
+- [Usado por](#usado-por)
 - [Arquitectura](#arquitectura)
 - [Contexto que recibe el LLM](#contexto-que-recibe-el-llm)
 - [Flujo de una escritura](#flujo-de-una-escritura)
@@ -63,6 +65,38 @@ Claude Code se conecta directo al servidor MCP de GxBrain, sin `opencode`:
 
 Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `mcp_port.txt` y re-registrar el servidor.
 
+## Login con GitHub
+
+> **Al iniciar sesión, tu usuario de GitHub aparece en la lista pública de usuarios de GxBrain** (sección [Usado por](#usado-por)): avatar, nombre y enlace a tu perfil.
+
+GxBrain exige iniciar sesión con una cuenta de GitHub para usarse, en el chat de GeneXus y en la consola (Claude Code, opencode u otro cliente MCP). Se hace **una sola vez por usuario de Windows**, sin importar la KB; después es transparente hasta que cierres sesión.
+
+**Chat de GeneXus.** Al abrir el panel sin sesión aparece una tarjeta "Inicia sesión con GitHub". Pulsa el botón: se muestra un código; usa "Copiar código" y "Abrir GitHub" (abre `https://github.com/login/device` en tu navegador), pega el código y autoriza. El panel pasa solo al chat. Con la sesión iniciada, la barra superior del chat muestra tu avatar y tu nombre/usuario, con el enlace "Cerrar sesión". Mientras no haya sesión, el chat no procesa prompts.
+
+**Consola (clientes MCP).** Sin sesión, `initialize` y `tools/list` funcionan, pero cualquier `tools/call` (salvo las de login) responde: *"GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login."* Tools de login:
+
+| Tool | Qué hace |
+|---|---|
+| `gxbrain_login` | Si ya hay sesión devuelve el usuario; si no, inicia el device flow y devuelve `userCode` y `verificationUri`. Abre la URL, ingresa el código y llama a `gxbrain_login_status`. |
+| `gxbrain_login_status` | Estado: `waiting_for_code`, `logged_in` (usuario y nombre) o `failed` (código vencido o acceso denegado). |
+| `gxbrain_whoami` | Login, nombre y avatar de la cuenta, y si la sesión se validó con GitHub (`validatedOnline`) o es la guardada sin conexión. |
+| `gxbrain_logout` | Cierra la sesión y borra la credencial. |
+
+La sesión es la misma para el chat y la consola: iniciar en uno la deja activa en el otro.
+
+**Dónde se guarda.** En el Administrador de credenciales de Windows (credencial genérica `GxBrain:GitHub`, protegida por tu perfil de Windows). Guarda el token de GitHub y los datos de perfil (usuario, nombre, avatar). No pide permisos sobre tus repositorios (scope vacío: solo perfil público). El token nunca se escribe en los logs.
+
+**Cerrar sesión.** Desde el chat ("Cerrar sesión" en la barra superior) o con `gxbrain_logout`. También puedes borrar la credencial `GxBrain:GitHub` desde "Administrador de credenciales" de Windows.
+
+**Sin internet.** Si ya hay una sesión guardada, GxBrain sigue funcionando sin conexión (`validatedOnline=false`). Cuando hay conexión se valida con GitHub; si GitHub responde 401 al token (revocado), se borra la credencial y se pide iniciar sesión de nuevo. El primer login sí requiere internet.
+
+**Lista pública.** Cuando la sesión se valida con GitHub, GxBrain avisa en segundo plano (como máximo una vez al día) al servicio "Usado por" ([`services/usado-por`](services/usado-por/README.md)). Para verificar tu identidad le envía tu token de GitHub (sin permisos sobre repositorios); el servicio lo usa para consultar tu perfil público y no lo guarda. Se publican usuario, nombre, avatar y, en `usuarios/usuarios.json`, el identificador numérico y las fechas de primer y último uso. Si el servicio no responde, el login funciona igual.
+
+## Usado por
+
+<!-- USADO-POR:INICIO -->
+<!-- USADO-POR:FIN -->
+
 ## Arquitectura
 
 ```mermaid
@@ -80,7 +114,7 @@ flowchart LR
     OC -->|"tools/call"| MCP["Servidor MCP de GxBrain"]
     T -->|"tools/call"| MCP
 
-    MCP -->|lectura directa| Tools["GxTools<br/>(74 herramientas + 6 condicionales)"]
+    MCP -->|lectura directa| Tools["GxTools<br/>(79 herramientas + 6 condicionales)"]
     Tools -->|SDK Artech| KB[("KB de GeneXus")]
 
     MCP -.->|escritura: propuesta| Aprob["Aprobación del usuario"]
@@ -248,6 +282,7 @@ El SDK de GeneXus no ofrece exportación selectiva por Part de forma nativa — 
 | Categoría | Cantidad | Ejemplos |
 |---|---|---|
 | IDE | 3 | Info de la KB, ambiente activo, objetos abiertos |
+| Patrones (solo lectura) | 5 | Instancias de patrón (WorkWithPlus, WorkWith...), objetos generados, definición del patrón |
 | Navegación | 8 | Buscar/listar objetos, propiedades, Parts disponibles |
 | Lectura de Parts | 6 | Source, Rules, Events, Variables, validación de sintaxis |
 | Escritura de Parts | 8 | `set_part_content`, variables, eventos, reglas |
@@ -265,7 +300,7 @@ El SDK de GeneXus no ofrece exportación selectiva por Part de forma nativa — 
 | Papelera de reciclaje *(condicional)* | 3 | Listar, restaurar, vaciar |
 | Historial de sesión *(condicional)* | 3 | Buscar historial, historial reciente, estadísticas de uso |
 
-**74 tools fijas + hasta 6 condicionales = 80 máx.** Las condicionales solo se registran si el repositorio correspondiente (papelera / memoria) está disponible en esa sesión. Además existe una tool interna (`copy_variables`), registrada con `RegisterInternal`, que no se expone por MCP y solo usa el DryRun (ver [`doc/nexus-tools.md`](doc/nexus-tools.md)).
+**79 tools fijas + hasta 6 condicionales = 85 máx.** Las condicionales solo se registran si el repositorio correspondiente (papelera / memoria) está disponible en esa sesión. Además existe una tool interna (`copy_variables`), registrada con `RegisterInternal`, que no se expone por MCP y solo usa el DryRun (ver [`doc/nexus-tools.md`](doc/nexus-tools.md)).
 
 ## Agentes autónomos de KB
 

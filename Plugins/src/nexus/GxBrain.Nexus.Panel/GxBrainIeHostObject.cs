@@ -42,6 +42,10 @@ namespace GxBrain.Nexus.Panel
                     case "newSession":
                     case "getModel":
                     case "getServeAuth":
+                    case "loginStart":
+                    case "loginLogout":
+                    case "loginRefresh":
+                    case "loginCopyCode":
                     case "openExternalUrl":
                     case "chatStarted":
                     case "chatReset":

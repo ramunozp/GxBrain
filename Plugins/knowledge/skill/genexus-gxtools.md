@@ -35,12 +35,21 @@ Alternativa por proyecto (`.mcp.json` en la raíz):
 
 Notas verificadas en el código del servidor:
 - La ruta no se valida: `/mcp`, `/` o cualquiera funcionan; solo `POST /context/prompt` es un endpoint aparte. Un `GET` devuelve 405 (esperado, el servidor no ofrece stream).
-- No hay autenticación ni token.
+- No hay autenticación HTTP ni token en la conexión; el acceso a las tools lo controla el login con GitHub (paso 2b).
 - Header opcional `X-GxBrain-Origin: chat|terminal`. Sin header se asume `terminal`, que es lo correcto para un cliente externo; no lo agregues.
 - Sesión MCP: basta `initialize` y luego `tools/list` / `tools/call`; el servidor no devuelve `Mcp-Session-Id` ni lo exige (probado en vivo).
 - Si el puerto cambia (GeneXus reiniciado u otra KB), vuelve a leer `mcp_port.txt` y re-registra (`claude mcp remove gxbrain` y `add` de nuevo). Tras registrar, reinicia la sesión de Claude Code para que cargue las tools.
 
-**Paso 3 — Verificar.** Ejecuta `tools/list` (el cliente lo hace al conectar; deben aparecer ~89 tools) o una lectura simple: `list_open_objects` o `get_kb_info`. Si responde "No hay KB activa", falta abrir una KB en GeneXus.
+**Paso 2b — Iniciar sesión (obligatorio antes de usar cualquier otra tool).** GxBrain exige una sesión de GitHub. Sin ella, `initialize` y `tools/list` funcionan, pero todo `tools/call` (salvo las 4 tools de login) responde: "GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login.". Flujo:
+
+1. Llama a `gxbrain_login`. Si ya hay sesión, devuelve el usuario (`status: logged_in`) y puedes seguir.
+2. Si no, devuelve `userCode` y `verificationUri`. Dile al usuario que abra la URL (`https://github.com/login/device`) e ingrese el código. No lo hagas tú.
+3. Llama a `gxbrain_login_status` cada pocos segundos hasta que devuelva `logged_in` (`waiting_for_code` = sigue esperando; `failed` = código vencido o acceso denegado: repite `gxbrain_login`).
+4. `gxbrain_whoami` muestra la cuenta y si la sesión está validada con GitHub o es la guardada sin conexión. `gxbrain_logout` cierra la sesión.
+
+La sesión se guarda una sola vez por usuario de Windows (independiente de la KB) y es la misma que usa el chat de GeneXus; normalmente ya estará iniciada.
+
+**Paso 3 — Verificar.** (Con la sesión iniciada.) Ejecuta `tools/list` (el cliente lo hace al conectar; deben aparecer ~89 tools) o una lectura simple: `list_open_objects` o `get_kb_info`. Si responde "No hay KB activa", falta abrir una KB en GeneXus.
 
 ## 3. Reglas de oro
 

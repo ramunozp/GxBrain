@@ -36,13 +36,14 @@
 
   <PropertyGroup>
     <GxBrainPluginsRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\'))</GxBrainPluginsRoot>
-    <GxBrainV3Root>$([System.IO.Path]::GetFullPath('$(GxBrainPluginsRoot)..\'))</GxBrainV3Root>
-    <GxBrainDeployTarget>$(GxBrainPluginsRoot)DEPLOY\GxBrain\</GxBrainDeployTarget>
+    <!-- Deploy único: V3.1\Plugins\DEPLOY (DLL + package en la raíz, dependencias y knowledge en GxBrain\). -->
+    <GxBrainDeployRoot>$(GxBrainPluginsRoot)DEPLOY\</GxBrainDeployRoot>
+    <GxBrainDeployTarget>$(GxBrainDeployRoot)GxBrain\</GxBrainDeployTarget>
   </PropertyGroup>
 
   <Target Name="CopyToDeploy" AfterTargets="AfterBuild" Condition="'$(Configuration)'=='Release'">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GxBrainV3Root)DEPLOY\" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\GxBrain.package" DestinationFolder="$(GxBrainV3Root)DEPLOY\" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GxBrainDeployRoot)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\GxBrain.package" DestinationFolder="$(GxBrainDeployRoot)" />
     <ItemGroup>
       <ProjectDlls Include="
         $(GxBrainPluginsRoot)src\shared\GxBrain.Core\bin\Release\$(TargetFramework)\GxBrain.Core.dll;

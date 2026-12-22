@@ -335,7 +335,7 @@ namespace GxBrain.Nexus.Plugin
                     (toolName, toolArgs, toolSession) => ExecuteWriteAction(toolName, toolArgs, toolSession, writeCtx),
                     (planArgs, planOrigin) => ValidatePlanForAgent(writeCtx, planArgs, planOrigin),
                     null, null, null, null, null, null, null,
-                    agentContext: writeCtx, allowedTools: mcpTools);
+                    agentContext: writeCtx, allowedTools: mcpTools, loginService: _login);
                 agentMcpServer.Start(_session, 0);
                 Log.Info($"[GxBrain] Agente '{agent.Name}': MCP server dedicado en puerto {agentMcpServer.Port} con {(mcpTools?.Count.ToString() ?? "todas las")} tools.");
             }

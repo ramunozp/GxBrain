@@ -30,6 +30,7 @@ namespace GxBrain.Cortex.Context
                 Section("sdtDefinitions",input.SdtDefinitions),
                 Section("learnedErrors", input.LearnedErrors),
                 Section("objectContent", input.ObjectContent),
+                Section("patternContext", input.PatternContext),
                 Section("history",       input.History)
             };
 

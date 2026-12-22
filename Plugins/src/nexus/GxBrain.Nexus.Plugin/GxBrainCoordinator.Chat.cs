@@ -53,9 +53,18 @@ namespace GxBrain.Nexus.Plugin
 
         private string ProcessPrompt(string prompt, string sessionIdOverride = null)
         {
+            // Login obligatorio (cubre también el camino de fases, que no pasa por el mensaje sendPrompt del panel).
+            if (!IsLoggedInForChat())
+            {
+                Log.Warn("[Login] ProcessPrompt bloqueado: no hay sesión de GitHub.");
+                return BuildPanelJson(LoginRequiredChatMessage(), 0, 0, 0m);
+            }
+
             // Los planIds sólo son válidos dentro del turno en que se generaron.
-            // Al empezar un nuevo prompt del usuario, cualquier planId anterior expira.
-            _validatedPlans.Clear();
+            // Al empezar un nuevo prompt del usuario, expiran los planIds que validó el chat; los de
+            // clientes externos (Terminal, Claude Code) se conservan (ver _chatPlanIds).
+            foreach (var chatPlanId in _chatPlanIds.Keys) _validatedPlans.TryRemove(chatPlanId, out _);
+            _chatPlanIds.Clear();
             _pendingChatPhasePlan = null;
             // El usuario abandonó el plan pendiente (si había uno) sin aprobarlo ni rechazarlo
             // explícitamente — mismo criterio que "Rechazar": si esa validación había comprometido una
@@ -591,15 +600,20 @@ namespace GxBrain.Nexus.Plugin
                         // usuario rechaza el plan (ver RollbackPendingRealDependencyCommits).
                         _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
                     }
-                    else if (_validatedPlans.Count > 0)
+                    else if (_chatPlanIds.Count > 0)
                     {
+                        // Solo planes del chat: _validatedPlans también guarda planes de clientes
+                        // externos (Terminal, Claude Code), que no deben aparecer en esta tarjeta.
                         // Red de seguridad: el modelo llamó a validate_plan (MCP) como TOOL durante su
                         // razonamiento — quedó un plan ya corregido y validado en _validatedPlans (Clear()
                         // al inicio de este turno, así que cualquier entrada es de ESTE turno) — pero su
                         // respuesta final no lo volvió a incluir en 'actions' (falla de instrucción, no de
                         // validación). Sin esto, el plan se pierde: queda solo el texto, sin botón para
                         // aprobar/rechazar, y en fases el orquestador aborta creyendo que no hubo plan.
-                        var stray = _validatedPlans.Values.FirstOrDefault();
+                        List<ToolCallEntry> stray = null;
+                        foreach (var chatPlanId in _chatPlanIds.Keys)
+                            if (_validatedPlans.TryGetValue(chatPlanId, out var candidate) && candidate != null && candidate.Count > 0)
+                            { stray = candidate; break; }
                         if (stray != null && stray.Count > 0)
                         {
                             Log.Warn("[GxBrain] El modelo llamó validate_plan pero no devolvió el plan en su respuesta final. Recuperado desde _validatedPlans.");

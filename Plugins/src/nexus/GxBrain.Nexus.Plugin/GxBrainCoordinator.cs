@@ -190,6 +190,12 @@ namespace GxBrain.Nexus.Plugin
         private readonly ConcurrentDictionary<string, System.Collections.Generic.List<ToolCallEntry>> _validatedPlans
             = new ConcurrentDictionary<string, System.Collections.Generic.List<ToolCallEntry>>();
 
+        // planIds de _validatedPlans que validó el chat del panel (X-GxBrain-Origin: chat). Un mensaje
+        // nuevo del chat expira solo estos; los de clientes externos (Terminal, Claude Code) se conservan.
+        // Bug real: un mensaje en el chat borraba el planId recién validado por un cliente externo y su
+        // apply_plan respondía "No hay plan para aplicar".
+        private readonly ConcurrentDictionary<string, byte> _chatPlanIds = new ConcurrentDictionary<string, byte>();
+
         // Registro de acciones del plan activo: qué objetos fueron creados o modificados en este plan.
         // key = "Transaction:TarjetaCliente", value = "create" | "modify".
         // Se puebla en HandleApprove al ejecutar acciones. Se consume en RunAgentCore para que los

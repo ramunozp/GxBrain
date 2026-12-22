@@ -2,6 +2,19 @@
 
 Cambios por build de GxBrain (versión `0.1.0.x`), de la más nueva a la más vieja.
 
+## 0.1.0.1847
+
+- Lista pública "Usado por": al validarse la sesión con GitHub se registra el usuario (avatar y nombre) en el README, mediante un Cloudflare Worker (`services/usado-por`). El cliente queda desactivado hasta completar `UsadoPorConfig.ServiceUrl` con la URL del Worker.
+- La tarjeta de login, las respuestas de `gxbrain_login` y el README avisan que el usuario aparece en la lista.
+- `ILoginObserver.OnLoggedIn` se llama también al validar la sesión guardada.
+
+## 0.1.0.1845
+
+- Login obligatorio con GitHub (device flow, una sola vez por usuario de Windows, independiente de la KB). Se guarda en el Administrador de credenciales de Windows (`GxBrain:GitHub`) y funciona sin internet si ya hay sesión guardada; un 401 de GitHub borra la credencial.
+- Chat: tarjeta "Inicia sesión con GitHub" (código, copiar, abrir GitHub), avatar y nombre en la barra y "Cerrar sesión". Sin sesión el chat no procesa prompts.
+- MCP: sin sesión, `tools/call` (salvo las de login) y `POST /context/prompt` se rechazan. Tools nuevas: `gxbrain_login`, `gxbrain_login_status`, `gxbrain_whoami`, `gxbrain_logout`.
+- Punto de extensión `ILoginObserver` (inicio y cierre de sesión), sin implementación de red.
+
 ## 0.1.0.1836
 
 - El selector de tonos queda ordenado alfabéticamente, con "Normal" primero.

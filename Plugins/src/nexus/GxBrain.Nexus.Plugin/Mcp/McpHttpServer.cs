@@ -59,6 +59,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
         // con este contexto. null = servidor compartido (chat/terminal): sin política de agente.
         private readonly AgentWriteContext _agentContext;
         private readonly List<string> _allowedTools;
+        // Login con GitHub: mientras no haya sesión, tools/call solo deja pasar las tools de login (McpLoginGate).
+        private readonly ILoginService _loginService;
         private SessionContext _session;
         private HttpListener _listener;
         private Thread _thread;
@@ -95,8 +97,10 @@ namespace GxBrain.Nexus.Plugin.Mcp
             Func<string, string> abortPhases = null,
             Func<string, string> runDocs = null,
             AgentWriteContext agentContext = null,
-            List<string> allowedTools = null)
+            List<string> allowedTools = null,
+            ILoginService loginService = null)
         {
+            _loginService  = loginService;  // null = sin bloqueo por login (pruebas); en el plugin siempre viene
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _promptContext = promptContext; // puede ser null: el endpoint /context/prompt devolverá {}
             _writeExecutor = writeExecutor; // si null, las tools de escritura se rechazan
@@ -323,6 +327,13 @@ namespace GxBrain.Nexus.Plugin.Mcp
         // POST /context/prompt  body { "prompt": "...", "tone": "..." } → ContextEnvelope.ToJson()
         private void HandleContextPrompt(HttpListenerContext ctx)
         {
+            // Login obligatorio: sin sesión de GitHub tampoco se entrega el contexto.
+            if (_loginService != null && !_loginService.IsLoggedIn)
+            {
+                Log.Warn("[Login] /context/prompt bloqueado: no hay sesión de GitHub.");
+                WriteJson(ctx, 401, JsonConvert.SerializeObject(new { error = GxBrain.Nexus.Tools.Tools.LoginTools.LoginToolNames.RequiredMessage }));
+                return;
+            }
             string body;
             using (var sr = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding ?? Encoding.UTF8))
                 body = sr.ReadToEnd();

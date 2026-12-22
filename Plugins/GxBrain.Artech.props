@@ -44,4 +44,15 @@
       <IncludeAssets>compile;build;analyzers</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+
+  <!--
+    Motor de patrones (PatternInstance, PatternEngine, InstanceManager...). Solo lo usa Nexus.Tools
+    (tools de solo lectura de Tools\Patterns). Los demás proyectos no lo referencian.
+  -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'GxBrain.Nexus.Tools'">
+    <PackageReference Include="Artech.Packages.Patterns.Sdk" Version="$(GxBrainSdkVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile;build;analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
 </Project>

@@ -19,6 +19,7 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
     <!-- Artech.Udm.Architecture.Common viene via GxBrain.Artech.props -->
   </ItemGroup>
 </Project>

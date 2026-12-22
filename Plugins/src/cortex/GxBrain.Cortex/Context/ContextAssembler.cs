@@ -23,6 +23,7 @@ namespace GxBrain.Cortex.Context
             Append(sb, "## Definiciones reales de SDT (KB)", input?.SdtDefinitions);
             Append(sb, "## Reglas aprendidas de errores reales", input?.LearnedErrors);
             Append(sb, "## Contenido del objeto",      input?.ObjectContent);
+            Append(sb, "## Patrón del objeto (WW+/patrones)", input?.PatternContext);
             Append(sb, "## Historial",                 input?.History);
             return sb.ToString().TrimEnd();
         }
@@ -56,6 +57,7 @@ namespace GxBrain.Cortex.Context
             Append(sb, "## Definiciones reales de SDT (KB)", input?.SdtDefinitions);
             Append(sb, "## Reglas aprendidas de errores reales", input?.LearnedErrors);
             Append(sb, "## Contenido del objeto",      input?.ObjectContent);
+            Append(sb, "## Patrón del objeto (WW+/patrones)", input?.PatternContext);
             Append(sb, "## Historial",                 input?.History);
             return sb.ToString().TrimEnd();
         }

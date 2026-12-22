@@ -1,6 +1,6 @@
 # nexus-tools (GxBrain.Nexus.Tools)
 
-Contiene las tools MCP que ejecutan operaciones reales sobre el SDK Artech de GeneXus: leer/crear/modificar objetos de la Knowledge Base. Alrededor de 105 archivos .cs, con 80 tools registradas (74 fijas + 6 condicionales) manualmente en `ToolRegistry`.
+Contiene las tools MCP que ejecutan operaciones reales sobre el SDK Artech de GeneXus: leer/crear/modificar objetos de la Knowledge Base. Alrededor de 105 archivos .cs, con 85 tools registradas (79 fijas + 6 condicionales) manualmente en `ToolRegistry`.
 
 ## Estructura de carpetas
 
@@ -10,7 +10,7 @@ Fuera de `Tools/`, el proyecto tiene:
 - `Extensions/` (1): `KbObjectExtensions.cs`.
 - `Infrastructure/` (1): `GeneXusLocator.cs` — detección de rutas del SDK/IDE instalado.
 
-Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 17 subcarpetas por categoría:
+Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 18 subcarpetas por categoría:
 
 | Carpeta | Archivos aprox. | Qué hace |
 |---|---|---|
@@ -23,6 +23,7 @@ Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 17 subcarpetas
 | Ide | 3 | Información de KB/ambiente activo, objetos abiertos |
 | Memory | 3 | Búsqueda y estadísticas del historial de sesión (memoria propia de GxBrain, no del SDK) |
 | Navigation | 8 | Búsqueda, existencia, tipo, properties y parts disponibles de objetos |
+| Patterns | 9 (5 tools + 4 helpers) | Lectura de instancias de patrones y objetos generados (solo lectura) |
 | Parts | 14 | Lectura/escritura de SourcePart, RulesPart, EventsPart, VariablesPart |
 | RecycleBin | 3 | Papelera de reciclaje propia de GxBrain (no la de GeneXus) |
 | Sdt | 5 | Estructura/items/niveles de SDT, valores de Domain |
@@ -38,7 +39,7 @@ Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 17 subcarpetas
 
 - **`KbToolBase`** (`Tools\Tools\Base\KbToolBase.cs`): implementación base que envuelve `Execute` con try/catch, logging y validación de parámetros requeridos, delegando a un `ExecuteCore` abstracto que cada tool concreta implementa. Provee helpers comunes: `GetString/GetBool/GetInt`, `ValidatePart` (delega en `KbObjectPartRegistry`), `FindObject`, `Params/Required/Optional`, `GetCurrentModel()` (vía `UIServices.KB.CurrentKB.DesignModel`), y validaciones de longitud de nombre/descripción leídas en vivo del modelo activo (p. ej. `SignificantAttributeNameLength`), acotadas a un techo físico de 128 caracteres.
 
-- **`ToolRegistry`** (`Tools\Tools\Registry\ToolRegistry.cs`): registro manual, sin reflexión — el constructor llama a `RegisterAll()`, que hace 80 llamadas explícitas `Register(new XTool())` (74 fijas + 6 condicionales) agrupadas por categoría en comentarios, más `RegisterInternal(...)` para las tools internas (ver más abajo). Expone `Get`, `GetAll`, `GetForObjectType` (filtra por `ApplicableTypes`), `GetForPart`, `Exists`, `IsInternal`, `Count`. Las tools de `RecycleBin` y `Memory` solo se registran si el repositorio/servicio correspondiente fue inyectado al construir el registro (dependen de infraestructura opcional).
+- **`ToolRegistry`** (`Tools\Tools\Registry\ToolRegistry.cs`): registro manual, sin reflexión — el constructor llama a `RegisterAll()`, que hace 85 llamadas explícitas `Register(new XTool())` (79 fijas + 6 condicionales) agrupadas por categoría en comentarios, más `RegisterInternal(...)` para las tools internas (ver más abajo). Expone `Get`, `GetAll`, `GetForObjectType` (filtra por `ApplicableTypes`), `GetForPart`, `Exists`, `IsInternal`, `Count`. Las tools de `RecycleBin` y `Memory` solo se registran si el repositorio/servicio correspondiente fue inyectado al construir el registro (dependen de infraestructura opcional).
 
 - **`KbObjectPartRegistry`** (`Tools\Tools\Registry\KbObjectPartRegistry.cs`): diccionario estático tipo de objeto → conjunto de Parts válidas (`GxPart.Source/Rules/Events/Variables/Table/Index/Form/WebForm/Sdt/ServiceSource/Documentation/EXOStructure/DesignTokens/DesignStyles/DesignElements`). Su método clave, `ValidatePartForType(objectType, part)`, retorna un mensaje de error o `null`, y es la fuente de verdad invocada desde `KbToolBase.ValidatePart`.
 
@@ -74,6 +75,25 @@ Copia las variables de un objeto real a un temporal de validación del DryRun (`
 ## `get_variables_part`: campos de tipo
 
 Además de los campos ya existentes, cada variable devuelve: `isCollection`, `typeName` (nombre del tipo personalizado, si lo tiene), `sdtName` (igual a `typeName` cuando el tipo base es SDT; si no, `null`) y `typeModule` (módulo del objeto del tipo).
+
+## Patrones (`Tools\Patterns`, solo lectura)
+
+Tools para leer instancias de patrones de GeneXus (WorkWithPlus por defecto; cualquier patrón instalado: WorkWith, WorkWithDevices, Dashboard...). Todas heredan `KbToolBase`, son `IsReadOnly => true` (hay un test de contrato) y nunca guardan, marcan dirty ni aplican el patrón. Usan `Artech.Packages.Patterns` (paquete NuGet `Artech.Packages.Patterns.Sdk`, referenciado solo desde `GxBrain.Nexus.Tools` en `GxBrain.Artech.props`); no referencian tipos `DVelop.*`.
+
+| Tool | Qué hace |
+|---|---|
+| `list_pattern_instances` | Instancias del patrón: instancia, padre, tipo, módulo, versión, fechas de actualización/generación. Filtros `parentType`, `nameContains`, `maxResults`; `includeCounts` cuenta objetos generados. |
+| `get_pattern_instance` | Contenido de la instancia de un objeto (`objectName` = padre o nombre de la instancia). `format=tree` (default): árbol normalizado con `path`, `maxDepth` (6), `maxNodes` (400), `truncated`; `format=xml`: XML crudo recortado a `maxChars` (60000). |
+| `get_generated_objects_for_instance` | Objetos que el patrón generó del padre. Por objeto: nombre, tipo, módulo, rol y `readableParts` (cada Part con la tool que la lee: `get_source_part`, `get_events_part`, `get_variables_part`, `get_form_layout`...). |
+| `get_instance_for_generated_object` | Si un objeto es generado por un patrón: patrón, instancia, padre, rol, Parts legibles y `warning` de objeto generado. Si no: `isPatternObject:false`. |
+| `get_pattern_definition` | Definición del patrón: versión, tipos padre permitidos, objetos que genera (id/rol, tipo, plantilla de nombre), archivos. |
+
+Clases de apoyo: `PatternAccess` (único punto que habla con el SDK: resolver definición vía `PatternEngine.Patterns`, abrir instancia con `PatternInstance.Get(parent, id)` / `GetInstances(model, def, SkipUpdate)`, XML con `PatternInstancePart.ToXmlDocument()`), `PatternXmlTree` (XML a árbol DTO con límites; sin SDK, testeable sin IDE), `PatternSettingsNaming` (plantillas reales desde el XML de settings; sin SDK), `PatternRoleMatcher` (rol por plantilla: settings primero, definición después; sin SDK) y `GeneratedObjectInfo` (Parts legibles por objeto generado).
+
+Notas de diseño:
+- El rol de un objeto generado se deduce primero con las plantillas de nombre REALES de los settings del patrón en la KB (`PatternSettings.Get(model, def)` + `PatternPart.ToXmlDocument()`, sección `Objects`, atributos `Selection`, `View`, `DataSelector`, `TitleFilterServiceProc`, `Export*`... con marcador `<Object>`; un atributo ausente usa el `DefaultValue` del esquema `WorkWithPlusSettings.xml`) y, si no coincide, con la plantilla de la definición (`WW{Parent.Name}`). `roleSource` = `settings` o `heuristic:name-template`; `roleTemplate` indica la plantilla usada. `InstanceObjects` no tiene constructor público, así que no se puede leer el rol real ni el `originPath`. Se devuelven `roleCandidates` cuando varias plantillas coinciden. Log `[Patterns][Rol]` por objeto.
+- Las instancias se abren con `OpenOptions.SkipUpdate` en el listado; los logs `[Patterns][H1..H4]` registran qué funcionó y si `Dirty` cambió, para cerrar las hipótesis del plan (`doc/plan-gxtools-wwplus.md`).
+- Tests: `PatternXmlTreeTests` (normalizador y roles, sin IDE) y `PatternToolsContractTests` (toda tool de `Tools\Patterns` es `IsReadOnly`).
 
 ## Tests (`GxBrain.Nexus.Tools.Test`)
 

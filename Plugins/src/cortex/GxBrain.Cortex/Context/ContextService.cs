@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using GxBrain.Core.Localization;
 using GxBrain.Core.Models;
+using GxBrain.Logging;
 
 namespace GxBrain.Cortex.Context
 {
@@ -19,6 +20,8 @@ namespace GxBrain.Cortex.Context
         private readonly ContextStore _store;
         private readonly IContextProgress _progress;
         private readonly IObjectContentReader _contentReader;
+        private readonly IPatternInfoReader _patternReader;
+        private static readonly GxLogger Log = GxLogger.For<ContextService>();
         // Tope global (chars) del bloque RAG+skills por prompt — ver KnowledgeBudget.
         internal const int MaxKnowledgeChars = 60000;
 
@@ -29,12 +32,14 @@ namespace GxBrain.Cortex.Context
         private DateTime _lastRefreshUtc = DateTime.MinValue;
 
         public ContextService(IKbReader reader, ContextStore store, IContextProgress progress = null,
-            IObjectContentReader contentReader = null, string knowledgePath = null, string customKnowledgePath = null)
+            IObjectContentReader contentReader = null, string knowledgePath = null, string customKnowledgePath = null,
+            IPatternInfoReader patternReader = null)
         {
             _reader = reader;
             _store = store;
             _progress = progress;
             _contentReader = contentReader;
+            _patternReader = patternReader;
             _knowledge = string.IsNullOrEmpty(knowledgePath) ? null : new KnowledgeLoader(knowledgePath, customKnowledgePath);
         }
 
@@ -224,6 +229,8 @@ namespace GxBrain.Cortex.Context
                 }
             }
 
+            var patternContext = BuildPatternContext(detected, detectedType);
+
             var systemPrompt = SystemPromptBuilder.Build(new SystemPromptOptions
             {
                 Tone = tone ?? "",
@@ -252,10 +259,33 @@ namespace GxBrain.Cortex.Context
                     ? BuildSdtDefinitions(prompt, detected, r) : null,
                 LearnedErrors = LearnedErrorsStore.LoadForContext(objectType: detectedType),
                 ObjectContent = objectContent,
+                PatternContext = patternContext,
                 History = string.IsNullOrWhiteSpace(recentHistory) ? null : recentHistory
             };
             KnowledgeBudget.Apply(assemblyInput, MaxKnowledgeChars, prompt?.ToLowerInvariant());
             return EnvelopeBuilder.Build(detected, assemblyInput);
+        }
+
+        // Bloque de patrón SOLO para el objeto en foco (nunca en lote). Best-effort: sin patrón o ante
+        // cualquier fallo del SDK de patrones devuelve null (con log) y el contexto se arma igual.
+        private string BuildPatternContext(string detected, string detectedType)
+        {
+            if (_patternReader == null || detected == null) return null;
+            try
+            {
+                var info = _patternReader.Read(detected, detectedType);
+                if (info == null) return null;
+                var block = PatternContextFormatter.Format(detected, info);
+                if (string.IsNullOrEmpty(block)) return null;
+                Log.Info($"[Patterns][Contexto] '{detected}': bloque {(info.IsGenerated ? "generado" : "padre")} " +
+                         $"agregado ({block.Length} chars, patrón={info.Pattern}, instancia={info.InstanceName}).");
+                return block;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[Patterns][Contexto] '{detected}': no se pudo leer el patrón, se omite el bloque: {ex.Message}");
+                return null;
+            }
         }
 
         // RAG de los tipos declarados por la fase activa (PhaseDefinition.ObjectTypes) que no sea el tipo

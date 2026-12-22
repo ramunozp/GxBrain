@@ -36,6 +36,10 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     return null;
                 }
 
+                // Login obligatorio con GitHub: sin sesión solo pasan las tools de login (ver McpLoginGate).
+                var blocked = McpLoginGate.CheckBlocked(_loginService, callParams.Name);
+                if (blocked != null) return blocked;
+
                 // _allowedTools (tools declaradas del servidor dedicado de un agente) también se aplica en
                 // tools/call, incluidas las tools sintéticas — antes solo filtraba tools/list.
                 if (!IsToolInAllowedList(callParams.Name))

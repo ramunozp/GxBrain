@@ -215,3 +215,41 @@ Cada fase se despacha como instancia nueva de `equipo-coordinador`, pasando `DEC
 4. ¿Prioridad entre contexto automático (Fase 5, impacta cada prompt) y las tools "a pedido" (Fases 1-4)? Propuesta: 1→2→5→3→4→6.
 5. ¿Se quiere que `DetectPatterns` de la documentación de KB use las instancias reales (cambia el contenido de informes existentes)?
 6. ¿Escritura de instancias WW+ (agregar columna al grid, filtros, acciones) entra en un plan posterior? Este plan la excluye explícitamente; requeriría decidir la política de agentes y el re-apply del patrón.
+
+---
+
+## 8. Estado de implementación Fases 1-2 (2026-12-21)
+
+Implementado en `Tools\Patterns\`: `list_pattern_instances`, `get_pattern_instance`, `get_generated_objects_for_instance`, `get_instance_for_generated_object`, `get_pattern_definition` (todas `IsReadOnly`, registradas en el bloque `// Patrones` de `ToolRegistry`). Referencia `Artech.Packages.Patterns.Sdk` agregada en `GxBrain.Artech.props` solo para `GxBrain.Nexus.Tools`. Las tools aceptan cualquier patrón instalado (default `WorkWithPlus`, alias `WW+`).
+
+### Hipótesis de §2.2 tras la reflexión (Fase 0 parcial)
+
+| [H] | Estado | Detalle |
+|---|---|---|
+| 1. Acceso al motor | **Resuelta por reflexión** | `Artech.Packages.Patterns.PatternEngine` es una clase `static` pública (no instanciable): `PatternEngine.Patterns` y `GetPatternDefinition(Guid|string)` son estáticos. No se necesita servicio del IDE. **En vivo:** que `Patterns` venga poblado (se loguea `[Patterns] PatternEngine.Patterns ... devolvió N definiciones`). |
+| 2. `GetAll`/`GetInstancesKeys` | **Requiere prueba en vivo** | Las firmas existen (`GetInstancesKeys(KBModel, PatternDefinition)`, `GetInstances(KBModel, PatternDefinition, OpenOptions)`). Si funcionan y el costo de abrir cada instancia queda en el log `[Patterns][H2]`. |
+| 3. `GeneratedObjects` con objetos no generados | **Requiere prueba en vivo** | Se loguea la cantidad (`[Patterns][H3]`); no se filtra por `Generate`. |
+| 4. Apertura sin dirty / sin `ApplyPattern` | **Parcial** | Por reflexión: `PatternInstance.OpenOptions { Default, SkipUpdate }` (usado en `GetInstances`); `PatternInstance.Get(KBObject, Guid)` no acepta `OpenOptions`; `KBObject.Dirty` existe. **En vivo:** `[Patterns][H4]` loguea `Dirty` de padre e instancia antes/después de abrir y de `ToXmlDocument()`. Gate: si aparece `Dirty=true`, rediseñar la apertura. |
+| `InstanceObjects` desde el plugin | **Resuelta por reflexión (negativa)** | La clase `Engine.InstanceObjects` es pública pero sin constructor público ni miembro estático que la entregue; no se puede obtener rol real ni `originPath`. Respaldo implementado: `PatternInstance.GeneratedObjects` + `InstanceManager.IsInstanceObject/GetInstance` + rol por plantilla de nombre (`PatternRoleMatcher`, heurística). `includeOrigin` del §3.4 queda fuera. |
+| `IPatternObject` (§2.2) | Sin evaluar | No se usa. |
+
+### Solo verificable en vivo
+- `PatternEngine.Patterns` poblado y nombre exacto de la definición WW+ (`WorkWithPlus`).
+- `PatternInstance.Get(WWP_Parameter, <id WW+>)` devuelve la instancia; `GetInstances`/`GetInstancesKeys` funcionan.
+- `PatternInstancePart.ToXmlDocument()`: forma real del XML (raíz, namespace, atributos) frente al fixture del test; tamaño típico.
+- `Dirty` antes/después; ausencia de regeneración o conversión de versión (`PatternVersion` vs. instalada).
+- `InstanceManager.IsInstanceObject/GetInstance` para `WWP_ParameterWW` y `null`/false para un objeto normal.
+- Que `GeneratedObjects` liste `WWP_ParameterWW` y que el rol deducido por plantilla (`Selection`) sea correcto.
+
+### 8.x Corrección del rol por settings (2026-12-21, build 1841)
+- Causa: la definición usa prefijo (`WW{Parent.Name}`), pero la KB perueba2 nombra con sufijo (`WWP_ParameterWW`, `...WWGetFilterData`, `...WWDS`), configurable en los settings del patrón.
+- Esquema (`WorkWithPlusSettings.xml`, ElementType `Objects`, atributos con marcador `<Object>`): `View`, `ExtraView`, `Selection`, `ExtraSelection`, `AssociationSelection`, `Association`, `Prompt`, `PromptMultiple`, `Export`, `ExportReport`, `ExportCSV`, `ImportExcel`, `ImportCSV`, `DataSelector`, `TitleFilterServiceProc`, `LoadDVCombo`, `CalculateGroupTotalizers`, `LoadDynamicSectionData`.
+- `PatternAccess.GetSettingsTemplates` (solo lectura, loguea Dirty) -> `PatternSettingsNaming.FromSettingsXml` -> `PatternRoleMatcher.Resolve` (settings, luego definición, luego null). Mapeo atributo->rol en `PatternSettingsNaming` (p.ej. `DataSelector`->`GridDataSelector`, `TitleFilterServiceProc`->`GridTitleFilterProc`). Sin settings legibles: sigue con la definición.
+- Pendiente en vivo: verificar que `WWP_ParameterWW`=Selection, `WWP_ParameterWWGetFilterData`=GridTitleFilterProc, `WWP_ParameterWWDS`=GridDataSelector (logs `[Patterns][Rol]`).
+
+### 8.y Fase 5: contexto Cortex (2026-12-21, build 1842)
+- Contrato (decisión): en vez de añadir `PatternInfo` a `KbObjectInfo` (que se lee en lote con `ReadAll`), se agregó `IPatternInfoReader.Read(name, type)` + DTO `PatternInfo`/`PatternGeneratedItem` en Cortex; así el cálculo es solo para el objeto en foco (riesgo de costo §6.6). Campos: `pattern`, `role`, `roleSource`, `instanceName`, `parent`, `parentType`, `IsGenerated`, `GeneratedObjects`.
+- Nexus: `KbPatternInfoReader` (usa `PatternAccess`, `PatternRoleMatcher`, `InstanceManager`; generado -> rol; padre -> `PatternInstance.Get` solo si el tipo está en `ParentTypes`) + `UiPatternInfoReader` (hilo de UI). Cableado en `GxBrainCoordinator.PanelWiring.cs`.
+- Cortex: `ContextService.BuildPatternContext` -> `PatternContextFormatter` (tope 8192 chars) -> `ContextAssemblyInput.PatternContext` -> sección `## Patrón del objeto (WW+/patrones)` en el bloque fresco y sección `patternContext` del envelope. No pasa por `KnowledgeBudget` (tope propio). Sin patrón o error del SDK: sin bloque, Warn, el contexto se arma igual.
+- Tests: `PatternContextTests` (6) con fake; Cortex 77/77.
+- Verificar en vivo (log): `[Patterns][Contexto] 'WWP_ParameterWW': bloque generado agregado (N chars, patrón=WorkWithPlus, instancia=...)` y `[Patterns][Contexto] 'WWP_Parameter': bloque padre agregado (...)`; fallo: `[Patterns][Contexto] '<obj>': no se pudo leer el patrón, se omite el bloque: ...`.

@@ -52,7 +52,10 @@ namespace GxBrain.Nexus.Plugin
             // así que si hay connString ambos vienen resueltos. Antes se llamaba new ToolRegistry()
             // sin argumentos → recycleBin/memory quedaban null, las tools de papelera e historial
             // nunca se registraban y delete_object borraba siempre sin pasar por la papelera.
-            _toolsWrapper = new GxToolsWrapper(new ToolRegistry(_recycleBin, _memory));
+            // Login con GitHub (una sola vez por usuario de Windows, independiente de la KB): el servicio carga la
+            // credencial guardada y la valida con GitHub en segundo plano; tools MCP y panel comparten esta instancia.
+            EnsureLoginService();
+            _toolsWrapper = new GxToolsWrapper(new ToolRegistry(_recycleBin, _memory, _login));
             // _phaseRollback: MISMO RollbackManager que usa PhaseOrchestrator — antes ExecutionEngine
             // armaba uno propio y local, desconectado del que arma "deshacer todas las fases" (bug real,
             // catastrófico: "se revirtieron N fases" no revertía nada). Ver comentario en ExecutionEngine.cs.
@@ -74,7 +77,8 @@ namespace GxBrain.Nexus.Plugin
                 var server = new McpHttpServer(_toolsWrapper, BuildEnvelopeFor, ExecuteWriteAction,
                     ValidatePlanForTerminal, ApplyPlanForTerminal, FlushPendingBatch,
                     ProposePhasesForTerminal, ConfirmPhasesForTerminal, GetPhaseStatusForTerminal, AbortPhasesForTerminal,
-                    RunDocsPipelineForTerminal);
+                    RunDocsPipelineForTerminal,
+                    loginService: _login);
                 // Servidor compartido = solo chat/terminal: sin contexto de agente (agentContext = null). Los agentes
                 // autónomos usan SIEMPRE su servidor dedicado por corrida (RunAgentCore), que sí lleva política (issue #5).
                 // Ya no se infiere "es agente" por _chatTurnActive: el chat nunca es agente.

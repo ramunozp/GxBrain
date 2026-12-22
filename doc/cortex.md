@@ -82,6 +82,7 @@ sub-área en vez de repartirlos en más carpetas, siguiendo la organización rea
 | `IObjectContentReader.cs` | Contrato para leer estructura+parts reales del objeto en foco y la estructura real de un SDT mencionado. Implementación real en `nexus` (`KbObjectContentReader`/`UiObjectContentReader`). |
 | `FocusObjectContent.cs`, `FocusLevel.cs`, `FocusAttribute.cs`, `FocusIndex.cs`, `FocusPart.cs` | Modelos del contenido real leído: niveles (Transaction/BC) con sus atributos (con flags PK/FK y `ForeignKeyTarget`) e índices, y `parts` (Rules/Events/Variables/Source...) ya como texto. |
 | `FocusContentFormatter.cs` | Formatea `FocusObjectContent` + referencias padre/hijo a markdown para la sección "Contenido del objeto". Lógica pura. |
+| `IPatternInfoReader.cs`, `PatternInfo.cs`, `PatternContextFormatter.cs` | Fase 5 WW+/patrones: contrato (impl. nexus `KbPatternInfoReader`/`UiPatternInfoReader`), DTO y formateador (tope 8 KB) del bloque "Patrón del objeto" del objeto en foco: generado (patrón, instancia, padre, rol + advertencia) o padre con instancia (índice de generados). Solo el objeto detectado, nunca en lote; sin patrón o fallo del SDK: sin bloque. Logs `[Patterns][Contexto]`. |
 
 ### Ensamblado final del prompt
 

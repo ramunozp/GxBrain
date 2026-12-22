@@ -17,6 +17,7 @@ namespace GxBrain.Cortex.Context
         public string MentionedSkill { get; set; }     // skills traídos por MENCIÓN (keywords del catálogo)
         public string SdtDefinitions { get; set; }      // estructura real de SDT mencionados (leída de la KB)
         public string ObjectContent { get; set; }      // parts del objeto en foco
+        public string PatternContext { get; set; }     // patrón del objeto en foco (generado / padre con instancia)
         public string History { get; set; }            // historial reciente
         public string LearnedErrors { get; set; }      // errores reales de GeneXus ya vistos por Sentinel (por máquina)
     }
