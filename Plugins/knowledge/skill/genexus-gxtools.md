@@ -7,7 +7,7 @@ Este skill sirve a dos lectores. Donde difieren se indica **[Cliente externo]** 
 
 ## 1. Qué es y requisitos
 
-GxBrain es un plugin de GeneXus 18 que expone la KB abierta como un servidor MCP por HTTP: 80 tools reales (lectura, escritura, XPZ, papelera, diseño, documentación) y 9 tools sintéticas del flujo de escritura. Requisitos:
+GxBrain es un plugin de GeneXus 18 que expone la KB abierta como un servidor MCP por HTTP: 89 tools reales (lectura, escritura, patrones/WorkWithPlus, XPZ, papelera, diseño, documentación, login) y 9 tools sintéticas del flujo de escritura. Requisitos:
 
 - GeneXus 18 abierto con **una KB cargada** (sin KB activa las tools responden "No hay KB activa").
 - Plugin GxBrain cargado (el servidor MCP arranca con la KB y escribe su puerto en un archivo).
@@ -49,7 +49,7 @@ Notas verificadas en el código del servidor:
 
 La sesión se guarda una sola vez por usuario de Windows (independiente de la KB) y es la misma que usa el chat de GeneXus; normalmente ya estará iniciada.
 
-**Paso 3 — Verificar.** (Con la sesión iniciada.) Ejecuta `tools/list` (el cliente lo hace al conectar; deben aparecer ~89 tools) o una lectura simple: `list_open_objects` o `get_kb_info`. Si responde "No hay KB activa", falta abrir una KB en GeneXus.
+**Paso 3 — Verificar.** (Con la sesión iniciada.) Ejecuta `tools/list` (el cliente lo hace al conectar; deben aparecer ~98 tools) o una lectura simple: `list_open_objects` o `get_kb_info`. Si responde "No hay KB activa", falta abrir una KB en GeneXus.
 
 ## 3. Reglas de oro
 
@@ -60,6 +60,7 @@ La sesión se guarda una sola vez por usuario de Windows (independiente de la KB
 5. Respeta los límites: `description` ≤ 256 caracteres (se rechaza, no se trunca); nombres de objeto/atributo/variable según los límites de la KB activa (los schemas de las tools incluyen el valor real; usa el nombre MÁS CORTO que describa el elemento).
 6. **Escribe SIEMPRE con `validate_plan` → `apply_plan`** (sección 4). Nunca llames las tools de escritura sueltas (sección 5).
 7. No llames tools para conversación pura (saludos, confirmaciones, conocimiento general que no depende de la KB).
+8. **Objetos de patrones (WorkWithPlus).** Si el objeto pudiera ser generado por un patrón (nombres WW*, View*, *DS, *GetFilterData...), verifícalo con `get_instance_for_generated_object` y lee la instancia con `get_pattern_instance` antes de modificarlo.
 
 ## 4. Flujo de escritura (crear o modificar)
 
@@ -132,6 +133,15 @@ validate_plan  {"actions":"[
 - `get_source_part`, `get_rules_part`, `get_events_part`, `get_variables_part` (cada una: **objectName**, objectType). `get_variables_part` devuelve nombre, `description`, tipo, longitud y base (Domain/Atributo).
 - `get_part_content(**objectName**, objectType, **partName**)` — SourcePart, RulesPart, EventsPart, VariablesPart, WebFormPart, FormPart, TablePart, IndexPart, SDTPart, DocumentationPart.
 - `get_form_layout(**objectName**, objectType)`, `validate_part_syntax(**objectName**, objectType, **code**, partName, pendingVariables)` — valida sin escribir.
+
+**Patrones / WorkWithPlus (lectura)** — leen la instancia real del patrón y sus objetos generados; nunca aplican el patrón ni abren editores. `patternName` por defecto es WorkWithPlus (alias `WW+`); sirve también para WorkWith, WorkWithDevices u otro patrón instalado.
+- `list_pattern_instances(patternName, parentType, nameContains, includeCounts, maxResults)` — instancias aplicadas en la KB: instancia, padre, tipo, módulo, fechas.
+- `get_pattern_instance(**objectName**, objectType, patternName, format, path, maxDepth, maxNodes, maxChars)` — contenido de la instancia (grillas, filtros, órdenes, acciones, atributos). `objectName` = padre (ej. la Transaction) o nombre de la instancia. `format`: `tree` (default) o `xml`; `path` (ej. `instance/level/selection`) para pedir solo un sub-árbol.
+- `get_generated_objects_for_instance(**objectName**, objectType, patternName, includeType)` — objetos que genera el patrón (ej. WWCliente, ViewCliente, procedimientos, SDTs) con rol, origen del rol (`roleSource`) y sus parts legibles con la tool que las lee (`readableParts`).
+- `get_instance_for_generated_object(**objectName**, objectType)` — dice si un objeto es generado por un patrón y de qué instancia/padre viene.
+- `get_pattern_definition(patternName)` — versión del patrón, tipos de padre permitidos y objetos que genera (rol, tipo, plantilla de nombre).
+
+Flujo típico para un objeto WW+: `get_instance_for_generated_object` → `get_pattern_instance` del padre → leer el código del generado con las tools de `readableParts` (`get_events_part`, `get_variables_part`, `get_source_part`, `get_form_layout`).
 
 **Escritura de parts (escribe)**
 - `set_part_content(**objectName**, objectType, **partName**, **content**)` — REEMPLAZA todo. partName: SourcePart, RulesPart, EventsPart, ServiceGroupSourcePart, DocumentationPart.
@@ -226,7 +236,7 @@ Para modificar código: "agregar/añadir/al final" → `add_rule`/`add_event` (p
 
 ## 10. Qué no puede hacer
 
-- Query no tiene parts editables; WorkWithPlus no está soportado (WorkWith no se crea directamente).
+- Query no tiene parts editables. Los patrones (WorkWithPlus, WorkWith) se pueden **leer** (instancias, objetos generados, definición) pero no aplicar ni crear: GxBrain no aplica patrones ni edita la instancia. No edites un objeto generado sin avisar: los cambios se pierden al re-aplicar el patrón (verifícalo con `get_instance_for_generated_object`).
 - `create_datastore` solo MySQL. `import_xpz`/diseño modifican la KB: usa los mismos cuidados de aprobación.
 - No hay tool para compilar/generar ni ejecutar objetos.
 - No inventes datos de la KB: todo dato debe venir de una tool.

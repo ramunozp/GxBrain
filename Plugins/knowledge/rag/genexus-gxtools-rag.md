@@ -1,5 +1,5 @@
 <!-- creado por RAMP -->
-# GxTools — Referencia Completa (80 tools + 9 sintéticas)
+# GxTools — Referencia Completa (89 tools + 9 sintéticas)
 
 Todas las tools operan sobre la KB activa en `UIServices.KB.CurrentKB.DesignModel`. Sin KB abierta responden "No hay KB activa en el IDE de GeneXus.".
 Las tools reales retornan `{ success: bool, data: object | null, error: string | null }`; por MCP el texto de la respuesta es el `data` serializado (o el error, con `isError=true`).
@@ -193,6 +193,36 @@ Valida código GeneXus contra el parser del IDE **sin modificar la KB**.
 | `pendingVariables` | string | — | JSON array de variables que el plan creará antes: `{variableName, sdtName?, isCollection?, sdtModule?, dataType?, length?}` |
 
 ---
+
+## Login con GitHub (4 tools)
+
+GxBrain exige una sesión de GitHub. Sin sesión, cualquier otra tool responde "GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login." La sesión se guarda en el Administrador de credenciales de Windows y es la misma para el chat y la consola.
+
+- `gxbrain_login` — si ya hay sesión devuelve el usuario; si no, devuelve `userCode` y `verificationUri` (https://github.com/login/device). El usuario abre la URL, ingresa el código y autoriza.
+- `gxbrain_login_status` — `waiting_for_code`, `logged_in` o `failed`.
+- `gxbrain_whoami` — login, nombre, avatar y `validatedOnline`.
+- `gxbrain_logout` — cierra la sesión y borra la credencial.
+
+## Patrones / WorkWithPlus (5 tools, solo lectura)
+
+Leen la instancia real de un patrón y sus objetos generados. No aplican el patrón, no abren editores ni modifican la KB. `patternName` por defecto es `WorkWithPlus` (alias `WW+`); acepta cualquier patrón instalado (WorkWith, WorkWithDevices, ...).
+
+### `list_pattern_instances`
+Parámetros: `patternName`, `parentType` (Transaction, WebPanel, Procedure...), `nameContains`, `includeCounts` (cantidad de generados, más lento), `maxResults` (default 200). Devuelve instancia, objeto padre, tipo, módulo, versión del patrón y fechas de última actualización/generación.
+
+### `get_pattern_instance`
+Parámetros: **`objectName`** (padre, ej. la Transaction, o nombre de la instancia), `objectType`, `patternName`, `format` (`tree` default | `xml`), `path` (sub-árbol, ej. `instance/level/selection`), `maxDepth` (6), `maxNodes` (400), `maxChars` (60000, para xml). Devuelve grillas, filtros, órdenes, acciones y atributos de la instancia. Si la versión guardada de la instancia difiere de la instalada, incluye una advertencia.
+
+### `get_generated_objects_for_instance`
+Parámetros: **`objectName`** (padre o instancia), `objectType`, `patternName`, `includeType` (filtra por tipo). Por cada objeto generado: nombre, tipo, módulo, `role`, `roleSource` (`settings` = configuración del patrón en la KB; `heuristic:name-template` = deducido por nombre) y `readableParts` (cada part con la tool que la lee: `get_source_part`, `get_events_part`, `get_variables_part`, `get_form_layout`...).
+
+### `get_instance_for_generated_object`
+Parámetros: **`objectName`**, `objectType`. Indica si el objeto fue generado por un patrón y de qué instancia/padre viene, con su rol y sus `readableParts`. Úsala antes de editar un objeto con nombre de generado (WW*, View*, *DS, *GetFilterData...): los cambios en un generado se pierden al re-aplicar el patrón.
+
+### `get_pattern_definition`
+Parámetros: `patternName`. Versión del patrón instalado, tipos de objeto padre permitidos y la lista de objetos que genera (rol, tipo, plantilla de nombre).
+
+**Flujo para leer un objeto con patrón aplicado:** `get_instance_for_generated_object` → `get_pattern_instance` del padre (con `path` si solo interesa una parte) → código, variables y formulario del generado con las tools indicadas en `readableParts`.
 
 ## Escritura de Parts (8 tools, escriben)
 

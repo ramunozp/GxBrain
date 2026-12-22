@@ -2,6 +2,16 @@
 
 Cambios por build de GxBrain (versión `0.1.0.x`), de la más nueva a la más vieja.
 
+## 0.1.0.1849
+
+- Skill `genexus-gxtools` y RAG de gxtools: documentan las 5 tools de patrones/WorkWithPlus (parámetros, flujo para leer un objeto con patrón aplicado, regla de oro antes de editar un objeto generado) y las 4 de login. Conteo actualizado: 89 tools reales + 9 sintéticas.
+- Ya no dicen "WorkWithPlus no está soportado": los patrones se leen, no se aplican.
+
+## 0.1.0.1848
+
+- La lista "Usado por" queda activa: GxBrain avisa al servicio `https://gxbrain-usado-por.gxbrain.workers.dev/registrar`.
+- Deploy único en `Plugins\DEPLOY` (antes la DLL y el package también se copiaban a `V3.1\DEPLOY`, que quedaba incompleto).
+
 ## 0.1.0.1847
 
 - Lista pública "Usado por": al validarse la sesión con GitHub se registra el usuario (avatar y nombre) en el README, mediante un Cloudflare Worker (`services/usado-por`). El cliente queda desactivado hasta completar `UsadoPorConfig.ServiceUrl` con la URL del Worker.
@@ -14,6 +24,12 @@ Cambios por build de GxBrain (versión `0.1.0.x`), de la más nueva a la más vi
 - Chat: tarjeta "Inicia sesión con GitHub" (código, copiar, abrir GitHub), avatar y nombre en la barra y "Cerrar sesión". Sin sesión el chat no procesa prompts.
 - MCP: sin sesión, `tools/call` (salvo las de login) y `POST /context/prompt` se rechazan. Tools nuevas: `gxbrain_login`, `gxbrain_login_status`, `gxbrain_whoami`, `gxbrain_logout`.
 - Punto de extensión `ILoginObserver` (inicio y cierre de sesión), sin implementación de red.
+
+## 0.1.0.1837 - 0.1.0.1842
+
+- Patrones/WorkWithPlus (solo lectura): `list_pattern_instances`, `get_pattern_instance`, `get_generated_objects_for_instance`, `get_instance_for_generated_object`, `get_pattern_definition`. El rol del objeto generado se toma de la configuración del patrón en la KB (`roleSource=settings`) y, si no está, de la plantilla de nombre.
+- Contexto del chat: si el objeto en foco es generado por un patrón o es padre de una instancia, se agrega un bloque con patrón, instancia, rol y objetos generados (tope 8 KB).
+- Los planes validados por clientes externos (Claude Code, opencode) ya no se borran cuando el usuario escribe en el chat de GeneXus.
 
 ## 0.1.0.1836
 
