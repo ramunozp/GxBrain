@@ -63,6 +63,11 @@ Claude Code se conecta directo al servidor MCP de GxBrain, sin `opencode`:
 
 Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `mcp_port.txt` y re-registrar el servidor.
 
+## Usado por
+
+<!-- USADO-POR:INICIO -->
+<!-- USADO-POR:FIN -->
+
 ## Arquitectura
 
 ```mermaid
