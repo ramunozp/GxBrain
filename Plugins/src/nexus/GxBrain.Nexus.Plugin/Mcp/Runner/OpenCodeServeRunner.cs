@@ -5,7 +5,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using GxBrain.Core.Interfaces;
+using GxBrain.Core.Validation;
 using GxBrain.Logging;
+using GxBrain.Nexus.Tools.Tools.LoginTools;
 
 namespace GxBrain.Nexus.Plugin.Mcp.Runner
 {
@@ -28,6 +31,15 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         private string _detectedUrl;
         private IntPtr _jobHandle = IntPtr.Zero;
         private string _servePassword;
+        private readonly ILoginService _login;
+
+        /// <summary>Lanza si no hay sesión de GitHub: ningún camino levanta opencode ni llama al modelo sin ella.</summary>
+        public void EnsureSessionAllowed()
+        {
+            if (LoginGuard.IsAllowed(_login)) return;
+            Log.Warn($"[Login] opencode serve (puerto {_servePort}) bloqueado: no hay sesión de GitHub.");
+            throw new InvalidOperationException(LoginToolNames.RequiredMessage);
+        }
 
         // ── Win32 Job Object — mata el árbol de procesos cuando genexus.exe cierra ──
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -166,6 +178,18 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         // el puerto antes de Start, y el proceso nuevo nace con la contraseña de ESTE runner.
         public void EnsureRunning(string workingDirectory = null)
         {
+            EnsureSessionAllowed();
+            EnsureRunningCore(workingDirectory);
+        }
+
+        /// <summary>
+        /// Única ruta libre del login (decisión del usuario): el chequeo de modelos gratis al arrancar.
+        /// La usa solo <see cref="OpenCodeHttpClient.FetchModelCatalogJson"/>; el resto pasa por EnsureRunning.
+        /// </summary>
+        public void EnsureRunningForModelHealthCheck(string workingDirectory = null) => EnsureRunningCore(workingDirectory);
+
+        private void EnsureRunningCore(string workingDirectory)
+        {
             lock (_syncRoot)
             {
                 if (IsRunning && IsPortCorrect())
@@ -182,7 +206,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
 
                 KillProcessOnPort(_servePort);
                 Log.Info($"[MCP:SERVE] Iniciando serve en puerto {_servePort}.");
-                Start(workingDirectory);
+                StartCore(workingDirectory, 45);
             }
         }
 
@@ -220,8 +244,9 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             }
         }
 
-        public OpenCodeServeRunner(string opencodePath = null)
+        public OpenCodeServeRunner(string opencodePath = null, ILoginService login = null)
         {
+            _login = login; // null = el serve no arranca (LoginGuard falla cerrado)
             _opencodePath = string.IsNullOrWhiteSpace(opencodePath)
                 ? ResolveOpenCodePath()
                 : opencodePath;
@@ -237,6 +262,12 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         }
 
         public void Start(string workingDirectory = null, int startupTimeoutSeconds = 45)
+        {
+            EnsureSessionAllowed();
+            StartCore(workingDirectory, startupTimeoutSeconds);
+        }
+
+        private void StartCore(string workingDirectory, int startupTimeoutSeconds)
         {
             lock (_syncRoot)
             {

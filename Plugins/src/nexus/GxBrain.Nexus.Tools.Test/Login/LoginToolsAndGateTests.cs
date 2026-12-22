@@ -72,8 +72,8 @@ namespace GxBrain.Nexus.Tools.Test.Login
             Assert.That(McpLoginGate.CheckBlocked(new FakeLogin { Snap = new LoginSnapshot { State = LoginState.LoggedIn } }, "get_kb_info"), Is.Null);
 
         [Test]
-        public void Gate_SinServicio_NoBloquea() =>
-            Assert.That(McpLoginGate.CheckBlocked(null, "get_kb_info"), Is.Null);
+        public void Gate_SinServicio_Bloquea() =>
+            Assert.That(McpLoginGate.CheckBlocked(null, "get_kb_info"), Is.Not.Null);
 
         [Test]
         public void HandleToolCall_SinSesion_NoEjecutaLaTool()

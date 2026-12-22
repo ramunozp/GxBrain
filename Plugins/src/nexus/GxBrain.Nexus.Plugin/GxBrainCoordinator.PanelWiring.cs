@@ -48,6 +48,9 @@ namespace GxBrain.Nexus.Plugin
                     var id   = (string)msg["id"];
                     var prms = msg["params"] as JObject;
 
+                    // Login obligatorio: sin sesión solo pasan los mensajes que permiten iniciarla.
+                    if (RejectPanelMessageWithoutLogin(panel, type, id)) return;
+
                     switch (type)
                     {
                         case "getModels":
@@ -61,6 +64,7 @@ namespace GxBrain.Nexus.Plugin
                             break;
                         case "init":
                             PushLoginState();
+                            if (!IsSessionAllowed()) break; // sin sesión solo se pinta la tarjeta de login
                             EnsureSettings();
                             SendInitModels(panel, false);
                             panel.SendToJs(new { type = "initSettings", settings = BuildSettingsJson() });
@@ -72,14 +76,6 @@ namespace GxBrain.Nexus.Plugin
                             var text = (string)prms?["text"];
                             if (!string.IsNullOrEmpty(text))
                             {
-                                // Login obligatorio: sin sesión de GitHub el chat no procesa prompts.
-                                if (!IsLoggedInForChat())
-                                {
-                                    Log.Warn("[Login] Prompt del chat bloqueado: no hay sesión de GitHub.");
-                                    panel.SendToJs(new { type = "response", id, json = BuildPanelJson(LoginRequiredChatMessage(), null, 0, 0, 0m) });
-                                    PushLoginState();
-                                    break;
-                                }
                                 if (_phaseOrch != null && _phaseOrch.IsActive)
                                 {
                                     panel.SendToJs(new { type = "response", id, json = BuildPanelJson(Msg.PhasesRunningWait(_language), null, 0, 0, 0m) });
@@ -368,8 +364,10 @@ namespace GxBrain.Nexus.Plugin
             panel.OnPanelReady = () =>
             {
                 Log.Info("[GxBrain] IePanel OnPanelReady _contextReady=" + _contextReady + " _summary=" + !string.IsNullOrEmpty(_summary));
-                EnsureSettings();
                 PushLoginState();
+                // Sin sesión: ni modelos, ni ajustes, ni historial, ni contexto (ResumeSessionWork vuelve a llamar aquí).
+                if (!IsSessionAllowed()) return;
+                EnsureSettings();
                 try
                 {
                     SendInitModels(panel, false);
@@ -507,7 +505,7 @@ namespace GxBrain.Nexus.Plugin
         // recién al apretar "Iniciar" — no oculta el welcome ni pinta solo.
         private void PushHistoryToActive()
         {
-            if (_historySentToIe) return;
+            if (_historySentToIe || !IsSessionAllowed()) return;
             if (_memory == null || string.IsNullOrEmpty(_chatSessionId))
             {
                 Log.Warn($"[GxBrain] PushHistory: _memory={(_memory!=null?"ok":"null")} _chatSessionId={(_chatSessionId??"null")} kb={_session.KbPath} env={_session.EnvironmentPath} — no se puede enviar historial.");

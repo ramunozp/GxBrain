@@ -92,6 +92,14 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             return true;
         }
 
+        /// <summary>Cancela todas las llamadas en vuelo (cierre de sesión de GitHub).</summary>
+        public void CancelAllRuns()
+        {
+            string[] keys;
+            lock (_sessionLock) { keys = new List<string>(_activeRunCts.Keys).ToArray(); }
+            foreach (var key in keys) CancelRun(key);
+        }
+
         // Mismo efecto que cerrar y volver a abrir GeneXus, pero solo sobre el proceso opencode serve
         // de ESTA KB: lo mata (taskkill /T, ver OpenCodeServeRunner.Stop) y lo levanta de cero. A
         // diferencia de CancelRun (best-effort, cts.Cancel() + abort HTTP que opencode puede ignorar

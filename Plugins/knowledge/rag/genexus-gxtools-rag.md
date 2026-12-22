@@ -196,7 +196,7 @@ Valida código GeneXus contra el parser del IDE **sin modificar la KB**.
 
 ## Login con GitHub (4 tools)
 
-GxBrain exige una sesión de GitHub. Sin sesión, cualquier otra tool responde "GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login." La sesión se guarda en el Administrador de credenciales de Windows y es la misma para el chat y la consola.
+GxBrain exige una sesión de GitHub. Sin sesión de GitHub GxBrain no hace nada: el chat, las tools (incluido `tools/list`, que solo muestra las de login), el contexto y los agentes quedan bloqueados. Tras iniciar sesión, si solo ves las tools de login, reconecta el servidor MCP. Cualquier otra tool responde "GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login." La sesión se guarda en el Administrador de credenciales de Windows y es la misma para el chat y la consola.
 
 - `gxbrain_login` — si ya hay sesión devuelve el usuario; si no, devuelve `userCode` y `verificationUri` (https://github.com/login/device). El usuario abre la URL, ingresa el código y autoriza.
 - `gxbrain_login_status` — `waiting_for_code`, `logged_in` o `failed`.

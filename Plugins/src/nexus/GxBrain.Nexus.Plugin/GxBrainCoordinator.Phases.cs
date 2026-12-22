@@ -33,6 +33,11 @@ namespace GxBrain.Nexus.Plugin
     {
         private bool HandleConfirmPhasePlan(string phasesJson)
         {
+            if (!IsSessionAllowed())
+            {
+                Log.Warn("[Login] Plan de fases no iniciado: no hay sesión de GitHub.");
+                return false;
+            }
             ClearPendingPlan();   // el usuario decidió — deja de estar pendiente, se haya podido iniciar o no
             if (_phaseOrch == null)
             {
@@ -557,6 +562,11 @@ namespace GxBrain.Nexus.Plugin
         // respuesta vino inválida — evita reintentar en bucle infinito si el reintento también falla.
         private void ExecuteNextPhase(bool isRetry = false)
         {
+            if (!IsSessionAllowed())
+            {
+                Log.Warn("[Login] Fase no ejecutada: no hay sesión de GitHub.");
+                return;
+            }
             if (_phaseOrch == null || !_phaseOrch.IsActive || _phaseOrch.Origin == "terminal") return;
             var phase = _phaseOrch.CurrentPhase;
             if (phase == null) return;

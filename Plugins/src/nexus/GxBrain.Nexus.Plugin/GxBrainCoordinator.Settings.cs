@@ -48,12 +48,6 @@ namespace GxBrain.Nexus.Plugin
         {
             if (_settingsSvc != null) return;
             var connStr = _session.ConnectionString;
-            if (!string.IsNullOrWhiteSpace(connStr))
-            {
-                // El schema (incl. GxBrain_Settings) se crea al arrancar el coordinator (idempotente).
-                try { DatabaseInitializer.EnsureSchema(connStr); }
-                catch (Exception ex) { Log.Warn("[GxBrain] EnsureSchema: " + ex.Message); }
-            }
             _settingsSvc = new SettingsRepository(connStr ?? string.Empty);
 
             // Historial + caché + papelera de reciclaje (misma BD). Antes _recycleBin nunca se
@@ -66,34 +60,13 @@ namespace GxBrain.Nexus.Plugin
                 if (_cache  == null) _cache  = new CacheRepository(connStr);
                 if (_recycleBin == null) _recycleBin = new RecycleBinRepository(connStr);
             }
-            if (_memory != null && string.IsNullOrEmpty(_chatSessionId))
-            {
-                try { _chatSessionId = _memory.GetOrCreateSessionWithEnv(_session.KbPath, _session.EnvironmentPath); }
-                catch (Exception ex) { Log.Warn("[GxBrain] GetOrCreateSession: " + ex.Message); _chatSessionId = _session.SessionId; }
-            }
+            // Lo que escribe en la BD o lista modelos exige sesión de GitHub (ver InitializeSessionData).
+            EnsureSchemaIfAllowed();
 
             _gxSettings  = _settingsSvc.LoadWithEnv(_session.KbPath, _session.EnvironmentPath);
             if (!string.IsNullOrWhiteSpace(_gxSettings.ChatModel)) _model = _gxSettings.ChatModel;
-            // Auto-select first free model if no model configured for this KB/environment
-            if (string.IsNullOrWhiteSpace(_model))
-            {
-                var freeModel = GetFirstFreeModel();
-                if (!string.IsNullOrWhiteSpace(freeModel))
-                {
-                    _model = freeModel;
-                    _gxSettings.ChatModel = freeModel;
-                    _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
-                    Log.Info($"[GxBrain] Auto-seleccionado modelo free por defecto: {freeModel}");
-                }
-            }
             _agentModel = _gxSettings.AgentModel ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(_agentModel))
-            {
-                var fastModel = GetFirstFlashModel() ?? _model;
-                _agentModel = fastModel;
-                _gxSettings.AgentModel = _agentModel;
-                _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
-            }
+            InitializeSessionData();
             _reasoningEffort = string.IsNullOrWhiteSpace(_gxSettings.ReasoningEffort) ? "medium" : _gxSettings.ReasoningEffort;
             _toneId     = string.IsNullOrWhiteSpace(_gxSettings.Tone) ? "default" : _gxSettings.Tone;
             _language   = string.IsNullOrWhiteSpace(_gxSettings.Language) ? "es" : _gxSettings.Language;
@@ -106,6 +79,45 @@ namespace GxBrain.Nexus.Plugin
             // Esta línea es la fuente de verdad de qué modelo usa cada tipo de llamada al arrancar/
             // recargar settings.
             Log.Info($"[GxBrain] Settings cargados: ChatModel='{_model}' AgentModel='{_agentModel}' ReasoningEffort='{_reasoningEffort}'.");
+        }
+
+        private void EnsureSchemaIfAllowed()
+        {
+            var connStr = _session.ConnectionString;
+            if (!IsSessionAllowed() || string.IsNullOrWhiteSpace(connStr)) return;
+            // El schema (incl. GxBrain_Settings) se crea al arrancar el coordinator o al iniciar sesión (idempotente).
+            try { DatabaseInitializer.EnsureSchema(connStr); }
+            catch (Exception ex) { Log.Warn("[GxBrain] EnsureSchema: " + ex.Message); }
+        }
+
+        // Datos que requieren sesión: esquema, sesión de historial y modelos por defecto. Idempotente.
+        private void InitializeSessionData()
+        {
+            if (!IsSessionAllowed() || _settingsSvc == null || _gxSettings == null) return;
+            EnsureSchemaIfAllowed();
+            if (_memory != null && string.IsNullOrEmpty(_chatSessionId))
+            {
+                try { _chatSessionId = _memory.GetOrCreateSessionWithEnv(_session.KbPath, _session.EnvironmentPath); }
+                catch (Exception ex) { Log.Warn("[GxBrain] GetOrCreateSession: " + ex.Message); _chatSessionId = _session.SessionId; }
+            }
+            // Auto-select first free model if no model configured for this KB/environment
+            if (string.IsNullOrWhiteSpace(_model))
+            {
+                var freeModel = GetFirstFreeModel();
+                if (!string.IsNullOrWhiteSpace(freeModel))
+                {
+                    _model = freeModel;
+                    _gxSettings.ChatModel = freeModel;
+                    _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
+                    Log.Info($"[GxBrain] Auto-seleccionado modelo free por defecto: {freeModel}");
+                }
+            }
+            if (string.IsNullOrWhiteSpace(_agentModel))
+            {
+                _agentModel = GetFirstFlashModel() ?? _model;
+                _gxSettings.AgentModel = _agentModel;
+                _settingsSvc.SaveWithEnv(_session.KbPath, _session.EnvironmentPath, _gxSettings);
+            }
         }
 
         // Normaliza a "es"/"en"/"pt" — mismo criterio que langKey() del lado JS.
@@ -170,7 +182,7 @@ namespace GxBrain.Nexus.Plugin
                 ? new List<string>(def.ThinkingFallbacks)
                 : new List<string> { fallback };
 
-            if (_llmClient != null && !string.IsNullOrWhiteSpace(_model))
+            if (_llmClient != null && !string.IsNullOrWhiteSpace(_model) && IsSessionAllowed())
             {
                 var captureToneId = toneId;
                 var captureDef = def;
@@ -244,6 +256,8 @@ namespace GxBrain.Nexus.Plugin
         /// <summary>{"models":[...],"error":"..."} cacheado.</summary>
         internal string GetModelsResultJson(bool force)
         {
+            // Sin sesión no se lanza opencode para listar modelos (y no se cachea la lista vacía).
+            if (!IsSessionAllowed()) return "{\"models\":[],\"error\":\"\",\"hidden\":0}";
             lock (_modelsLock)
             {
                 if (force || _modelsResultJson == null || _modelsResultJson.StartsWith("{\"models\":[],"))

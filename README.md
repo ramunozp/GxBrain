@@ -71,9 +71,11 @@ Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `m
 
 GxBrain exige iniciar sesión con una cuenta de GitHub para usarse, en el chat de GeneXus y en la consola (Claude Code, opencode u otro cliente MCP). Se hace **una sola vez por usuario de Windows**, sin importar la KB; después es transparente hasta que cierres sesión.
 
-**Chat de GeneXus.** Al abrir el panel sin sesión aparece una tarjeta "Inicia sesión con GitHub". Pulsa el botón: se muestra un código; usa "Copiar código" y "Abrir GitHub" (abre `https://github.com/login/device` en tu navegador), pega el código y autoriza. El panel pasa solo al chat. Con la sesión iniciada, la barra superior del chat muestra tu avatar y tu nombre/usuario, con el enlace "Cerrar sesión". Mientras no haya sesión, el chat no procesa prompts.
+**Chat de GeneXus.** Al abrir el panel sin sesión aparece una tarjeta "Inicia sesión con GitHub". Pulsa el botón: se muestra un código; usa "Copiar código" y "Abrir GitHub" (abre `https://github.com/login/device` en tu navegador), pega el código y autoriza. El panel pasa solo al chat. Con la sesión iniciada, la barra superior del chat muestra tu avatar y tu nombre/usuario, con el enlace "Cerrar sesión". **Sin sesión de GitHub GxBrain no hace nada: el chat, las tools (incluido `tools/list`, que solo muestra las de login), el contexto y los agentes quedan bloqueados.** Cerrar la sesión detiene lo que esté en curso (llamadas al modelo, procesos `opencode serve`, agentes, fases y documentación).
 
-**Consola (clientes MCP).** Sin sesión, `initialize` y `tools/list` funcionan, pero cualquier `tools/call` (salvo las de login) responde: *"GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login."* Tools de login:
+Siguen funcionando sin sesión, por decisión de diseño: el chequeo de modelos gratis al arrancar, la consulta de avisos de GitHub y la lectura periódica de la KB para armar el contexto (que no se entrega a nadie hasta iniciar sesión).
+
+**Consola (clientes MCP).** Sin sesión, `initialize` responde, `tools/list` solo muestra las 4 tools de login, `POST /context/prompt` devuelve 401 y cualquier `tools/call` (salvo las de login) responde: *"GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login."* Tools de login:
 
 | Tool | Qué hace |
 |---|---|
@@ -82,7 +84,7 @@ GxBrain exige iniciar sesión con una cuenta de GitHub para usarse, en el chat d
 | `gxbrain_whoami` | Login, nombre y avatar de la cuenta, y si la sesión se validó con GitHub (`validatedOnline`) o es la guardada sin conexión. |
 | `gxbrain_logout` | Cierra la sesión y borra la credencial. |
 
-La sesión es la misma para el chat y la consola: iniciar en uno la deja activa en el otro.
+La sesión es la misma para el chat y la consola: iniciar en uno la deja activa en el otro. Muchos clientes MCP piden `tools/list` solo al conectar: si después de iniciar sesión solo ves las tools de login, reconecta el servidor `gxbrain` (en Claude Code, `/mcp`) o reinicia el cliente.
 
 **Dónde se guarda.** En el Administrador de credenciales de Windows (credencial genérica `GxBrain:GitHub`, protegida por tu perfil de Windows). Guarda el token de GitHub y los datos de perfil (usuario, nombre, avatar). No pide permisos sobre tus repositorios (scope vacío: solo perfil público). El token nunca se escribe en los logs.
 

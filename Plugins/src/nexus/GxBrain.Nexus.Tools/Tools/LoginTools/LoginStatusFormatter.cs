@@ -17,7 +17,7 @@ namespace GxBrain.Nexus.Tools.Tools.LoginTools
                         name = s.Name,
                         avatarUrl = s.AvatarUrl,
                         validatedOnline = s.ValidatedOnline,
-                        message = $"Sesión iniciada como {s.Login}."
+                        message = $"Sesión iniciada como {s.Login}. Si solo ves las tools de login, reconecta el servidor MCP gxbrain."
                     };
                 case LoginState.WaitingForCode:
                     return new

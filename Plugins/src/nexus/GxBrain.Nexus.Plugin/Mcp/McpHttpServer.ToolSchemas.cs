@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GxBrain.Core.Models;
+using GxBrain.Core.Validation;
+using GxBrain.Nexus.Tools.Tools.LoginTools;
 using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp.Protocol;
 
@@ -273,6 +275,10 @@ namespace GxBrain.Nexus.Plugin.Mcp
             // _allowedTools también filtra las tools sintéticas (validate_plan, get_plan_status, ...): misma regla que tools/call.
             definitions = definitions.Where(d => IsToolInAllowedList(d.Name)
                 && (_agentContext == null || AgentWritePolicy.IsSyntheticListedForAgent(d.Name) || _tools.GetAvailableToolNames().Any(n => string.Equals(n, d.Name, StringComparison.OrdinalIgnoreCase)))).ToList();
+
+            // Login obligatorio: sin sesión solo se publican las tools de login.
+            if (!LoginGuard.IsAllowed(_loginService))
+                definitions = definitions.Where(d => LoginToolNames.IsLoginTool(d.Name)).ToList();
 
             return new McpToolListResult { Tools = definitions };
         }

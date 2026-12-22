@@ -1,6 +1,7 @@
 using System;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
+using GxBrain.Core.Validation;
 using GxBrain.Logging;
 using GxBrain.Nexus.Tools.Login;
 using GxBrain.Nexus.Tools.Tools.LoginTools;
@@ -19,8 +20,9 @@ namespace GxBrain.Nexus.Plugin
             try
             {
                 var svc = LoginServiceFactory.CreateDefault();
-                svc.StateChanged += _ => PushLoginState();
+                svc.StateChanged += OnLoginStateChanged;
                 _login = svc;
+                _sessionActive = LoginGuard.IsAllowed(svc) ? 1 : 0;
             }
             catch (Exception ex)
             {
@@ -28,9 +30,6 @@ namespace GxBrain.Nexus.Plugin
                 throw;
             }
         }
-
-        /// <summary>true si el chat puede procesar prompts. Sin servicio de login (arranque incompleto) no se permite.</summary>
-        private bool IsLoggedInForChat() => _login != null && _login.IsLoggedIn;
 
         private string LoginRequiredChatMessage() =>
             "GxBrain requiere iniciar sesión con GitHub. Usa el botón \"Iniciar sesión con GitHub\" del panel.";

@@ -405,6 +405,7 @@ namespace GxBrain.Nexus.Plugin
         private void ValidateAgentTools(AgentDefinition agent)
         {
             if (agent.HasGxBrainMarker || agent.DeclaredTools == null || agent.DeclaredTools.Count > 0) return;
+            if (!IsSessionAllowed()) { Log.Warn($"[Login] ValidateAgentTools de '{agent.Name}' bloqueado: no hay sesión de GitHub."); return; }
             if (_llmClient == null) { Log.Warn($"[GxBrain] ValidateAgentTools: _llmClient no disponible para '{agent.Name}'."); return; }
 
             var sourcePath = agent.SourcePath;

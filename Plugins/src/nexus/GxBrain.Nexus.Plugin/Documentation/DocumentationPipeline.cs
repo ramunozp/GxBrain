@@ -75,12 +75,16 @@ namespace GxBrain.Nexus.Plugin.Documentation
         // por vista) queden juntos y no se mezclen con corridas anteriores/futuras.
         private readonly string _runFolder;
 
+        // En el plugin siempre viene: al cerrarse la sesión de GitHub se deja de documentar.
+        private readonly Func<bool> _canContinue;
+
         public DocumentationPipeline(ILlmRunner llm, SessionContext session, string model,
             string chatSessionId, Action<string> post, Action<int, int, string> thinking = null,
             int timeoutSeconds = 300,
             IEnumerable<string> excludedObjectNames = null, bool sketch = false, bool animate = true,
-            bool shadow = false, string language = "es")
+            bool shadow = false, string language = "es", Func<bool> canContinue = null)
         {
+            _canContinue = canContinue;
             _llm = llm;
             _session = session;
             _model = model;
@@ -364,6 +368,11 @@ namespace GxBrain.Nexus.Plugin.Documentation
             var stepDoneBox = new int[] { 0 };
             for (int i = 0; i < sections.Count; i++)
             {
+                if (_canContinue != null && !_canContinue())
+                {
+                    Log.Warn($"[Login] [Docs] {vista}: detenido, no hay sesión de GitHub.");
+                    return;
+                }
                 var s = sections[i];
                 var chunks = chunksBySection[i];
                 var extras = extrasBySection[i];
@@ -419,6 +428,7 @@ namespace GxBrain.Nexus.Plugin.Documentation
                     finalMd = string.Join("\n\n", mdParts);
                 }
 
+                if (_canContinue != null && !_canContinue()) continue; // no guardar una sección cortada
                 SaveChunk(vista, finalMd, createNew: i == 0, isFinal: i == sections.Count - 1, totalSteps);
             }
             _post($"📄 Reporte {vista} guardado.");

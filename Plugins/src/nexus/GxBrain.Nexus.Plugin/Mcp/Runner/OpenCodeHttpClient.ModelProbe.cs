@@ -14,7 +14,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
         /// opencode 2.x responde data:[] mientras carga: se reintenta hasta 5 veces.</summary>
         public string FetchModelCatalogJson(CancellationToken token)
         {
-            _serve.EnsureRunning(_workingDirectory);
+            _serve.EnsureRunningForModelHealthCheck(_workingDirectory); // libre del login
             string json = null;
             for (int i = 0; i < 5; i++)
             {

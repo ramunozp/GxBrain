@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
+using GxBrain.Core.Validation;
 using GxBrain.Cortex.Context;
 using GxBrain.Logging;
 using GxBrain.Nexus.Plugin.Agents;
@@ -59,7 +60,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
         // con este contexto. null = servidor compartido (chat/terminal): sin política de agente.
         private readonly AgentWriteContext _agentContext;
         private readonly List<string> _allowedTools;
-        // Login con GitHub: mientras no haya sesión, tools/call solo deja pasar las tools de login (McpLoginGate).
+        // Login con GitHub: sin sesión, tools/list y tools/call solo exponen las tools de login.
         private readonly ILoginService _loginService;
         private SessionContext _session;
         private HttpListener _listener;
@@ -100,7 +101,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
             List<string> allowedTools = null,
             ILoginService loginService = null)
         {
-            _loginService  = loginService;  // null = sin bloqueo por login (pruebas); en el plugin siempre viene
+            _loginService  = loginService;  // null = todo bloqueado (LoginGuard falla cerrado)
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _promptContext = promptContext; // puede ser null: el endpoint /context/prompt devolverá {}
             _writeExecutor = writeExecutor; // si null, las tools de escritura se rechazan
@@ -328,7 +329,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
         private void HandleContextPrompt(HttpListenerContext ctx)
         {
             // Login obligatorio: sin sesión de GitHub tampoco se entrega el contexto.
-            if (_loginService != null && !_loginService.IsLoggedIn)
+            if (!LoginGuard.IsAllowed(_loginService))
             {
                 Log.Warn("[Login] /context/prompt bloqueado: no hay sesión de GitHub.");
                 WriteJson(ctx, 401, JsonConvert.SerializeObject(new { error = GxBrain.Nexus.Tools.Tools.LoginTools.LoginToolNames.RequiredMessage }));

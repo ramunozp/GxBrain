@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GxBrain.Core.Interfaces;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -85,14 +86,16 @@ namespace GxBrain.Nexus.Plugin
             private readonly List<AgentServeSlot> _slots;
             private readonly string _gxBrainDir;
             private readonly int _basePort;
+            private readonly ILoginService _login;
             private int _nextIndex;
 
             // basePort+i era un literal fijo — IGUAL para todas las KBs, garantizando colisión (no
             // probabilística, siempre) apenas 2 KBs corrieran agentes de fondo a la vez. Cada slot
             // ahora prueba el puerto preferido y, si está ocupado, el SO asigna uno libre — excluyendo
             // los puertos que ya tomaron los slots anteriores de ESTE MISMO pool.
-            public AgentServePool(string gxBrainDir, int basePort, int count)
+            public AgentServePool(string gxBrainDir, int basePort, int count, ILoginService login)
             {
+                _login = login;
                 _gxBrainDir = gxBrainDir;
                 _basePort = basePort;
                 _slots = new List<AgentServeSlot>(count);
@@ -156,7 +159,7 @@ namespace GxBrain.Nexus.Plugin
                         try { slot.Client?.Dispose(); } catch (Exception ex) { CoordLog.Warn($"[ServePool] Dispose client previo slot {slot.Port}: {ex.Message}"); }
                         try { slot.Runner?.Dispose(); } catch (Exception ex) { CoordLog.Warn($"[ServePool] Dispose runner previo slot {slot.Port}: {ex.Message}"); }
                     }
-                    slot.Runner = new OpenCodeServeRunner();
+                    slot.Runner = new OpenCodeServeRunner(login: _login);
                     slot.Runner.SetPort(slot.Port);
                     slot.Client = new OpenCodeHttpClient(slot.Runner, null, slotDir);
                     CoordLog.Info($"[ServePool] Slot puerto {slot.Port} adquirido.");
@@ -181,6 +184,25 @@ namespace GxBrain.Nexus.Plugin
                     Monitor.PulseAll(_syncRoot);
                 }
                 CoordLog.Info($"[ServePool] Slot puerto {slot.Port} liberado.");
+            }
+
+            public void CancelAllRuns()
+            {
+                foreach (var slot in Snapshot()) slot.Client?.CancelAllRuns();
+            }
+
+            public void StopAll()
+            {
+                foreach (var slot in Snapshot())
+                {
+                    try { slot.Runner?.Stop(); }
+                    catch (Exception ex) { CoordLog.Warn($"[ServePool] Stop slot puerto {slot.Port}: {ex.Message}"); }
+                }
+            }
+
+            private AgentServeSlot[] Snapshot()
+            {
+                lock (_syncRoot) { return _slots.ToArray(); }
             }
 
             public void DisposeAll()

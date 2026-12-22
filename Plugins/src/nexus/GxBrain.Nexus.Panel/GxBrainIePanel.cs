@@ -164,7 +164,8 @@ namespace GxBrain.Nexus.Panel
                     var workDir = GetWorkDir?.Invoke() ?? string.Empty;
                     Log.Info("[IePanel] DBG-1 GetWorkDir=" + (GetWorkDir != null ? "set" : "NULL") + " workDir='" + (workDir ?? "") + "'");
                     Log.Info("[IePanel] DBG-2 ObjectForScripting=" + (HostObject != null ? "OK" : "NULL"));
-                    var modelsJson = GetModelsJson?.Invoke() ?? GxBrainHostObject.GetAvailableModelsStatic(workDir);
+                    // Sin coordinador conectado no se lanza opencode: la lista llega luego por initModels (exige sesión de GitHub).
+                    var modelsJson = GetModelsJson?.Invoke() ?? "[]";
                     Log.Info("[IePanel] DBG-3 modelsJson length=" + (modelsJson?.Length ?? 0));
                     var html = IeChatHtmlBuilder.Build(modelsJson,
                         Assembly.GetExecutingAssembly().GetName().Version.ToString());

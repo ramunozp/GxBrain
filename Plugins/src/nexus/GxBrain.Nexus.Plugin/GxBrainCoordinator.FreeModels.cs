@@ -12,6 +12,7 @@ namespace GxBrain.Nexus.Plugin
     public partial class GxBrainCoordinator
     {
         private FreeModelHealthChecker _freeChecker;
+        private volatile bool _freeCheckRunning;
         private CancellationTokenSource _freeCheckCts;
 
         private void StartFreeModelCheck()
@@ -23,6 +24,8 @@ namespace GxBrain.Nexus.Plugin
                 _freeChecker = new FreeModelHealthChecker(client, new FreeModelHealthCache());
                 var cts = _freeCheckCts = new CancellationTokenSource();
                 var checker = _freeChecker;
+                // El chequeo es libre del login: el cierre de sesión no le mata el serve mientras corre.
+                _freeCheckRunning = true;
                 Task.Run(() =>
                 {
                     try
@@ -34,6 +37,15 @@ namespace GxBrain.Nexus.Plugin
                     }
                     catch (OperationCanceledException) { Log.Info("[GxBrain] Chequeo de modelos gratis cancelado."); }
                     catch (Exception ex) { Log.Warn("[GxBrain] Chequeo de modelos gratis falló: " + ex.Message); }
+                    finally
+                    {
+                        _freeCheckRunning = false;
+                        if (!IsSessionAllowed())
+                        {
+                            try { _serveRunner?.Stop(); }
+                            catch (Exception ex) { Log.Warn("[GxBrain] No se pudo detener el serve tras el chequeo de modelos: " + ex.Message); }
+                        }
+                    }
                 });
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartFreeModelCheck: " + ex.Message); }
@@ -68,7 +80,7 @@ namespace GxBrain.Nexus.Plugin
 
         private void PushModelsToPanel()
         {
-            try { SendInitModels(_iePanel, false); }
+            try { if (IsSessionAllowed()) SendInitModels(_iePanel, false); }
             catch (Exception ex) { Log.Warn("[GxBrain] PushModelsToPanel: " + ex.Message); }
         }
 

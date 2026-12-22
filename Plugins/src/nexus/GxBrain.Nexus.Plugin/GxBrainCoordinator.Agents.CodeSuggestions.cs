@@ -130,6 +130,7 @@ namespace GxBrain.Nexus.Plugin
         private void WriteAgentDocumentation(AgentDefinition agent, string objName, string objType,
             List<ToolCallEntry> actions, string explanation)
         {
+            if (!IsSessionAllowed()) { Log.Warn($"[Login] Documentación del agente '{agent.Name}' no escrita: no hay sesión de GitHub."); return; }
             if (_toolsWrapper == null || string.IsNullOrWhiteSpace(objName)) return;
             if (actions == null || actions.Count == 0) return;
             try

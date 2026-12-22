@@ -40,7 +40,7 @@ Notas verificadas en el código del servidor:
 - Sesión MCP: basta `initialize` y luego `tools/list` / `tools/call`; el servidor no devuelve `Mcp-Session-Id` ni lo exige (probado en vivo).
 - Si el puerto cambia (GeneXus reiniciado u otra KB), vuelve a leer `mcp_port.txt` y re-registra (`claude mcp remove gxbrain` y `add` de nuevo). Tras registrar, reinicia la sesión de Claude Code para que cargue las tools.
 
-**Paso 2b — Iniciar sesión (obligatorio antes de usar cualquier otra tool).** GxBrain exige una sesión de GitHub. Sin ella, `initialize` y `tools/list` funcionan, pero todo `tools/call` (salvo las 4 tools de login) responde: "GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login.". Flujo:
+**Paso 2b — Iniciar sesión (obligatorio antes de usar cualquier otra tool).** GxBrain exige una sesión de GitHub. **Sin sesión de GitHub GxBrain no hace nada: el chat, las tools (incluido `tools/list`, que solo muestra las de login), el contexto y los agentes quedan bloqueados.** Todo `tools/call` (salvo las 4 tools de login) responde: "GxBrain requiere iniciar sesión con GitHub. Llama a gxbrain_login.". Flujo:
 
 1. Llama a `gxbrain_login`. Si ya hay sesión, devuelve el usuario (`status: logged_in`) y puedes seguir.
 2. Si no, devuelve `userCode` y `verificationUri`. Dile al usuario que abra la URL (`https://github.com/login/device`) e ingrese el código. No lo hagas tú.
@@ -49,7 +49,7 @@ Notas verificadas en el código del servidor:
 
 La sesión se guarda una sola vez por usuario de Windows (independiente de la KB) y es la misma que usa el chat de GeneXus; normalmente ya estará iniciada.
 
-**Paso 3 — Verificar.** (Con la sesión iniciada.) Ejecuta `tools/list` (el cliente lo hace al conectar; deben aparecer ~98 tools) o una lectura simple: `list_open_objects` o `get_kb_info`. Si responde "No hay KB activa", falta abrir una KB en GeneXus.
+**Paso 3 — Verificar.** (Con la sesión iniciada.) Ejecuta `tools/list` (deben aparecer ~98 tools; si el cliente lo pidió antes de iniciar sesión solo verás las 4 de login: reconecta el servidor `gxbrain`, en Claude Code con `/mcp`) o una lectura simple: `list_open_objects` o `get_kb_info`. Si responde "No hay KB activa", falta abrir una KB en GeneXus.
 
 ## 3. Reglas de oro
 

@@ -34,6 +34,8 @@ namespace GxBrain.Nexus.Plugin
             // EnsureSettings ANTES que BuildToolLists: resuelve _recycleBin/_memory desde la
             // connString real, para que la lista de tools que ve el LLM (read/write) ya incluya
             // papelera de reciclaje e historial cuando corresponda (antes quedaban afuera siempre).
+            // El login va primero: EnsureSettings y los motores dependen de saber si hay sesión.
+            EnsureLoginService();
             EnsureSettings();
             BuildToolLists();
             var baseDir = !string.IsNullOrEmpty(_session.EnvironmentPath) ? _session.EnvironmentPath : _session.KbPath;

@@ -54,7 +54,7 @@ namespace GxBrain.Nexus.Plugin
         private string ProcessPrompt(string prompt, string sessionIdOverride = null)
         {
             // Login obligatorio (cubre también el camino de fases, que no pasa por el mensaje sendPrompt del panel).
-            if (!IsLoggedInForChat())
+            if (!IsSessionAllowed())
             {
                 Log.Warn("[Login] ProcessPrompt bloqueado: no hay sesión de GitHub.");
                 return BuildPanelJson(LoginRequiredChatMessage(), 0, 0, 0m);

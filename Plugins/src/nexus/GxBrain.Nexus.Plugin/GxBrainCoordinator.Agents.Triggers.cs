@@ -778,6 +778,12 @@ namespace GxBrain.Nexus.Plugin
         {
             if (_agentLoader == null) return;
 
+            if (!IsSessionAllowed())
+            {
+                Log.Info($"[Login] TriggerAgents: {trigger} sobre {objType}:{objName} descartado — no hay sesión de GitHub.");
+                return;
+            }
+
             // Pedido explícito del usuario (2026-07-29): ningún agente dispara hasta que el usuario
             // hizo clic en "Iniciar chat" para esta sesión — antes el motor corría igual (llamaba al
             // LLM, aplicaba cambios si commented:false) aunque la parte visual estuviera oculta.

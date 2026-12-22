@@ -2,7 +2,7 @@ using System;
 
 namespace GxBrain.Nexus.Tools.Tools.LoginTools
 {
-    /// <summary>Nombres de las tools de login: las únicas que se pueden llamar sin sesión de GitHub.</summary>
+    /// <summary>Nombres de las tools de login: las únicas que se publican y se pueden llamar sin sesión de GitHub.</summary>
     public static class LoginToolNames
     {
         public const string Login = "gxbrain_login";

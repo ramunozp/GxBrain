@@ -2,6 +2,14 @@
 
 Cambios por build de GxBrain (versión `0.1.0.x`), de la más nueva a la más vieja.
 
+## 0.1.0.1853
+
+- El login con GitHub ahora falla cerrado: sin servicio de login o sin sesión no se ejecuta nada (`LoginGuard`, único punto de verdad).
+- MCP: sin sesión `tools/list` solo publica las 4 tools de login. Después de iniciar sesión puede ser necesario reconectar el cliente.
+- Panel: sin sesión solo se atienden los mensajes del login. Agentes, fases, documentación, validación y aplicación de planes y `opencode serve` quedan bloqueados.
+- Al cerrar la sesión (o si GitHub la rechaza) se cancelan las llamadas al modelo, los agentes, las fases y se detienen los `opencode serve`; al iniciarla se reanuda sin reiniciar GeneXus.
+- Quedan libres del login: chequeo de modelos gratis, avisos de GitHub y lectura periódica de la KB para el contexto.
+
 ## 0.1.0.1849
 
 - Skill `genexus-gxtools` y RAG de gxtools: documentan las 5 tools de patrones/WorkWithPlus (parámetros, flujo para leer un objeto con patrón aplicado, regla de oro antes de editar un objeto generado) y las 4 de login. Conteo actualizado: 89 tools reales + 9 sintéticas.

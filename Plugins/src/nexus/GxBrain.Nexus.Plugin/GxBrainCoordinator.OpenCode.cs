@@ -59,7 +59,7 @@ namespace GxBrain.Nexus.Plugin
             // _phaseRollback: MISMO RollbackManager que usa PhaseOrchestrator — antes ExecutionEngine
             // armaba uno propio y local, desconectado del que arma "deshacer todas las fases" (bug real,
             // catastrófico: "se revirtieron N fases" no revertía nada). Ver comentario en ExecutionEngine.cs.
-            _execEngine   = new ExecutionEngine(_toolsWrapper, _phaseRollback);
+            _execEngine   = new ExecutionEngine(_toolsWrapper, _phaseRollback, () => IsSessionAllowed());
             _dryRun       = new DryRunEngine(_toolsWrapper)
             {
                 // Límite de nombres de la KB activa (leído del modelo en cada llamada) para que los
@@ -98,7 +98,7 @@ namespace GxBrain.Nexus.Plugin
                     if (_sentinelLlmClient == null)
                     {
                         int sentinelServePort = ResolvePreferredPort(ComputeSentinelServePort(gxBrainDir));
-                        var runner = new Mcp.Runner.OpenCodeServeRunner();
+                        var runner = new Mcp.Runner.OpenCodeServeRunner(login: _login);
                         runner.SetPort(sentinelServePort);
                         var client = new Mcp.Runner.OpenCodeHttpClient(runner, null, chatConfigDir);
                         Log.Info($"[GxBrain] Motor LLM del Sentinel listo (serve puerto {sentinelServePort}, CWD {chatConfigDir}).");
@@ -108,7 +108,7 @@ namespace GxBrain.Nexus.Plugin
 
                     EnsureOpencodeConfig(gxBrainDir, chatConfigDir, mcpPort);
                     int servePort = ResolvePreferredPort(ComputeServePort(gxBrainDir));
-                    _serveRunner = new Mcp.Runner.OpenCodeServeRunner();
+                    _serveRunner = new Mcp.Runner.OpenCodeServeRunner(login: _login);
                     _serveRunner.SetPort(servePort);
                     _llmClient = new Mcp.Runner.OpenCodeHttpClient(_serveRunner, null, chatConfigDir);
                     // Sentinel necesita el LLM para corregir (camino del approve por lotes). Le damos también
@@ -139,7 +139,7 @@ namespace GxBrain.Nexus.Plugin
                 {
                     // EnsureOpencodeConfig ya corrió arriba (misma config sirve para todos los procesos internos).
                     int agentServePort = ResolvePreferredPort(ComputeAgentServePort(gxBrainDir));
-                    _agentServeRunner = new Mcp.Runner.OpenCodeServeRunner();
+                    _agentServeRunner = new Mcp.Runner.OpenCodeServeRunner(login: _login);
                     _agentServeRunner.SetPort(agentServePort);
                     _agentLlmClient = new Mcp.Runner.OpenCodeHttpClient(_agentServeRunner, null, chatConfigDir);
                     Log.Info($"[GxBrain] Motor LLM de agentes listo (serve puerto {agentServePort}, CWD {chatConfigDir}). Arranca en la primera corrida de agente.");
@@ -147,7 +147,7 @@ namespace GxBrain.Nexus.Plugin
 
                 if (_agentServePool == null)
                 {
-                    _agentServePool = new AgentServePool(chatConfigDir, 6400, 3);
+                    _agentServePool = new AgentServePool(chatConfigDir, 6400, 3, _login);
                 }
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM agentes): " + ex.Message); }

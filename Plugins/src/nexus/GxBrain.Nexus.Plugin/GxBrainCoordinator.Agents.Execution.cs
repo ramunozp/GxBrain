@@ -28,6 +28,13 @@ namespace GxBrain.Nexus.Plugin
         // (ValidateAndCorrect + tarjeta con botones Confirmar/Cancelar) — nunca ejecuta directo.
         private void RunAgent(AgentDefinition agent, string objName, string objType)
         {
+            // Cubre también los re-despachos (diferidos) y las corridas encoladas antes de cerrar sesión.
+            if (!IsSessionAllowed())
+            {
+                Log.Info($"[Login] Agente '{agent?.Name}' no se ejecuta sobre {objType}:{objName}: no hay sesión de GitHub.");
+                return;
+            }
+
             if (_llmClient == null || _ctxSvc == null)
             {
                 Log.Warn($"[GxBrain] Agente '{agent.Name}': motor LLM no listo todavía, se omite esta corrida.");
@@ -170,7 +177,7 @@ namespace GxBrain.Nexus.Plugin
 
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                if (attempt > 0 && !IsAgentEnabled(agent.Name))
+                if (attempt > 0 && (!IsAgentEnabled(agent.Name) || !IsSessionAllowed()))
                 {
                     Log.Info($"[GxBrain] Agente '{agent.Name}': desactivado (/agent off) — no se reintenta.");
                     return null;
@@ -396,7 +403,7 @@ namespace GxBrain.Nexus.Plugin
             {
                 // "Activar = autorizar" vale solo mientras el agente siga ON: si el usuario lo apagó mientras esperaba
                 // turno o durante la descomposición, no se llama al LLM ni se escribe nada.
-                if (!IsAgentEnabled(agent.Name))
+                if (!IsAgentEnabled(agent.Name) || !IsSessionAllowed())
                 {
                     writeCtx.Revoke();
                     Log.Info($"[GxBrain] Agente '{agent.Name}': está OFF — se cancela la corrida sobre {objType}:{objName} antes de llamar al LLM.");
@@ -433,7 +440,7 @@ namespace GxBrain.Nexus.Plugin
                     if (gateHeld) _freeModelGate.Release();
                 }
 
-                if (writeCtx.IsRevoked || !IsAgentEnabled(agent.Name))
+                if (writeCtx.IsRevoked || !IsAgentEnabled(agent.Name) || !IsSessionAllowed())
                 {
                     writeCtx.Revoke();
                     DiscardPendingBatchForObject(objType, objName);

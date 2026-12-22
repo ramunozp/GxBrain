@@ -86,6 +86,12 @@ namespace GxBrain.Nexus.Plugin
             var swTotal = System.Diagnostics.Stopwatch.StartNew();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             _lastValidateAndCorrectDryRun = null;
+            // Sin sesión no se valida (el DryRun crea temporales en la KB) y el plan queda vacío: nada se aplica.
+            if (!IsSessionAllowed())
+            {
+                Log.Warn("[Login] Validación de plan bloqueada: no hay sesión de GitHub.");
+                return (new System.Collections.Generic.List<ToolCallEntry>(), LoginRequiredChatMessage(), null);
+            }
             if (_dryRun == null) return (actions, explanation, null);
 
             // Pre-validación en frío: corta errores obvios (PK auto-generada, falta dataType,

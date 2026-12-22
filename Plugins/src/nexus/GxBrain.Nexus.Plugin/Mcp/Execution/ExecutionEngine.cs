@@ -32,14 +32,25 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
         // RollbackAll) para que el rollback LOCAL de esta llamada (retry inmediato) no se lleve puesto
         // lo que fases anteriores ya empujaron ahí — pero SÍ quede disponible para un rollback de fases
         // más adelante.
-        public ExecutionEngine(IGxToolsWrapper tools, RollbackManager rollback)
+        // En el plugin siempre viene (login obligatorio); null solo en pruebas del motor.
+        private readonly Func<bool> _sessionGate;
+
+        public ExecutionEngine(IGxToolsWrapper tools, RollbackManager rollback, Func<bool> sessionGate = null)
         {
+            _sessionGate = sessionGate;
             _tools    = tools    ?? throw new ArgumentNullException(nameof(tools));
             _rollback = rollback ?? throw new ArgumentNullException(nameof(rollback));
         }
 
         public ExecuteResult Execute(SessionContext session, IEnumerable<ToolCallEntry> actions)
         {
+            // Se comprueba al entrar: una aplicación ya iniciada termina entera (no queda a medias).
+            if (_sessionGate != null && !_sessionGate())
+            {
+                Log.Warn("[Login] Ejecución de plan bloqueada: no hay sesión de GitHub.");
+                return new ExecuteResult { Success = false, Error = GxBrain.Nexus.Tools.Tools.LoginTools.LoginToolNames.RequiredMessage };
+            }
+
             var actionList       = actions as IList<ToolCallEntry> ?? new List<ToolCallEntry>(actions ?? new List<ToolCallEntry>());
             var executed         = new List<string>();
             var resultData       = new List<object>();

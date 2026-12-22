@@ -107,6 +107,11 @@ namespace GxBrain.Nexus.Plugin
             IReadOnlyDictionary<string, HashSet<string>> selectedTitles = null, bool sketch = false,
             bool animate = true, bool shadow = false)
         {
+            if (!IsSessionAllowed())
+            {
+                Log.Warn("[Login] Documentación bloqueada: no hay sesión de GitHub.");
+                return LoginRequiredChatMessage();
+            }
             EnsureSettings();
             if (_llmClient == null)
                 return Msg.AiEngineNotReadyYet(_language);
@@ -131,7 +136,7 @@ namespace GxBrain.Nexus.Plugin
                         _llmClient, _session, _model, _chatSessionId,
                         msg => PostPhaseResult(BuildPanelJson(msg, 0, 0, 0m)),
                         (n, total, text) => PostPhaseThinking(n, total, text),
-                        chatTimeoutSeconds, excludedObjectNames, sketch, animate, shadow, _language);
+                        chatTimeoutSeconds, excludedObjectNames, sketch, animate, shadow, _language, IsSessionAllowed);
                     pipeline.Run(v, selectedTitles);
                 }
                 catch (Exception ex)
