@@ -66,6 +66,11 @@ Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `m
 ## Usado por
 
 <!-- USADO-POR:INICIO -->
+<p>
+<a href="https://github.com/ramunozp"><img src="https://avatars.githubusercontent.com/u/24207310?v=4&amp;s=96" width="48" height="48" alt="Rodo (ramunozp)" title="Rodo (ramunozp)"></a>
+</p>
+
+**1 desarrollador usa GxBrain**
 <!-- USADO-POR:FIN -->
 
 ## Arquitectura
