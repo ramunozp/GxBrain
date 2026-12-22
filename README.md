@@ -95,6 +95,11 @@ La sesión es la misma para el chat y la consola: iniciar en uno la deja activa 
 ## Usado por
 
 <!-- USADO-POR:INICIO -->
+<p>
+<a href="https://github.com/ramunozp"><img src="https://avatars.githubusercontent.com/u/24207310?v=4&amp;s=96" width="48" height="48" alt="Rodo (ramunozp)" title="Rodo (ramunozp)"></a>
+</p>
+
+**1 desarrollador usa GxBrain**
 <!-- USADO-POR:FIN -->
 
 ## Arquitectura
