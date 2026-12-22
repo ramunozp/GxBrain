@@ -554,6 +554,7 @@ Este proyecto se distribuye bajo los términos de la [GNU General Public License
 
 ## Videos
 
+- [https://www.youtube.com/watch?v=bNRb7P8awWQ](https://www.youtube.com/watch?v=bNRb7P8awWQ)
 - [https://youtu.be/dujRiaxUgdg](https://youtu.be/dujRiaxUgdg?si=0RcgmmkuQxprHQt0)
 - [https://youtu.be/pkC_YG1hT94](https://youtu.be/pkC_YG1hT94?si=FPQ0GspItmouoB5t)
 - [https://youtu.be/g1XezvZvjBw](https://youtu.be/g1XezvZvjBw?si=BboziuuJQ3sSEIMU)
