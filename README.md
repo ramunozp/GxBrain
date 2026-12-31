@@ -100,9 +100,10 @@ La sesión es la misma para el chat y la consola: iniciar en uno la deja activa 
 <p>
 <a href="https://github.com/ramunozp"><img src="https://avatars.githubusercontent.com/u/24207310?v=4&amp;s=96" width="48" height="48" alt="Rodo (ramunozp)" title="Rodo (ramunozp)"></a>
 <a href="https://github.com/ChileanUser"><img src="https://avatars.githubusercontent.com/u/373942938?v=4&amp;s=96" width="48" height="48" alt="ChileanUser" title="ChileanUser"></a>
+<a href="https://github.com/mtigselema-alt"><img src="https://avatars.githubusercontent.com/u/337597862?v=4&amp;s=96" width="48" height="48" alt="mtigselema-alt" title="mtigselema-alt"></a>
 </p>
 
-**2 desarrolladores usan GxBrain**
+**3 desarrolladores usan GxBrain**
 <!-- USADO-POR:FIN -->
 
 ## Arquitectura
