@@ -7,6 +7,7 @@ using Artech.Genexus.Common.Entities;
 using Artech.Genexus.Common.ModelParts;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 using GxProps = Artech.Genexus.Common.Properties;
 
 namespace GxBrain.Nexus.Tools.Tools.Crud
@@ -90,6 +91,15 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
                 var dsProps = ds.Properties;
                 if (dsProps == null)
                     return ToolResult.Fail($"GxDataStore '{name}' sin PropertiesObject.");
+                var previous = new Dictionary<string, object>();
+                if (!created)
+                    foreach (var key in new[]
+                    {
+                        GxProps.DS_MYSQL.ServerName, GxProps.DS_MYSQL.DatabaseName, GxProps.DS_MYSQL.UserId,
+                        GxProps.DS_MYSQL.UserPassword, GxProps.DS_MYSQL.ServerTcpIpPort, GxProps.DS_MYSQL.MySQLVersion,
+                        GxProps.DS_MYSQL.GenerateCommentOnStatements
+                    })
+                        previous[key] = dsProps.GetPropertyValue(key);
 
                 dsProps.SetPropertyValue(GxProps.DS_MYSQL.ServerName,   server);
                 dsProps.SetPropertyValue(GxProps.DS_MYSQL.DatabaseName, database);
@@ -108,10 +118,41 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
                 dsPart.OnSavingDataStoreChange();
 
                 // Persistencia: category.Save() (KBObject) serializa el GxDataStore asociado.
+#if GX16
+                var category = ds.DataStoreCategory;
+#else
                 var category = ds.Category;
+#endif
                 if (category == null)
                     return ToolResult.Fail($"AddDataStore no asignó DataStoreCategory para '{name}'.");
                 category.Save();
+
+                var saved = envModel.Parts.Get<DataStoresPart>()?.GetDataStore(name);
+                var diff = new ReadBackDiff().Note(saved?.Properties == null ? "el Data Store no quedó en el environment" : null);
+                if (saved?.Properties != null)
+                {
+                    var read = saved.Properties;
+                    diff.Add("DBMS", (int)DbmsType.MySQL, saved.Dbms)
+                        .Add("serverName", server, read.GetPropertyValue(GxProps.DS_MYSQL.ServerName))
+                        .Add("databaseName", database, read.GetPropertyValue(GxProps.DS_MYSQL.DatabaseName))
+                        .Add("userId", user, read.GetPropertyValue(GxProps.DS_MYSQL.UserId))
+                        .Add("userPassword", pass, read.GetPropertyValue(GxProps.DS_MYSQL.UserPassword), secret: true)
+                        .Add("mysqlVersion", MapMySqlVersion(version), read.GetPropertyValue(GxProps.DS_MYSQL.MySQLVersion))
+                        .Add("generateComments", genComm ? GxProps.DS_MYSQL.GenerateCommentOnStatements_Values.Yes
+                                : GxProps.DS_MYSQL.GenerateCommentOnStatements_Values.No,
+                            read.GetPropertyValue(GxProps.DS_MYSQL.GenerateCommentOnStatements));
+                    if (!string.IsNullOrWhiteSpace(port) && int.TryParse(port, out var expectedPort))
+                        diff.Add("port", expectedPort, read.GetPropertyValue(GxProps.DS_MYSQL.ServerTcpIpPort));
+                }
+                if (diff.Result != null)
+                    // Uno nuevo no se quita: el SDK no expone RemoveDataStore.
+                    return ReadBackFailed($"el Data Store '{name}'", diff.Result, created ? (Action)null : () =>
+                    {
+                        foreach (var kv in previous)
+                            if (kv.Value != null) dsProps.SetPropertyValue(kv.Key, kv.Value);
+                        dsPart.OnSavingDataStoreChange();
+                        category.Save();
+                    });
 
                 int total = gxModel.DataStores?.Count() ?? -1;
                 Log.Info($"Data Store '{name}' {(created ? "creado" : "actualizado")} y grabado (category.Save). " +
@@ -133,7 +174,7 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
             catch (Exception ex)
             {
                 Log.Error($"Error en create_datastore '{name}'. Intentado: serverName='{server}' databaseName='{database}' userId='{user}' port='{port}' mysqlVersion='{version}' generateComments={genComm}.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"crear el Data Store '{name}'", ex));
             }
         }
 

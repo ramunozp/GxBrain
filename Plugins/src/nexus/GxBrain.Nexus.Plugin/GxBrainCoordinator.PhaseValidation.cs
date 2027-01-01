@@ -33,11 +33,11 @@ namespace GxBrain.Nexus.Plugin
         {
             if (objectNames == null || objectNames.Count == 0 || _toolsWrapper == null)
                 return true;
-            return CheckObjectsExistInKb(objectNames).Values.Any(v => v);
+            return CheckObjectsExistInKb(objectNames).Values.All(v => v);
         }
 
         // Chequeo real contra la KB, un objeto a la vez, devuelto por nombre — a diferencia de
-        // PhaseObjectsExistInKb (que solo dice "alguno existe") esto permite decirle al LLM,
+        // PhaseObjectsExistInKb (que solo dice si existen todos) esto permite decirle al LLM,
         // objeto por objeto, cuál ya existe y cuál no ANTES de que arranque a trabajar la fase.
         // Bug real (log 2026-07-19): sin este dato verificado, el modelo especulaba por su cuenta
         // si los objetos existían o no (a veces inventando que había "revisado logs" de intentos
@@ -75,24 +75,24 @@ namespace GxBrain.Nexus.Plugin
         // prueba que el PLAN REAL, tal cual viene, vaya a funcionar) y mostró un diff con "antes" vacío
         // sobre algo que nunca se creó.
         private bool PhaseActionsMissingCreate(System.Collections.Generic.List<ToolCallEntry> actions)
+            => FindObjectMissingCreate(actions, out _);
+
+        // Igual que la anterior, y devuelve en 'missingName' el nombre del objeto que falta, para que el
+        // mensaje de rechazo lo nombre.
+        private bool FindObjectMissingCreate(System.Collections.Generic.List<ToolCallEntry> actions, out string missingName)
         {
+            missingName = null;
             if (actions == null || actions.Count == 0 || _toolsWrapper == null) return false;
 
-            // create_object y restore_object "hacen existir" un objeto sin necesitar que ya esté en la
-            // KB — cualquier otra acción del MISMO plan sobre ese nombre (ej. set_part_content para
-            // reemplazar el código restaurado) tampoco debe rechazarse, aunque el objeto todavía no
-            // exista al momento de este chequeo.
-            var createdNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var a in actions)
-                if ((string.Equals(a?.Tool, "create_object", StringComparison.OrdinalIgnoreCase)
-                     || string.Equals(a?.Tool, "restore_object", StringComparison.OrdinalIgnoreCase))
-                    && a.Parameters != null && a.Parameters.TryGetValue("objectName", out var cn) && cn != null)
-                    createdNames.Add(cn.ToString());
+            // Nombres que el plan hace existir (objetos creados o restaurados, la clave "{Nombre}Id" de una
+            // Transaction/BC nueva, atributos agregados): una acción posterior sobre ellos no se rechaza.
+            // Es el mismo cálculo que usa el DryRun, así validate_plan y apply_plan coinciden.
+            var createdNames = ActionTarget.NamesCreatedByPlan(actions);
 
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
-                if (string.Equals(a.Tool, "create_object", StringComparison.OrdinalIgnoreCase)) continue;
+                if (ActionTarget.CreatesObject(a)) continue;
                 // restore_object es la ÚNICA otra acción que legítimamente "hace existir" un objeto sin
                 // create_object — por definición opera sobre un objeto que HOY no existe en la KB (fue
                 // borrado). Sin esto, este mismo guardia (pensado para detectar un plan roto que modifica
@@ -100,20 +100,23 @@ namespace GxBrain.Nexus.Plugin
                 // del chat — bug real, reproducido: "confirmé pero no restauró nada", sin ningún error
                 // visible más allá de un mensaje genérico.
                 if (string.Equals(a.Tool, "restore_object", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!a.Parameters.TryGetValue("objectName", out var on) || on == null) continue;
-                var name = on.ToString();
+                var name = ActionTarget.NameOf(a);
+                if (name == null) continue;
                 if (createdNames.Contains(name)) continue; // este mismo plan ya lo crea
 
                 try
                 {
-                    var result = _toolsWrapper.Invoke("check_object_exists",
-                        new System.Collections.Generic.Dictionary<string, object> { { "objectName", name } }, _session);
+                    var query = new System.Collections.Generic.Dictionary<string, object> { { "objectName", name } };
+                    // Un SubType Group puede llamarse igual que una Transaction: comprobar el tipo exacto.
+                    if (ActionTarget.TypeOf(a) == ActionTarget.SubtypeGroupType) query["objectType"] = ActionTarget.SubtypeGroupType;
+                    var result = _toolsWrapper.Invoke("check_object_exists", query, _session);
                     if (result?.Success == true && result.Data != null)
                     {
                         var jObj = JObject.FromObject(result.Data);
                         if (jObj.Value<bool?>("exists") != true)
                         {
                             Log.Warn($"[GxBrain/Phase] PhaseActionsMissingCreate: '{a.Tool}' sobre '{name}' — no existe y el plan no la crea.");
+                            missingName = name;
                             return true; // no existe y este plan no lo crea → plan inválido
                         }
                     }
@@ -159,10 +162,8 @@ namespace GxBrain.Nexus.Plugin
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
-                a.Parameters.TryGetValue("objectName", out var objNameObj);
-                a.Parameters.TryGetValue("objectType", out var objTypeObj);
-                var objName = objNameObj?.ToString();
-                var objType = objTypeObj?.ToString();
+                var objName = ActionTarget.NameOf(a);
+                var objType = ActionTarget.TypeOf(a);
                 if (string.IsNullOrWhiteSpace(objName)) continue;
                 var key = (objType ?? "") + "::" + objName;
                 if (!alreadyOpened.Add(key)) continue;
@@ -176,9 +177,7 @@ namespace GxBrain.Nexus.Plugin
                 {
                     SuppressNextOnOpen(objType, objName);
                     var model = UIServices.KB?.CurrentKB?.DesignModel;
-                    var kbObj = model?.Objects.GetAll().FirstOrDefault(o =>
-                        string.Equals(o.Name, objName, StringComparison.OrdinalIgnoreCase) &&
-                        (string.IsNullOrEmpty(objType) || string.Equals(o.TypeDescriptor?.Name, objType, StringComparison.OrdinalIgnoreCase)));
+                    var kbObj = (model == null ? null : GxBrain.Nexus.Tools.Tools.Base.KbLookup.ByName(model, objName))?.FirstOrDefault(o => ActionTarget.SameSdkType(o.TypeDescriptor?.Name, objType));
                     var docMgr = UIServices.DocumentManager;
                     if (kbObj != null && docMgr != null && docMgr.IsOpenDocument(kbObj))
                     {

@@ -190,6 +190,11 @@ namespace GxBrain.Nexus.Plugin
                     ? sb.ToString().Trim()
                     : sb.ToString().Trim() + "\n\n" + existingDoc.Trim();
 
+                if (IsAgentReadOnly())
+                {
+                    Log.Info($"[GxBrain] Agente '{agent.Name}': historial no escrito en {objType}:{objName}: solo lectura.");
+                    return;
+                }
                 var setResult = _toolsWrapper.Invoke("set_part_content",
                     new Dictionary<string, object> { { "objectName", objName }, { "objectType", objType ?? "" }, { "partName", GxPart.Documentation }, { "content", newDoc } }, _session);
                 if (setResult == null || !setResult.Success)
@@ -390,7 +395,10 @@ namespace GxBrain.Nexus.Plugin
                     if (string.IsNullOrWhiteSpace(mergedActiveContent)) continue;
 
                     // Paso 1: validación de dominio, texto puro (siempre corre).
-                    var domainViolations = AgentCodeDomainValidator.Validate(mergedActiveContent, actionObjType, partName);
+                    var domainWarnings = new List<string>();
+                    var domainViolations = AgentCodeDomainValidator.Validate(mergedActiveContent, actionObjType, partName, domainWarnings);
+                    foreach (var w in domainWarnings)
+                        Log.Warn($"[GxBrain] ValidateAgentProposedCode: aviso en {actionObjType}:{actionObjName}/{partName}: {w}");
                     foreach (var v in domainViolations)
                         errors.Add($"{actionObjType}:{actionObjName}/{partName}: {v}");
 

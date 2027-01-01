@@ -9,7 +9,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
 {
     /// <summary>
     /// Bloqueo de tools/call mientras no haya sesión de GitHub. Solo las tools de login pasan sin sesión;
-    /// initialize sigue respondiendo y tools/list solo publica las de login (McpHttpServer.BuildToolList).
+    /// initialize sigue respondiendo y tools/list publica la lista completa (McpHttpServer.BuildToolList).
     /// </summary>
     public static class McpLoginGate
     {

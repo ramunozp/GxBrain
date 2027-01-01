@@ -517,7 +517,8 @@ namespace GxBrain.Nexus.Plugin
 
                 _onAgentAfterOpen  = (s, e) => SafeHandleAfterOpen(e);
                 _onAgentBeforeSave = (s, e) => SafeHandleBeforeSave(e);
-                _onAgentAfterSave  = (s, e) => SafeHandleAfterSave(e);
+                // Un guardado desde el IDE también cambia la KB: invalida la validación de planes pendientes.
+                _onAgentAfterSave  = (s, e) => { _kbWrites.Increment(); SafeHandleAfterSave(e); };
 
                 docMgr.AfterOpenDocument  += _onAgentAfterOpen;
                 docMgr.BeforeSaveDocument += _onAgentBeforeSave;
@@ -784,12 +785,13 @@ namespace GxBrain.Nexus.Plugin
                 return;
             }
 
+            // Ver AreAgentsEnabled: también dispara con un cliente MCP externo activo.
             // Pedido explícito del usuario (2026-07-29): ningún agente dispara hasta que el usuario
             // hizo clic en "Iniciar chat" para esta sesión — antes el motor corría igual (llamaba al
             // LLM, aplicaba cambios si commented:false) aunque la parte visual estuviera oculta.
-            if (!_chatStartedForAgents)
+            if (!AreAgentsEnabled())
             {
-                Log.Info($"[GxBrain] TriggerAgents: {trigger} sobre {objType}:{objName} descartado — el chat todavía no se inició en esta sesión.");
+                Log.Info($"[GxBrain] TriggerAgents: {trigger} sobre {objType}:{objName} descartado — el chat no se inició en esta sesión y no hay actividad reciente de un cliente MCP externo.");
                 return;
             }
 

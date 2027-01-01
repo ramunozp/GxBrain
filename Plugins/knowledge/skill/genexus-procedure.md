@@ -19,7 +19,7 @@ Leer antes de actuar: `knowledge/rag/genexus-procedure-rag.md`
 ### Caso: Crear Procedure nuevo
 
 1. `check_object_exists` (objectName, objectType: "Procedure") → verificar que no exista
-2. `create_object` (objectName, objectType: "Procedure", description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType: "Procedure", targetFolder)
+2. `create_object` (objectName, objectType: "Procedure", description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. Si tiene parámetros: `get_variables_part` → verificar variables existentes
 4. Para variables primitivas: `add_variable` (objectName, variableName, dataType, length, description, columnTitle)
 5. Para variables SDT: `add_sdt_variable` (objectName, variableName, sdtName, sdtModule, description)
@@ -46,5 +46,6 @@ Leer antes de actuar: `knowledge/rag/genexus-procedure-rag.md`
 ### CRUD: usar BC si la Transaction tiene BusinessComponent = true, For Each si no
 - Create con BC: `&var = new(); &var.Attr = &val; &var.Save()`
 - Create con For Each: `New ... EndNew`
-- Read con For Each: `For Each Where AttrId = &id ... EndFor`
-- Parámetros `out:` de tipo SDT requieren `new()` antes del primer uso
+- Read con For Each: `For Each <Transaction> where AttrId = &id ... EndFor`
+- Llamar a otro Procedure: `NombreProcedure(parm1, ...)` con nombre fijo; `Call(&Variable, ...)` solo si el nombre viene en una variable. Forma y reglas en `rag/genexus-procedure-rag.md`
+- Tipos de los parámetros: se declaran en la variable (`add_variable` o `add_sdt_variable`), nunca dentro de `parm()`

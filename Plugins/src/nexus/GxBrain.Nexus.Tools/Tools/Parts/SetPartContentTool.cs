@@ -1,9 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using Artech.Architecture.Common.Objects;
 using Artech.Common.Diagnostics;
 using Artech.Genexus.Common.Objects;
 using Artech.Genexus.Common.Parts;
+using Artech.Genexus.Common.Wiki;
+#if !GX16
 using ApiObj = Artech.Genexus.Common.Objects.API;
+#endif
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
@@ -62,6 +66,38 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             return sb.ToString().TrimEnd();
         }
 
+        internal string CheckRequired(IReadOnlyDictionary<string, object> parameters)
+            => ValidateRequiredParameters(parameters);
+
+        // Reemplaza Rules o Events en memoria, SIN guardar el objeto (lo hace el llamador).
+        internal PartChange ApplyRulesOrEvents(Artech.Architecture.Common.Objects.KBObject obj, string type,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name    = GetString(parameters, "objectName");
+            string part    = GetString(parameters, "partName");
+            string content = GetString(parameters, "content", string.Empty);
+            SourcePart source;
+            if (part == GxPart.Rules)
+            {
+                source = obj.Parts.Get<RulesPart>();
+                if (source == null) return PartChange.Failed($"'{type}:{name}' no expone RulesPart en este SDK.");
+            }
+            else if (part == GxPart.Events)
+            {
+                source = obj.Parts.Get<EventsPart>();
+                if (source == null) return PartChange.Failed($"'{type}:{name}' no expone EventsPart en este SDK.");
+            }
+            else return PartChange.Failed($"El guardado conjunto no admite '{part}'.");
+
+            string previous = source.Source ?? string.Empty;
+            source.Source = content;
+            return new PartChange
+            {
+                Payload = new { objectName = name, partName = part, bytesWritten = content.Length },
+                Undo = () => source.Source = previous
+            };
+        }
+
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
@@ -96,37 +132,61 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     if (lateValidation != null) return lateValidation;
                 }
 
+                // Contenido previo, escritura y lectura sobre el objeto releído.
+                string previous = null;
+                Action<string> write = null;
+                Func<KBObject, string> read = null;
                 switch (part)
                 {
                     case GxPart.Source:
                         if (obj is DataProvider dp)
-                            dp.DataProviderSource.Source = content;
+                        {
+                            previous = dp.DataProviderSource.Source;
+                            write = c => dp.DataProviderSource.Source = c;
+                            read = o => ((DataProvider)o).DataProviderSource.Source;
+                        }
                         else
                         {
                             var procPart = obj.Parts.Get<ProcedurePart>();
                             if (procPart == null)
                                 return ToolResult.Fail($"'{type}:{name}' no expone SourcePart accesible en este SDK.");
-                            procPart.Source = content;
+                            previous = procPart.Source;
+                            write = c => procPart.Source = c;
+                            read = o => o.Parts.Get<ProcedurePart>()?.Source;
                         }
+                        write(content);
                         break;
                     case GxPart.Rules:
                         var rulesPart = obj.Parts.Get<RulesPart>();
                         if (rulesPart == null)
                             return ToolResult.Fail($"'{type}:{name}' no expone RulesPart en este SDK.");
-                        rulesPart.Source = content;
+                        previous = rulesPart.Source;
+                        write = c => rulesPart.Source = c;
+                        read = o => o.Parts.Get<RulesPart>()?.Source;
+                        write(content);
                         break;
                     case GxPart.Events:
                         var eventsPart = obj.Parts.Get<EventsPart>();
                         if (eventsPart == null)
                             return ToolResult.Fail($"'{type}:{name}' no expone EventsPart en este SDK.");
-                        eventsPart.Source = content;
+                        previous = eventsPart.Source;
+                        write = c => eventsPart.Source = c;
+                        read = o => o.Parts.Get<EventsPart>()?.Source;
+                        write(content);
                         break;
                     case GxPart.ServiceSource:
+#if GX16
+                        return ToolResult.Fail(Gx16.Gx16Support.ApiObjectsUnavailable);
+#else
                         var apiObj = obj as ApiObj;
                         if (apiObj == null)
                             return ToolResult.Fail($"'{type}:{name}' no es un objeto API.");
-                        apiObj.ServiceGroupSource.Source = content;
+                        previous = apiObj.ServiceGroupSource.Source;
+                        write = c => apiObj.ServiceGroupSource.Source = c;
+                        read = o => ((ApiObj)o).ServiceGroupSource.Source;
+                        write(content);
                         break;
+#endif
                     case GxPart.Documentation:
                     {
                         // DocumentationPart.Content es de solo lectura en el SDK; el texto se
@@ -134,9 +194,20 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                         var docPart = obj.Parts.Get<DocumentationPart>();
                         if (docPart == null)
                             return ToolResult.Fail($"'{type}:{name}' no expone DocumentationPart en este SDK.");
+                        // Objeto sin documentación previa: la página se crea igual que lo hace el IDE.
                         if (docPart.Page == null)
-                            return ToolResult.Fail($"'{type}:{name}': DocumentationPart sin página wiki asociada, no se puede escribir.");
-                        docPart.Page.Content = content;
+                            docPart.Page = WikiPageProvider.GetDefault(obj);
+#if GX16
+                        // WikiPage no tiene Content en GX16; EditableContent es el texto editable.
+                        previous = docPart.Page.EditableContent;
+                        write = c => { docPart.Page.EditableContent = c; docPart.Dirty = true; };
+                        read = o => o.Parts.Get<DocumentationPart>()?.Page?.EditableContent;
+#else
+                        previous = docPart.Page.Content;
+                        write = c => { docPart.Page.Content = c; docPart.Dirty = true; };
+                        read = o => o.Parts.Get<DocumentationPart>()?.Page?.Content;
+#endif
+                        write(content);
                         break;
                     }
                     default:
@@ -144,6 +215,10 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 }
 
                 obj.Save();
+                var diff = ReadBackText.Missing(part, content, read(Reread(model, obj)));
+                if (diff != null)
+                    return ReadBackFailed($"'{part}' de '{type}:{name}'", diff,
+                        () => { write(previous ?? string.Empty); obj.Save(); });
                 return ToolResult.Ok(new { objectName = name, partName = part, bytesWritten = content.Length });
             }
             catch (Exception ex)

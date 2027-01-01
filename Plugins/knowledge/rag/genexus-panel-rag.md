@@ -10,7 +10,7 @@ Un `Panel` (o `SDPanel`) define una pantalla multiplataforma para Android, Apple
 - El layout se edita con GXML en la parte Layout; las clases usadas deben existir en el Design System asociado.
 - Eventos de control nativos: `Tap`, `DoubleTap`, `LongTap`, `Swipe*`, `Drag`, `Drop`.
 
-Fuente: Nexa `object-panel.md`, `common-events.md`.
+Fuente: documentación oficial de GeneXus (Panel y eventos).
 
 
 # Eventos en GeneXus
@@ -20,7 +20,7 @@ Fuente: Nexa `object-panel.md`, `common-events.md`.
 Los eventos son bloques de codigo declarativo que permanecen inactivos hasta que son disparados por acciones del usuario o del sistema.
 
 ## Sintaxis general
-~~~
+~~~text
 Event <event-name>
 	<event-code>
 EndEvent
@@ -45,7 +45,7 @@ Ejemplo con qualifier BC:
 ## Eventos por tipo de objeto
 
 ### WebPanel
-~~~
+~~~text
 Events
 	Start      // Se ejecuta al cargar (primero)
 	Load       // Despues de Start, datos listos
@@ -67,16 +67,15 @@ Control events (Web):
 - `ControlValueChanging(&arg)`: Durante cambio de valor
 
 ### Transaction
-~~~
+~~~text
 Events
 	Start           // Al abrir la pantalla
 	After Trn       // Despues de la transaccion
 	Exit            // Al salir
-	Insert/Update/Delete  // Dynamic Transaction only
 ~~~
 
 ### Panel (Mobile/Native)
-~~~
+~~~text
 Events
 	ClientStart     // Inicializacion de variables de sesion
 	Refresh         // Recarga de datos
@@ -105,9 +104,9 @@ Los Procedures NO tienen eventos. Usan un bloque secuencial de codigo de arriba 
 
 | Valor `partName` | Que actualiza | Objetos aplicables |
 |-----------------|---------------|-------------------|
-| `"SourcePart"` | Codigo fuente | Procedure, DataProvider, Report, MasterPage, DataView |
+| `"SourcePart"` | Codigo fuente | Procedure, DataProvider, Report (MasterPage y DataView: no verificado) |
 | `"EventsPart"` | Eventos | WebPanel, Transaction, BC, Panel, WorkPanel, WorkWith, MasterPage |
-| `"RulesPart"` | Reglas | Procedure, Transaction, WebPanel, Panel, DataSelector, URLRewrite, WorkWith |
+| `"RulesPart"` | Reglas | Procedure, Transaction, WebPanel, Panel, WorkWith (DataSelector: usar `add_dataselector_condition`; URLRewrite: usar `add_urlrewrite_rule`) |
 | `"ServiceGroupSourcePart"` / `"DocumentationPart"` | Servicios / documentacion | Segun tipo |
 
 No existe `conditions`. WebPanel y Transaction NO tienen `SourcePart`.
@@ -118,5 +117,5 @@ No existe `conditions`. WebPanel y Transaction NO tienen `SourcePart`.
 - `partName="RulesPart"` → SOLO la regla, sin wrappers. Ej: `parm(in:&x);`
 
 ## Referencias
-- Fuente: `genexuslabs/genexus-skills/nexa/references/common-events.md`
+- Fuente: documentación oficial de GeneXus (eventos comunes).
 - Panel: `genexus-webpanel.md`

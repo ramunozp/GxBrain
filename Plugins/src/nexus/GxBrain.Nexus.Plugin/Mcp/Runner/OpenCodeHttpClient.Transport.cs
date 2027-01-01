@@ -125,7 +125,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
                                     $" Content-Type={response.Content?.Headers?.ContentType?.ToString() ?? "(none)"}";
                             }
                         }
-                        catch { /* best-effort */ }
+                        catch (Exception exInfo) { Log.Warn("[OpenCodeHttp] No se pudo leer el detalle de la respuesta: " + exInfo.Message); }
                         if (attempt < maxRetries)
                         {
                             Log.Warn($"[HttpClient] Timeout en intento={attempt}/{maxRetries}. Propósito={tagLabel}. " +

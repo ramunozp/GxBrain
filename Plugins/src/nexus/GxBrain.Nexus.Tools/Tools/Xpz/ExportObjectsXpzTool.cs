@@ -9,6 +9,7 @@ using Artech.Architecture.UI.Framework.Services;
 using Artech.Udm.Framework;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Extensions;
 
 namespace GxBrain.Nexus.Tools.Tools.Xpz
 {
@@ -58,6 +59,10 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             string objectSpecs = GetString(parameters, "objectSpecs", null);
             bool groupByType   = GetBool(parameters, "groupByType");
             bool onlyStructure = GetBool(parameters, "onlyStructure");
+#if GX16
+            if (onlyStructure)
+                return ToolResult.Fail(Gx16.Gx16Support.OnlyStructureUnavailable);
+#endif
             string excludePartsRaw = GetString(parameters, "excludeParts", null);
             var excludeParts = string.IsNullOrWhiteSpace(excludePartsRaw)
                 ? new List<string>()
@@ -103,7 +108,7 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
 
                 var ts = DateTime.Now.ToString("yyyyMMddHHmmss");
 
-                if (groupByType && objects.Select(o => o.TypeName).Distinct().Count() > 1)
+                if (groupByType && objects.Select(o => o.GetTypeName()).Distinct().Count() > 1)
                     return ExportGrouped(kb, objects, filePath, ts, onlyStructure, excludeParts);
 
                 return ExportSingle(kb, objects, filePath, ts, onlyStructure, excludeParts);
@@ -111,7 +116,7 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             catch (Exception ex)
             {
                 Log.Error("Error en export_objects_xpz.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError("exportar objetos a XPZ", ex));
             }
         }
 
@@ -124,13 +129,13 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
 
             if (string.Equals(objectType, "*", StringComparison.OrdinalIgnoreCase))
             {
-                source = model.Objects.GetAll();
+                source = model.Objects.GetAll().Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name));
             }
             else
             {
                 var typeDesc = KBObjectDescriptor.Get(objectType);
                 if (typeDesc == null) return new List<KBObject>();
-                source = model.Objects.GetAll().Where(o => o.Type == typeDesc.Id);
+                source = model.Objects.GetAll().Where(o => o.Type == typeDesc.Id).Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name));
             }
 
             if (objectNames == "*")
@@ -194,7 +199,8 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             if (excludeParts.Count > 0)
                 XpzServiceAccessor.SetExcludeParts(exporter, excludeParts);
 
-            XpzServiceAccessor.Export(exporter);
+            if (!XpzServiceAccessor.Export(exporter))
+                return ToolResult.Fail($"GeneXus no pudo exportar a '{filePath}': revisar el Output del IDE.");
             var fileInfo = new FileInfo(filePath);
 
             return ToolResult.Ok(new
@@ -216,14 +222,15 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
                 Path.GetFileNameWithoutExtension(filePath));
 
             var results = new List<object>();
+            var failed = new List<string>();
 
-            foreach (var group in objects.GroupBy(o => o.TypeName))
+            foreach (var group in objects.GroupBy(o => o.GetTypeName()))
             {
                 var groupPath = $"{fileBase}_{group.Key}_{ts}.xpz";
                 var groupList = group.ToList();
 
                 var exporter = XpzServiceAccessor.CreateExporter(kb, groupPath);
-                if (exporter == null) continue;
+                if (exporter == null) { failed.Add(groupPath); continue; }
 
                 foreach (var obj in groupList)
                     XpzServiceAccessor.AddObjectToExporter(exporter, obj);
@@ -233,7 +240,7 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
                 if (excludeParts.Count > 0)
                     XpzServiceAccessor.SetExcludeParts(exporter, excludeParts);
 
-                XpzServiceAccessor.Export(exporter);
+                if (!XpzServiceAccessor.Export(exporter)) { failed.Add(groupPath); continue; }
                 var fi = new FileInfo(groupPath);
 
                 results.Add(new
@@ -244,6 +251,10 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
                     sizeBytes = fi.Exists ? fi.Length : 0L
                 });
             }
+
+            if (failed.Count > 0)
+                return ToolResult.Fail($"GeneXus no pudo exportar: {string.Join(", ", failed)}. " +
+                                       $"Grupos exportados: {results.Count}. Revisar el Output del IDE.");
 
             return ToolResult.Ok(new
             {

@@ -12,4 +12,4 @@ El objeto `Document` guarda **documentación** dentro de la KB, con contenido en
 `generate_kb_documentation` y `save_kb_documentation` generan/guardan documentación de la KB.
 
 ## Fuente
-Nexa `object-document.md`. La descripción previa ("generación de documentos PDF/DOCX/HTML desde plantillas") no coincidía con esa fuente y se retiró.
+Fuente: documentación oficial de GeneXus. 

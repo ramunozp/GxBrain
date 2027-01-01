@@ -30,7 +30,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="GxBrain.package" />
+    <EmbeddedResource Include="GxBrain.package" Condition="'$(GxTarget)' != '16'" />
+    <!-- GX16: mismo nombre lógico, sin ToolWindows ni comandos (sin panel en GeneXus). -->
+    <EmbeddedResource Include="GxBrain.gx16.package" LogicalName="GxBrain.Nexus.Plugin.GxBrain.package" Condition="'$(GxTarget)' == '16'" />
     <EmbeddedResource Update="GxBrain.Package.Resources.resx" LogicalName="GxBrain.Package.Resources" />
   </ItemGroup>
 
@@ -41,7 +43,8 @@
     <GxBrainDeployTarget>$(GxBrainDeployRoot)GxBrain\</GxBrainDeployTarget>
   </PropertyGroup>
 
-  <Target Name="CopyToDeploy" AfterTargets="AfterBuild" Condition="'$(Configuration)'=='Release'">
+  <!-- Solo GX18: el build GX16 (GxTarget=16) lo despliega Build-GxBrain.ps1 a DEPLOY-GX16. -->
+  <Target Name="CopyToDeploy" AfterTargets="AfterBuild" Condition="'$(Configuration)'=='Release' and '$(GxTarget)' != '16'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GxBrainDeployRoot)" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\GxBrain.package" DestinationFolder="$(GxBrainDeployRoot)" />
     <ItemGroup>

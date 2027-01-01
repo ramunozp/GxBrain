@@ -16,9 +16,9 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear Dashboard nuevo
 1. `check_object_exists` (objectName, objectType: Dashboard) — abortar si ya existe
-2. `create_object` (objectName, objectType: Dashboard, description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
-3. `update_object_property` (objectName, propertyName, propertyValue) — configurar Description
-4. `update_object_property` (objectName, propertyName, propertyValue) — configurar widget DataSource por cada widget requerido
+2. `create_object` no admite el tipo Dashboard. Pedir al usuario que lo cree en el IDE de GeneXus y continuar cuando exista
+3. `get_object_properties` (objectName, objectType: Dashboard) — leer las propiedades que expone el objeto
+4. `update_object_property` (objectName, propertyName, propertyValue) — solo con nombres de propiedad que devolvió el paso 3
 
 ### Caso: Modificar Dashboard existente
 1. `check_object_exists` (objectName, objectType: Dashboard) — confirmar existencia
@@ -26,7 +26,6 @@ Activar cuando el usuario pide:
 3. `update_object_property` (objectName, propertyName, propertyValue) — actualizar propiedades de widgets o filtros
 
 ## Restricciones críticas
-- Dashboard NO tiene SourcePart, EventsPart, RulesPart ni VariablesPart
-- Configuración exclusivamente vía propiedades visuales y DataSource
-- DataSource de cada widget debe ser un objeto existente en la KB (Query, DataProvider, SDT)
-- Widget sin posición en el layout no se renderiza (R6)
+- Dashboard NO tiene SourcePart, EventsPart, RulesPart ni VariablesPart: solo se configura por propiedades.
+- No inventar nombres de propiedades de widgets: usar los que devuelve `get_object_properties`.
+- La sintaxis de widgets y filtros no está en la documentación de referencia: no escribirla como código.

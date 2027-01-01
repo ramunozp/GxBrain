@@ -9,6 +9,11 @@ namespace GxBrain.Nexus.Plugin
     // para el flujo de validate_plan/apply_plan que la usa.
     public partial class GxBrainCoordinator
     {
+        // Escrituras en la KB vistas por este coordinator y foto de cada planId al terminar de validarlo.
+        private readonly KbWriteCounter _kbWrites = new KbWriteCounter();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ValidatedPlanFreshness> _planFreshness
+            = new System.Collections.Concurrent.ConcurrentDictionary<string, ValidatedPlanFreshness>();
+
         // Guarda el resultado limpio asociado al prompt (+ estado aplicado), para que repetir el mismo
         // mensaje salga del caché mostrando el texto y los badges correctos.
         private void CachePromptResult(string prompt, string cleanText, bool? applied)

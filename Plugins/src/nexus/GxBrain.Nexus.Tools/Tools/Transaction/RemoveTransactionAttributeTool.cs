@@ -4,17 +4,13 @@ using System.Linq;
 using Artech.Genexus.Common.Objects;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 using GxBrain.Nexus.Tools.Tools.Registry;
 
 namespace GxBrain.Nexus.Tools.Tools.Transaction
 {
-    // Contraparte de AddTransactionAttributeTool. Existe específicamente para el rollback de
-    // "dependencias reales" (ver DryRunEngine.TryValidateAndCommitRealDependency /
-    // GxBrainCoordinator.RollbackPendingRealDependencyCommits): un atributo nuevo que se comprometió
-    // contra la KB real durante una validación, pero el plan completo terminó no validando / el
-    // usuario rechazó — hay que revertirlo. Bug real, reproducido 2026-07-19: intentar borrar el
-    // Attribute global directo (sin sacarlo antes de la estructura de la Transaction) falla siempre
-    // con "Object(s) could not be deleted" — sigue "en uso" mientras la Transaction lo referencia.
+    // Contraparte de AddTransactionAttributeTool. Borrar el Attribute global directo (sin sacarlo antes de
+    // la estructura de la Transaction) falla con "Object(s) could not be deleted": sigue en uso.
     public class RemoveTransactionAttributeTool : KbToolBase
     {
         private static readonly List<string> _applicable = new List<string> { "Transaction", "BC" };
@@ -32,7 +28,8 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
             Required("objectName",    "string", "Nombre de la Transaction"),
             Required("objectType",    "string", "Transaction o BC", new List<string> { "Transaction", "BC" }),
             Required("attributeName", "string", "Nombre del atributo a sacar"),
-            Optional("deleteGlobal",  "boolean", "Si true, también borra el objeto Atributo global (solo si quedó sin uso).", false)
+            Optional("deleteGlobal",  "boolean", "Si true, también borra el objeto Atributo global (solo si quedó sin uso).", false),
+            Optional("checkOnly",     "boolean", "Uso interno (rollback del plan): solo informa si la Transaction tiene el atributo.", false)
         );
 
         public override IReadOnlyList<string> ApplicableTypes => _applicable;
@@ -57,28 +54,57 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                 if (trn == null)
                     return ToolResult.Fail($"Transaction '{name}' no encontrada en la KB.");
 
+                if (GetBool(parameters, "checkOnly"))
+                {
+                    bool present = trn.Structure.GetLevels().Any(l => TransactionLevelAttributes.Find(l, attrName) != null);
+                    return ToolResult.Ok(new { attributeName = attrName, objectName = name, present });
+                }
+
                 bool removed = false;
+                // Repone en la instancia en memoria lo quitado si no se llega a guardar.
+                var restoreRemoved = new List<Action>();
+                Action restore = () => UndoSequence.RunReversed(restoreRemoved,
+                    ex => Log.Warn($"No se pudo reponer '{attrName}' en memoria en '{name}': {ex.Message}"));
                 foreach (var level in trn.Structure.GetLevels())
                 {
-                    var trnAttr = level.GetAttribute(attrName);
+                    var trnAttr = TransactionLevelAttributes.Find(level, attrName);
                     if (trnAttr == null) continue;
                     try
                     {
-                        level.Attributes.Remove(trnAttr);
-                        removed = true;
+                        // level.Attributes es una copia de solo lectura (AsReadOnly en el SDK): quitar siempre por Items.
+                        int position = level.Items.IndexOf(trnAttr);
+                        if (level.Items.Remove(trnAttr))
+                        {
+                            removed = true;
+                            restoreRemoved.Add(() => level.Items.Insert(position, trnAttr));
+                        }
+                        else
+                            Log.Warn($"El SDK no quitó '{attrName}' del nivel '{level.Name}' de '{name}'.");
                     }
-                    catch (NotSupportedException)
+                    catch (Exception ex)
                     {
+                        Log.Error($"No se pudo quitar '{attrName}' del nivel '{level.Name}' de '{name}'.", ex);
+                        restore();
                         return ToolResult.Fail(
-                            $"No se puede remover '{attrName}' de '{name}' — el atributo es parte de la " +
-                            "estructura interna de GeneXus (posiblemente la clave primaria automática). " +
-                            "Las PKs automáticas (<TransactionName>Id) son inmutables. Quita esta acción del plan.");
+                            $"No se pudo quitar '{attrName}' del nivel '{level.Name}' de '{name}': {ex.Message}");
                     }
                 }
 
                 if (removed)
                 {
-                    trn.Save();
+                    try
+                    {
+                        trn.Save();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"GeneXus rechazó guardar '{name}' al quitar '{attrName}'.", ex);
+                        restore();
+                        return ToolResult.Fail(BuildSaveError($"quitar '{attrName}' de '{name}'", ex));
+                    }
+                    var reread = (Artech.Genexus.Common.Objects.Transaction)Reread(model, trn);
+                    if (reread.Structure.GetLevels().Any(l => TransactionLevelAttributes.Find(l, attrName) != null))
+                        return ReadBackFailed($"la eliminación de '{attrName}' en '{name}'", "el atributo sigue en la estructura");
                     Log.Info($"Atributo '{attrName}' sacado de la estructura de '{name}'.");
                 }
                 else
@@ -91,8 +117,7 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                 {
                     try
                     {
-                        var attr = Artech.Genexus.Common.Objects.Attribute.GetAll(model)
-                            .FirstOrDefault(a => string.Equals(a.Name, attrName, StringComparison.OrdinalIgnoreCase));
+                        var attr = FindAttribute(model, attrName);
                         if (attr != null)
                         {
                             attr.Delete();

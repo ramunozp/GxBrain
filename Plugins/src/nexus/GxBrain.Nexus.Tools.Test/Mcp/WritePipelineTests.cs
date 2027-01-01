@@ -210,6 +210,8 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
                     return ToolResult.Fail("fallo simulado de " + toolName);
                 if (string.Equals(toolName, "get_events_part", StringComparison.OrdinalIgnoreCase))
                     return ToolResult.Ok(new { events = "Event Start\nEndEvent" });
+                if (string.Equals(toolName, "get_variables_part", StringComparison.OrdinalIgnoreCase))
+                    return ToolResult.Ok(new { variables = new object[0] });
                 return ToolResult.Ok(new { ok = true });
             }
             public IEnumerable<string> GetAvailableToolNames() => new List<string>();

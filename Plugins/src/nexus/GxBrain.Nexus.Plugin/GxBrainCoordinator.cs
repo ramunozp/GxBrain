@@ -94,7 +94,9 @@ namespace GxBrain.Nexus.Plugin
         private ExecutionEngine _execEngine;
         private DryRunEngine _dryRun;
         private DiffBuilder _diffBuilder;
-        private SentinelSvc _sentinel;
+        // En GX16 nunca se asigna (no hay motor opencode del Sentinel, ver OpenCode.cs #if !GX16): el
+        // inicializador explícito evita el CS0649. ValidateAndCorrect lo trata como null (cliente externo).
+        private SentinelSvc _sentinel = null;
 
         // ── Multi-fase (Phase Orchestration) ─────────────────────────────────
         private readonly RollbackManager _phaseRollback = new RollbackManager();
@@ -120,7 +122,7 @@ namespace GxBrain.Nexus.Plugin
         private readonly object _pendingPlanLock = new object();
         private PendingPlanInfo _pendingPlan;
         private void SetPendingPlan(PendingPlanInfo p) { lock (_pendingPlanLock) { _pendingPlan = p; } }
-        private void ClearPendingPlan() { lock (_pendingPlanLock) { _pendingPlan = null; _pendingRealDependencyCommits = null; } }
+        private void ClearPendingPlan() { lock (_pendingPlanLock) { _pendingPlan = null; } }
         private PendingPlanInfo GetPendingPlan() { lock (_pendingPlanLock) { return _pendingPlan; } }
 
         // Bloqueo por objeto (D2/C4): true si 'objType:objName' está comprometido por CUALQUIERA de
@@ -154,10 +156,9 @@ namespace GxBrain.Nexus.Plugin
             {
                 foreach (var kv in _validatedPlans)
                 {
-                    if (kv.Value == null) continue;
-                    if (kv.Value.Any(a => a?.Parameters != null
-                        && a.Parameters.TryGetValue("objectName", out var on) && on != null
-                        && string.Equals(on.ToString(), objName, StringComparison.OrdinalIgnoreCase)))
+                    if (kv.Value == null || _heldAgentPlans.Values.Contains(kv.Key)) continue;
+                    if (kv.Value.Any(a => ActionTarget.NameOf(a) is string on
+                        && string.Equals(on, objName, StringComparison.OrdinalIgnoreCase)))
                         return true;
                 }
             }
@@ -170,18 +171,8 @@ namespace GxBrain.Nexus.Plugin
             return false;
         }
 
-        // Pedido explícito del usuario (2026-07-19): dependencias reales (atributos nuevos sobre un
-        // objeto YA EXISTENTE) que la ÚLTIMA validación exitosa comprometió contra la KB real ANTES de
-        // que el usuario apruebe el plan (ver DryRunEngine.TryValidateAndCommitRealDependency /
-        // DryRunResult.RealDependencyCommits) — objectName -> nombres de atributo creados. Si el usuario
-        // RECHAZA la tarjeta (o abandona el plan con un prompt nuevo sin actuar), hay que revertirlos —
-        // ver RollbackPendingRealDependencyCommits (GxBrainCoordinator.Phases.cs). Si el usuario APRUEBA,
-        // simplemente se limpia (ClearPendingPlan) sin revertir: la dependencia ya es parte legítima del
-        // plan aplicado.
-        private System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>> _pendingRealDependencyCommits;
-
         // Resultado de la ÚLTIMA llamada a ValidateAndCorrect (ver GxBrainCoordinator.UiDispatch.cs) —
-        // única forma de leer 'RealDependencyCommits' sin cambiar la firma del método (usado por 6+
+        // única forma de leer el DryRun final sin cambiar la firma del método (usado por 6+
         // call sites ya existentes, todos desestructurando una tupla de 3). Llamada síncrona, un solo
         // hilo a la vez por turno — seguro leerlo inmediatamente después de cada llamada.
         private DryRunResult _lastValidateAndCorrectDryRun;
@@ -245,7 +236,9 @@ namespace GxBrain.Nexus.Plugin
         // _chatStarted), pero el motor de agentes seguía corriendo de verdad por atrás (llamando al
         // LLM y hasta aplicando cambios si commented:false) desde que arrancaba el coordinator,
         // sin relación con esta bandera. false hasta que llega el mensaje JS "chatStarted".
+#pragma warning disable 0414 // GX16: AreAgentsEnabled no la lee (los agentes no corren); el panel la sigue asignando.
         private bool _chatStartedForAgents;
+#pragma warning restore 0414
 
         // ── Settings del Chat (persisten en la BD via GxBrain_Settings) ──────
         private ISettingsService _settingsSvc;

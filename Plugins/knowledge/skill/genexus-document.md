@@ -4,7 +4,7 @@
 ## Triggers
 Activar cuando el usuario pide:
 - "crea un Document para generar..."
-- "genera un PDF/DOCX de [entidad]"
+- "documenta [objeto] en la KB" (Document = documentación en Markdown guardada en la KB; no genera PDF ni DOCX)
 - "necesito un documento de contrato/reporte..."
 - "verifica si el Document [nombre] existe"
 - "lista los Documents de la KB"
@@ -16,7 +16,7 @@ Leer antes de actuar: `knowledge/rag/genexus-document-rag.md`
 
 ### Caso: Crear Document nuevo
 1. `check_object_exists` (objectName, objectType: "Document") → verificar que no exista
-2. `create_object` (objectName, objectType: "Document", description)
+2. Crear el Document en el IDE de GeneXus: `create_object` no soporta el tipo Document. Si ya existe, verificarlo con `check_object_exists` y leer sus propiedades con `get_object_properties` (no tiene parts).
 3. `get_object_context` (objectName) → confirmar creación y ver propiedades disponibles
 
 > **Nota:** La plantilla (template.docx/.html) y el formato de salida (PDF/DOCX/HTML) se configuran en el IDE de GeneXus, no vía MCP.

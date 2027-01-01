@@ -22,12 +22,14 @@ Procedure <name>
 ```
 
 ## Llamar a otro objeto (Call)
-Existen dos formas, verificadas contra docs.genexus.com/en/wiki?16224,Call+method:
-- **Recomendada (método):** `NombreObjeto.Call(parm1, ..., parN)` — usar SIEMPRE que el nombre
-  del objeto a llamar se conoce en tiempo de diseño (el caso normal). Ej:
-  `P_Impuesto.Call(&pMonto, &pPorcentaje, &oTotalConImpuesto)`
-- **Vieja (comando Call):** `Call('NombreObjeto', parm1, ...)` — SOLO cuando el nombre del
-  objeto está en una variable (invocación dinámica). No usar si el nombre es fijo/conocido.
+Existen dos formas:
+- **Llamada estática (la normal):** `NombreObjeto(parm1, ..., parN)`, con el nombre fijo en tiempo de diseño. Ej:
+  `P_Impuesto(&pMonto, &pPorcentaje, &oTotalConImpuesto)`. Si el último parámetro es `out:`, también puede
+  escribirse como asignación: `&oTotalConImpuesto = P_Impuesto(&pMonto, &pPorcentaje)`.
+- **Llamada dinámica:** `Call(&NombreVariable, parm1, ..., parN)`, solo cuando el nombre del objeto está en una
+  variable de tipo texto. No usarla si el nombre es fijo.
+- Los argumentos son posicionales (no se admiten argumentos con nombre) y deben coincidir con el `parm()` del objeto llamado.
+- Fuente: documentación oficial de GeneXus, comando Call (https://docs.genexus.com/en/wiki?8260%2CCall+command=).
 
 ## CRUD con For Each vs BC
 | Operación | For Each | Business Component |
@@ -40,7 +42,7 @@ Existen dos formas, verificadas contra docs.genexus.com/en/wiki?16224,Call+metho
 ## For Each — sintaxis completa
 
 ### Estructura
-```
+```text
 For Each [<NombreTabla>]
     [order <atributo> [asc|desc]]
     [where <condición>]
@@ -65,9 +67,13 @@ Ejemplo real de error:
 ```genexus
 // INCORRECTO — usa nombre físico de tabla (rechazado por GeneXus)
 For Each AsignacionViajeEntregas order AsigFecha
+    &Fecha = AsigFecha
+EndFor
 
 // CORRECTO — usa nombre de Transaction (atributos en niveles mixtos)
 For Each AsignacionViaje order AsigFecha
+    &Fecha = AsigFecha
+EndFor
 ```
 
 ### Order
@@ -95,10 +101,10 @@ For Each Cliente
     &Nombre = ClienteNombre
 EndFor
 
-// Correcto: tabla base + order + where
+// Correcto: tabla base + order + where (order siempre antes de where)
 For Each AsignacionViaje
-    where AsignacionViajeId = &pId
     order AsigFecha
+    where AsignacionViajeId = &pId
     &EntrId = EntrId
 EndFor
 
@@ -114,8 +120,17 @@ For Each Entrega           // ← tabla base agregada
 EndFor
 ```
 
+## Reglas oficiales del Procedure
+- Secciones del objeto: código, `#Rules` (parm y reglas), `#Conditions`, `#Variables`, `#Layout` (solo si usa `Print`, `Header` o `Footer`), `#Properties` y `#Documentation`.
+- Se ejecuta cuando otro objeto lo llama. Solo se expone como Web Service si se configura de forma explícita (propiedad Expose as Web Service); por defecto se referencia desde un objeto API.
+- `For Each` sirve para filtrar datos, no para navegar ni unir tablas: no hay JOIN SQL.
+- CRUD: usa Business Component si la Transaction tiene BC habilitado; si no, usa `For Each` / `New`.
+- Parámetros de atributo: los PK/FK se pasan en `parm` sin `&` y como `in:`, p. ej. `parm(in: CustomerId, out: &Discount);`. El atributo se instancia con el valor recibido y cada `For Each` filtra por él sin `where`. Nunca se definen atributos como `out:` o `inout:`.
+- Subrutinas: `Sub` con el comentario `/* signature */`; se invocan con `Do <nombre>`, sin parámetros (usan variables globales).
+- Las variables estándar (`&Pgmname`, `&Err`, `&ErrMsg`, etc.) se incluyen según el contexto del procedure; ver `genexus-variable-rag.md`.
+
 ## Referencias
-- Fuente oficial: `nexa/references/object-procedure.md`
+- Comando Call: https://docs.genexus.com/en/wiki?8260%2CCall+command=
 
 
 ---
@@ -128,15 +143,18 @@ Parm() define los parámetros de entrada y salida de un Procedure en la sección
 
 ## Formato estándar (multilínea)
 
+`parm()` lleva solo la dirección y el nombre. **No lleva tipo**: el tipo (Numeric, Character, Boolean, etc.) se declara
+en la variable, con `add_variable` o en la sección de variables del objeto.
+
 ```geneexus
 Procedure CalcularTotal
   parm(
-      in: &pPrecio (Numeric)(10,2),     // Precio unitario del producto
-      in: &pCantidad (Numeric)(10),      // Cantidad de unidades
-      in: &pDescuento (Numeric)(5,2),    // Porcentaje de descuento
-      out: &oSubtotal (Numeric)(12,2),   // Subtotal sin descuento
-      out: &oTotal (Numeric)(12,2),      // Total con descuento aplicado
-      out: &oMensaje                     // Mensaje de resultado
+      in: &pPrecio,        // Precio unitario del producto
+      in: &pCantidad,      // Cantidad de unidades
+      in: &pDescuento,     // Porcentaje de descuento
+      out: &oSubtotal,     // Subtotal sin descuento
+      out: &oTotal,        // Total con descuento aplicado
+      out: &oMensaje       // Mensaje de resultado
       );
 ```
 
@@ -164,11 +182,11 @@ Procedure ProcesarPedido
    */
 
   parm(
-      in: &pPedidoId (Numeric)(10),         // ID del pedido
-      in: &pUsuarioId (Numeric)(10),        // Usuario que procesa
-      out: &oExito Boolean,                 // Resultado de la operación
-      out: &oMensaje (Character)(200),      // Mensaje para el usuario
-      out: &oTotal (Numeric)(12,2)          // Total procesado
+      in: &pPedidoId,         // ID del pedido
+      in: &pUsuarioId,        // Usuario que procesa
+      out: &oExito,           // Resultado de la operación
+      out: &oMensaje,         // Mensaje para el usuario
+      out: &oTotal            // Total procesado
       );
 
   // Validar parámetros
@@ -206,7 +224,8 @@ Procedure ProcesarPedido
 - Escribir `ElseIf` (esa palabra clave NO EXISTE en GeneXus) → error de compilación real
   (`Invalid attribute 'ElseIf'`); usar `Else` + `If` anidado, cada uno con su propio `EndIf`
 - Parm() en una línea → difícil de leer y mantener
-- Parámetros sin tipo → error de compilación
+- Poner el tipo dentro de `parm()`, con paréntesis después de la variable → no es la forma de GeneXus; el tipo va en la variable
+- Parámetro sin `in:`/`out:`/`inout:` → GeneXus lo toma como `inout`; escribir la dirección explícitamente
 - Parámetros sin prefijo &p/&o/&io → no se distingue dirección
 - Más de 7 parámetros → interfaz compleja y difícil de usar
 - Sin comentarios en parámetros → no se entiende el propósito

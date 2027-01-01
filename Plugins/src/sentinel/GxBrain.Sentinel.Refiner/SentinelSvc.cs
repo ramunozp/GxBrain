@@ -88,7 +88,7 @@ namespace GxBrain.Sentinel
             bool forcedEarlyFinal = false;
             // Best-effort: onProgress es un push a la UI, nunca debe tumbar el corrector si el panel
             // ya no existe o falla al renderizar.
-            void Report(string text) { try { onProgress?.Invoke(text); } catch { /* best-effort */ } }
+            void Report(string text) { try { onProgress?.Invoke(text); } catch (Exception ex) { Log.Warn("[Sentinel] onProgress falló: " + ex.Message); } }
 
             // Watchdog de tiempo TOTAL (D4/C6): dos CancellationTokenSource distintos, uno enlazado.
             // (a) cancellationToken: el del usuario (botón "Detener"), tal cual llega hoy.

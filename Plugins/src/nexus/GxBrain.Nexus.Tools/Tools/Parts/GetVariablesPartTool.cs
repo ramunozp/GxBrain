@@ -18,7 +18,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         public override string Description =>
             "Obtiene las variables declaradas en un objeto GeneXus (VariablesPart). " +
             "Retorna nombre, descripción, tipo de dato, longitud y si está basada en un Domain o Atributo. " +
-            "Aplica a: Procedure, DataProvider, Transaction, WebPanel, Panel, Report, MasterPage, BC, DataSelector.";
+            "Aplica a: Procedure, DataProvider, Transaction, WebPanel, Panel, Report, MasterPage, BC.";
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName", "string", "Nombre del objeto"),

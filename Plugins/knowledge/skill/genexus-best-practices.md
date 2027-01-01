@@ -36,9 +36,9 @@ Leer antes de actuar: `knowledge/rag/genexus-best-practices-rag.md`
 | Área | Regla |
 |------|-------|
 | Arquitectura | Lógica de negocio en Procedures — no en WebPanels |
-| Nombres | PascalCase en objetos; `&v_` en locales; `p` en in, `o` en out |
+| Nombres | PascalCase en objetos y variables (sin prefijo `v_`); `&p` en in, `&o` en out |
 | Validación | Parámetros validados antes de procesar |
-| Errores | Try-Catch con log; Stop en triggers con msg explicativo |
+| Errores | `Success()`/`Fail()` tras cada operación de un BC, con `Log.Error`; en reglas, `Error('texto') if <condición>;` |
 | Performance | Sin N+1; índices en campos buscados; paginación en listas grandes |
 | Seguridad | Sin entrada sin validar; sin datos sensibles en respuestas |
 | Reutilización | WebComponents para UI repetida; Procedures para lógica compartida |
@@ -48,7 +48,7 @@ Leer antes de actuar: `knowledge/rag/genexus-best-practices-rag.md`
 | Antipatrón | Síntoma en código | Corrección |
 |-----------|-------------------|-----------|
 | Lógica en WebPanel | ForEach con 20+ líneas en evento | Mover a Procedure |
-| Parámetros sin validar | `Parm in:p`... sin If check | Agregar validación de nulidad y rango |
+| Parámetros sin validar | `parm(in: &pX)` sin If check | Agregar validación de nulidad y rango |
 | Trigger con lógica pesada | AfterInsert con For each + calls | Trigger simple + Call Procedure |
 | Duplicación de UI | Edit con misma lógica en 10 WebPanels | Crear WebComponent |
 | N+1 en For each anidado | For each dentro de For each | Usar join implícito o DataProvider |

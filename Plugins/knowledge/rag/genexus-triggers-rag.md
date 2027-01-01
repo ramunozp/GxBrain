@@ -5,7 +5,7 @@
 
 Los triggers en GeneXus son bloques de código que se ejecutan automáticamente en puntos específicos del ciclo de vida de un objeto, particularmente en las Transactions. Representan un mecanismo para encapsular lógica que debe ejecutarse en momentos precisos relacionados con las operaciones de persistencia (INSERT, UPDATE, DELETE), sin requerir invocación explícita por parte del desarrollador.
 
-> CORRECCION IMPORTANTE (verificada contra docs.genexus.com por el Researcher:
+> Corrección (verificada contra docs.genexus.com):
 > sufijo `on <evento>;` en "Before Action Triggering events",
 > https://docs.genexus.com/en/wiki?8283,Before+Action+Triggering+events ; lista de eventos
 > del sistema en "Events in Transactions",
@@ -16,7 +16,9 @@ Los triggers en GeneXus son bloques de código que se ejecutan automáticamente 
 > `AfterUpdate`, `BeforeDelete`, `AfterDelete` son eventos de disparo que se agregan como
 > sufijo `on <evento>;` al FINAL de una **Rule**. Ejemplo: `msg("Registro creado") on AfterInsert;`.
 > Todo lo que sigue describe CUANDO se ejecuta cada disparador; para la SINTAXIS real ver
-> `genexus-transaction-rag.md`, seccion "Reglas de disparo (rule-triggering events) en Transactions".
+> `genexus-rules-rag.md`, seccion "Cuándo se dispara cada regla (Transaction)" (con URL en cada afirmación).
+> El bloqueo se hace con `Error(...)`. `Default` no es un evento de disparo.
+> Lista completa de valores de `on <evento>`: BeforeValidate, BeforeInsert, BeforeUpdate, BeforeDelete, BeforeComplete, AfterValidate, AfterInsert, AfterUpdate, AfterDelete, AfterComplete, AfterLevel `<nivel>` [Ref-Reglas].
 
 ## Paradigmas de Programación Reactiva
 
@@ -33,10 +35,10 @@ Para entender los triggers, es esencial comprender el ciclo completo que ocurre 
 
 ### Pipeline de Operaciones de Persistencia
 
-Cuando un usuario ejecuta una operación que resulta en un INSERT, UPDATE o DELETE en la base de datos (por ejemplo, presionando el botón de Accept en una Transaction), GeneXus sigue este secuencia estricta:
+Cuando un usuario ejecuta una operación que resulta en un INSERT, UPDATE o DELETE en la base de datos (por ejemplo, presionando el botón de Accept en una Transaction), GeneXus sigue esta secuencia (modelo conceptual: la documentación describe el orden por dependencias de datos, no esta lista fija; el orden exacto no está verificado):
 
 1. **Validación de Rules**: Ejecución de todas las Rules de validación definidas en la Transaction
-   - Si cualquier Rule falla (usa `stop`), el proceso se detiene aquí y se muestran los errores al usuario
+   - Si cualquier Rule falla (usa `Error(...)`, que bloquea el guardado; ver genexus-rules-rag.md), el proceso se detiene aquí y se muestran los errores al usuario
    - Las Rules representan la capa de validación que debe pasar antes de cualquier operación de persistencia
 
 2. **Ejecución de Triggers "Before"**: 
@@ -44,7 +46,7 @@ Cuando un usuario ejecuta una operación que resulta en un INSERT, UPDATE o DELE
    - BeforeUpdate (para operaciones de actualización)
    - BeforeDelete (para operaciones de eliminación)
    - Estos triggers se ejecutan ANTES de que ocurra la operación física en la base de datos
-   - Si un trigger "Before" usa `stop`, la operación se cancela y no se procede a la base de datos
+   - Si un trigger "Before" usa `Error(...)`, la operación se cancela y no se procede a la base de datos (no verificado: la documentación leída no lo describe para triggers Before)
 
 3. **Operación Física en Base de Datos**:
    - El INSERT, UPDATE o DELETE real se ejecuta contra la base de datos
@@ -73,7 +75,7 @@ Esta separación en fases sirve a varios propósitos importantes:
 #### BeforeInsert
 - **Propósito**: Preparar datos antes de insertar un nuevo registro
 - **Casos de uso típicos**:
-  - Establecer valores por defecto para campos (fechas de creación, usuarios que crearon, etc.)
+  - Establecer valores por defecto para campos (fechas de creación, usuarios que crearon, etc.). `Default` no es un evento; se evalúa por dependencias y solo en Insert (ver genexus-rules-rag.md)
   - Generar automáticamente valores únicos (códigos, números de secuencia)
   - Realizar validaciones que solo aplican a nuevas inserciones (por ejemplo, verificar que un código no exista)
   - Calcular campos derivados que dependen de otros valores
@@ -141,11 +143,11 @@ Todo el pipeline (Rules → Triggers Before → Operación DB → Triggers After
 ### Manejo de Errores en Triggers
 
 - **En Triggers "Before"**: 
-  - Usar `stop` cancela la operación y evita que se llegue a la base de datos
-  - Cualquier cambio hecho antes del `stop` en el mismo trigger se deshace automáticamente como parte de la cancelación
+  - Usar `Error(...)` cancela la operación y evita que se llegue a la base de datos (no verificado: la documentación leída no lo describe para triggers Before)
+  - Cualquier cambio hecho antes del `Error(...)` en el mismo trigger se deshace automáticamente como parte de la cancelación (no verificado)
   
 - **En Triggers "After"**:
-  - `stop` no tiene efecto para detener la operación (ya se persitió)
+  - `Error(...)` no puede detener la operación física (ya se persistió; no verificado)
   - Los cambios hechos en triggers "After" forman parte de la transacción y serán deshechos si ocurre un Rollback posterior
   - Es importante manejar errores dentro de los triggers "After" para evitar que problemas en la lógica de seguimiento causen rollbacks innecesarios de operaciones que fueron exitosas en términos de persistencia primaria
 
@@ -156,7 +158,7 @@ Todo el pipeline (Rules → Triggers Before → Operación DB → Triggers After
 | Característica | Rules | Triggers |
 |----------------|-------|----------|
 | **Momento de ejecución** | Antes de cualquier trigger | Antes (Before) o después (After) de la operación DB |
-| **Pueden detener la operación** | Sí (con `stop`) | Sí (solo en Before/After, pero After no puede detener la operación física) |
+| **Pueden detener la operación** | Sí (con `Error(...)`) | Before: sí con `Error(...)` (no verificado); After no puede detener la operación física |
 | **Propósito principal** | Validación de datos y lógica de derivación | Lógica de preparación, seguimiento y reacciones a cambios de persistencia |
 | **Contexto** | Disponibles en múltiples objetos (Transaction, Procedure, etc.) | Principalmente en Transactions |
 | **Acceso a estado** | Valores actuales de atributos | Before: valores actuales; After: valores después de operación DB |
@@ -221,7 +223,7 @@ Los triggers trabajan en conjunto con otros mecanismos de GeneXus:
 
 Cuando se trabaja con Business Components (BCs), es importante entender cómo se relacionan con los triggers:
 - Los BCs heredan automáticamente el comportamiento de triggers de su Transaction subyacente
-- Al usar `Save()` en un BC, se ejecuta el pipeline completo: Rules → Triggers Before → Operación DB → Triggers After
+- Al usar `Save()` en un BC, se ejecuta el pipeline completo: Rules → Triggers Before → Operación DB → Triggers After (no verificado)
 - Esto significa que la lógica de triggers se ejecuta automáticamente al usar BCs, proporcionando consistencia entre la interfaz de usuario y el acceso programático
 
 ## Modelo Mental para Trabajar con Triggers

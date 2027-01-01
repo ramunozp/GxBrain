@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Artech.Architecture.Common.Objects;
 using Artech.Genexus.Common;
+using Artech.Genexus.Common.CustomTypes;
 using Artech.Genexus.Common.Parts;
+using Artech.Genexus.Common.Types;
+using Newtonsoft.Json;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
@@ -32,7 +36,8 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Required("sourceObjectName", "string", "Objeto origen"),
             Optional("sourceObjectType", "string", "Tipo del objeto origen", null),
             Required("targetObjectName", "string", "Objeto destino. DEBE empezar con GxBTmp_"),
-            Optional("targetObjectType", "string", "Tipo del objeto destino", null)
+            Optional("targetObjectType", "string", "Tipo del objeto destino", null),
+            Optional("typeMap", "string", "JSON {objeto real: temporal}: las variables de esos tipos pasan al temporal", null)
         );
 
         public override string RequiredPart => GxPart.Variables;
@@ -62,6 +67,12 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 var dstVp = dst.Parts.Get<VariablesPart>();
                 if (srcVp == null) return ToolResult.Fail($"'{srcName}' no tiene VariablesPart.");
                 if (dstVp == null) return ToolResult.Fail($"'{dstName}' no tiene VariablesPart.");
+
+                var typeMapJson = GetString(parameters, "typeMap");
+                var typeMap = string.IsNullOrWhiteSpace(typeMapJson)
+                    ? new Dictionary<string, string>()
+                    : new Dictionary<string, string>(
+                        JsonConvert.DeserializeObject<Dictionary<string, string>>(typeMapJson), StringComparer.OrdinalIgnoreCase);
 
                 var copied = new List<string>();
                 var notCopied = new List<object>();
@@ -93,6 +104,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                         // este punto, así que se perdían (reproducido: &causas_fechaAnomalia, 45→44).
                         // Solo afecta al temporal; el objeto real no se toca.
                         ClearAutoDefined(clone, vn);
+                        RelinkType(model, v, clone, typeMap);
                         dstVp.Add(clone);
                         copied.Add(vn);
                         LogXmlComparison(vn, v, clone);
@@ -105,6 +117,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                             // Si Clone dejó algo a medias en el destino, no seguir: MoveToPart reutiliza por nombre.
                             v.MoveToPart(dstVp, out _);
                             ClearAutoDefined(dstVp.GetVariable(vn), vn);   // ver comentario en Clone
+                            RelinkType(model, v, dstVp.GetVariable(vn), typeMap);
                             copied.Add(vn);
                         }
                         catch (Exception ex2)
@@ -116,6 +129,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 }
 
                 if (copied.Count > 0) dst.Save();   // un solo Save() al final
+                dstVp = Reread(model, dst).Parts.Get<VariablesPart>() ?? dstVp;
 
                 var lostAfterSave = new List<string>();
                 int dstCountAfter = dstVp.Variables.Cast<Variable>().Count();
@@ -131,6 +145,16 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                             notCopied.Add(new { name = cn, reason = "GeneXus la quitó del destino al guardar" });
                             lostAfterSave.Add(cn);
                             continue;
+                        }
+                        var expected = VariableReadBack.From(srcVp.Variables.Cast<Variable>().ToList()
+                            .First(x => string.Equals(x.Name, cn, StringComparison.OrdinalIgnoreCase)));
+                        expected.Description = null; // no afecta la validación del temporal
+                        var diff = expected.Mismatch(VariableReadBack.From(d));
+                        if (diff != null)
+                        {
+                            Log.Warn($"[copy_variables] POST-SAVE &{cn}: quedó distinta al origen: {diff}");
+                            notCopied.Add(new { name = cn, reason = diff });
+                            lostAfterSave.Add(cn);
                         }
                         Log.Info($"[copy_variables] POST-SAVE &{d.Name}: tipo={d.Type} longitud={d.Length} decimales={d.Decimals} coleccion={d.IsCollection} atributoBase='{d.AttributeBasedOn?.Name}' dominioBase='{d.DomainBasedOn?.Name}'");
                     }
@@ -155,6 +179,34 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             {
                 Log.Error($"Error en copy_variables '{srcName}' → '{dstName}'.", ex);
                 return ToolResult.Fail(BuildSaveError($"copiar variables de '{srcName}' a '{dstName}'", ex));
+            }
+        }
+
+        // Si el tipo de la variable es un objeto de 'typeMap' (Business Component, SDT o su ítem), enlaza la
+        // copia con el temporal conservando ítem y colección. Si no enlaza, queda apuntando al real.
+        private void RelinkType(KBModel model, Variable origin, Variable copy, Dictionary<string, string> typeMap)
+        {
+            if (copy == null || typeMap.Count == 0) return;
+            try
+            {
+                var type = origin.GetPropertyValue<AttCustomType>("ATTCUSTOMTYPE");
+                if (type == null || string.IsNullOrEmpty(type.Guid)) return;
+                var key = AttCustomType.GetEntityKey(model, type);
+                var target = key == null ? null : KBObject.Get(model, key);
+                if (target == null || !typeMap.TryGetValue(target.Name, out var temp)) return;
+
+                // Descripción: 'Objeto', 'Objeto.Item' o con módulo delante o detrás.
+                var path = (type.GetDescription(model) ?? string.Empty).Split(',')[0].Trim().Split('.');
+                int at = Array.FindIndex(path, s => string.Equals(s, target.Name, StringComparison.OrdinalIgnoreCase));
+                var text = at < 0 ? temp : string.Join(".", new[] { temp }.Concat(path.Skip(at + 1)));
+                bool isCollection = origin.IsCollection;
+                if (!DataType.ParseInto(model, text, copy))
+                    Log.Warn($"[copy_variables] &{origin.Name}: '{text}' no enlazó; queda el tipo original.");
+                copy.IsCollection = isCollection;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[copy_variables] &{origin.Name}: no se pudo enlazar con el temporal: {ex.Message}");
             }
         }
 

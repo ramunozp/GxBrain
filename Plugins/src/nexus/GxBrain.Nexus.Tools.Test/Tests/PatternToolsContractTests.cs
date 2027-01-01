@@ -22,7 +22,7 @@ namespace GxBrain.Nexus.Tools.Test.Tests
                          && !t.IsAbstract && typeof(IKbTool).IsAssignableFrom(t))
                 .ToList();
 
-            Assert.That(types.Count, Is.GreaterThanOrEqualTo(5), "Se esperaban ≥5 tools de patrones.");
+            Assert.That(types.Count, Is.GreaterThanOrEqualTo(7), "Se esperaban ≥7 tools de patrones.");
             foreach (var t in types)
             {
                 var tool = (IKbTool)Activator.CreateInstance(t);

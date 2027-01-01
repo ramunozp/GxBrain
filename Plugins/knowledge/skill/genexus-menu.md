@@ -5,8 +5,9 @@
 Activar cuando el usuario pide:
 - "crea un menú", "nuevo Menu de navegación"
 - "agrega opción al menú", "agrega submenú"
-- "modifica el Menu X", "agrega seguridad a opción de menú"
-- "menú con permisos por rol", "menú principal de la aplicación"
+- "modifica el Menu X", "menú principal de la aplicación"
+
+El Menu es nativo (Android, Apple y Angular), no un menú de páginas web.
 
 ## RAG de referencia
 `knowledge/rag/genexus-menu-rag.md`
@@ -15,7 +16,7 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear Menu nuevo
 1. `check_object_exists` — verificar que no exista
-2. `create_object` (objectName, objectType=Menu, description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType=Menu, targetFolder)
+2. `create_object` (objectName, objectType=Menu, description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. `get_object_properties` — revisar propiedades del menú creado
 4. `update_object_property` (objectName, objectType=Menu, propertyName, propertyValue) — configurar propiedades generales si aplica
 
@@ -37,6 +38,6 @@ El objeto Menu **no tiene EventsPart ni RulesPart modificables vía MCP** (no ti
 
 ## Restricciones críticas
 - R1: Cada opción debe tener link a objeto válido de la KB — verificar con `check_object_exists` antes de definirla
-- R2: Opciones con datos sensibles deben tener `SecurityLevel` o `SecurityPermission`
-- R3: Sin rutas duplicadas entre opciones — revisar antes de agregar
-- R4: Nombres descriptivos en idioma de la KB — no usar "Opcion1", "Item2"
+- R2: Sin rutas duplicadas entre opciones — revisar antes de agregar
+- R3: Nombres descriptivos en idioma de la KB — no usar "Opcion1", "Item2"
+- Restricción de seguridad por opción: no hay fuente verificada; no la prometas al usuario.

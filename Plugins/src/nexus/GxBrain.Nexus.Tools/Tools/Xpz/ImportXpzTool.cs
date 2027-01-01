@@ -50,6 +50,9 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
                         "No se pudo obtener el servicio de importación del SDK GeneXus.");
 
                 int count = XpzServiceAccessor.Import(importer);
+                var failure = XpzImportOutcome.FailureMessage(count, $"'{filePath}'");
+                if (failure != null)
+                    return ToolResult.Fail(failure);
 
                 return ToolResult.Ok(new
                 {
@@ -61,7 +64,7 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             catch (Exception ex)
             {
                 Log.Error($"Error en import_xpz '{filePath}'.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"importar '{filePath}'", ex));
             }
         }
     }

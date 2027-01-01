@@ -92,7 +92,12 @@ namespace GxBrain.Cortex.Test.Context
             Write("rag", "genexus-attribute-rag.md", "ATTR-RAG");
             var loader = new KnowledgeLoader(_dir);
 
+#if GX16
+            // GX16 no tiene Design System: el RAG de DSO no se entrega.
+            Assert.That(loader.GetTypeRag("DesignSystem") ?? string.Empty, Does.Not.Contain("DSO-RAG"));
+#else
             Assert.That(loader.GetTypeRag("DesignSystem"), Does.Contain("DSO-RAG"));
+#endif
             Assert.That(loader.GetTypeRag("Attribute"), Does.Contain("ATTR-RAG"));
         }
 

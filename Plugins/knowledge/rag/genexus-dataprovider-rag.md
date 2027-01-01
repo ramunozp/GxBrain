@@ -6,112 +6,128 @@ Un DataProvider es un objeto declarativo que define consultas de datos. GeneXus 
 
 ## Ejemplos concretos
 
-### DataProvider simple (salida plana)
+### Qué va en cada parte (importante al escribir con las tools)
+Los ejemplos de abajo muestran el objeto completo en texto. En la KB cada bloque se escribe por separado; nunca mandes `DataProvider <nombre> { … }`, `#Rules`, `#Variables` ni `#Properties` como código:
+
+| Bloque del ejemplo | Dónde se escribe |
+|---|---|
+| Grupos y asignaciones | `set_part_content`, `SourcePart` |
+| `#Rules` (`parm(...)`) | `set_part_content`, `RulesPart` |
+| `#Variables` | `add_variable` / `add_sdt_variable` |
+| `#Properties` (`Output`, `Collection`, `CollectionName`) | `update_object_property`, con los nombres `OutputSDT`, `OutputCollection`, `OutputCollectionName` |
+
+`SourcePart` de un Data Provider que llena el SDT `Item` desde la Transaction `Trn`:
+```
+Item from Trn
+{
+    Nombre = TrnNombre
+}
+```
+Un Data Provider no lleva `For each`, `New` ni `&var.Add()`: es declarativo.
+
+### Estructura general
+```
+DataProvider <nombre>
+{
+    <grupo>
+    {
+        <asignaciones>
+        <item> <cláusulas>
+        {
+            <elementos>
+        }
+    }
+
+    #Rules
+        parm(in: &pParametro);
+    #End
+
+    #Variables
+        pParametro [ DataType = 'VarChar(64)' ]
+    #End
+
+    #Properties
+        Output = "<SDT existente>"
+    #End
+}
+```
+- El grupo raíz corresponde a un SDT o BC existente (o a un grupo contenedor de colección cuyos ítems coinciden con un SDT o BC).
+- Los elementos son asignaciones a miembros del SDT o propiedades del BC.
+- Las variables van en `#Variables`, con `DataType` obligatorio.
+- Las cláusulas van inmediatamente después del nombre del ítem, en este orden: `Output`, `From`, `Order`, `Unique`, `Using`, `Input`, `Where`.
+- No se usan operadores de asignación abreviados (`+=`, `-=`, etc.).
+
+### DataProvider con filtro y orden
 ```
 DataProvider ListaVentas
 {
-    VentaId
-    VentaFecha
-    ClienteNombre
-    VentaTotal
-    foreach Ventas
-        where VentaFecha >= Today() - 30
-        order VentaFecha desc
-        VentaTotal >= 1000
-    endforeach
-}
-```
-
-### DataProvider con salida a SDT (jerárquico)
-```
-DataProvider VentasPorCliente
-{
-    Cliente
+    VentaCollectionItem Order (VentaFecha) Where VentaTotal >= 1000
     {
-        ClienteId = ClienteId
+        VentaId = VentaId
         ClienteNombre = ClienteNombre
-        TotalVentas = sum(VentaTotal)
-        foreach Ventas
-            where ClienteId = ClienteId
-        endforeach
+        VentaTotal = VentaTotal
     }
+
+    #Rules
+    #End
+
+    #Variables
+    #End
+
+    #Properties
+        Output = "VentaCollection"
+    #End
 }
 ```
+En `Order`, el criterio entre paréntesis indica orden descendente.
 
-### DataProvider con parámetros de entrada
+### DataProvider con DataSelector
 ```
-DataProvider BuscarClientes
+DataProvider ListaVentasActivas
 {
-    ClienteId
-    ClienteNombre
-    foreach Clientes
-        where ClienteNombre like &pFiltro + '%'
-        order ClienteNombre
-    endforeach
+    VentaCollectionItem Using VentasVigentes()
+    Where &pTipo = 'A'
+    {
+        VentaId = VentaId
+        VentaTotal = VentaTotal
+    }
+
+    #Rules
+        parm(in: &pTipo);
+    #End
+
+    #Variables
+        pTipo [ DataType = 'VarChar(64)' ]
+    #End
+
+    #Properties
+        Output = "VentaCollection"
+    #End
 }
 ```
-Se invoca: `&resultados = BuscarClientes(&pFiltro)`
-- Atributos específicos de una o más transacciones
-- Expresiones calculadas (sumas, promedios, concatenaciones, etc.)
-- Valores constantes o de variables
-- SDTs para estructurar resultados complejos
+El parámetro se declara en `#Rules` con `parm(in: ...)` y en `#Variables` con su `DataType`.
 
-### Condiciones de Filtrado (WHERE)
+### Cláusulas de recuperación
 
-Las condiciones especifican qué registros deben incluirse en el resultado:
-- Comparaciones simples (=, <>, <, >, <=, >=)
-- Condiciones compuestas (AND, OR, NOT)
-- Subconsultas para filtros complejos
-- Funciones y expresiones en condiciones
+- `Where <condiciones>`: filtra registros; puede repetirse (se combinan con AND).
+- `Order <criterios>`: ordena en el orden de aparición; entre paréntesis = descendente.
+- `Unique <atributos>`: exige valores únicos por esos atributos.
+- `Using <DataSelectors>`: aplica uno o más DataSelector; si el DataSelector ya cubre `Where` u `Order`, esas cláusulas se omiten.
+- `Input <var> in <colección>` o `Input <var> = <inicio> to <fin> [step <paso>]`: itera.
+- `From <transacciones>`: transacciones base; se omite si la base está implícita.
 
-### Ordenamiento (ORDER BY)
+### Output (cantidad de resultados)
 
-El ordenamiento especifica la secuencia en que se presentarán los resultados:
-- Orden ascendente o descendente
-- Por uno o más atributos
-- Puede incluir expresiones calculadas
+- `[Default]`: el grupo se emite solo si no existe un grupo previo con el mismo nombre.
+- `[NoOutput]`: no emite el grupo; solo sus subelementos.
+- `[OutputIfDetail]`: emite la colección con cabecera y líneas de detalle.
+- `[Count = N]` y `[Skip = M]`: limitan resultados; se puede usar uno o ambos.
+- `[One]`: devuelve solo el primer registro.
+- Solo se permite un `Output` por grupo.
 
-### Agrupamiento y Agregación (GROUP BY)
+### Agregación
 
-Para operaciones de resumen:
-- **GROUP BY**: Define los grupos sobre los que se aplicarán las funciones de agregación
-- **Funciones de Agregación**: SUM, COUNT, AVG, MAX, MIN, etc.
-- **HAVING**: Filtra los grupos después de aplicar la agregación (similar a WHERE pero para grupos)
-
-### Uniones (JOINs)
-
-Para combinar datos de múltiples transacciones:
-- **INNER JOIN**: Solo registros que coinciden en ambas transacciones
-- **LEFT JOIN (LEFT OUTER)**: Todos los registros de la transacción izquierda, más coincidencias de la derecha
-- **RIGHT JOIN (RIGHT OUTER)**: Todos los registros de la transacción derecha, más coincidencias de la izquierda
-- **FULL JOIN (FULL OUTER)**: Todos los registros de ambas transacciones
-
-## Flujo de Ejecución
-
-Cuando se invoca un DataProvider, GeneXus sigue este proceso interno:
-
-1. **Análisis de la Especificación**: Interpreta las cláusulas SELECT, FROM, WHERE, GROUP BY, HAVING, ORDER BY
-2. **Optimización de Consulta**: Aplica optimizaciones basadas en índices, estadísticas y reescritura de expresiones
-3. **Generación de SQL**: Produce una consulta SQL equivalente que se ejecuta contra la base de datos
-4. **Ejecución**: Envía la consulta al motor de base de datos y recibe los resultados
-5. **Mapeo de Resultados**: Convierte los resultados de la base de datos en el formato especificado (atributos individuales, SDTs, etc.)
-6. **Devolución de Resultados**: Retorna los resultados al llamador en el formato especificado
-
-## Manejo de Resultados
-
-Los DataProviders pueden devolver resultados en varios formatos:
-
-### Resultados Escalares
-Un solo valor (por ejemplo, un conteo o una suma)
-
-### Resultados de Fila Única
-Un registro con múltiples atributos (similar a una instancia de transacción)
-
-### Resultados Múltiples (Colección)
-Varios registros, cada uno con la misma estructura (similar a un For Each)
-
-### Resultados Jerárquicos
-Datos con relaciones padre-hijo (por ejemplo, facturas con sus líneas)
+Las agregaciones se escriben con fórmulas (`Sum`, `Count`, `Average`, `Find`, `Max`, `Min`) dentro de los elementos. Ver el RAG de fórmulas. La referencia no define `GROUP BY`, `HAVING` ni `JOIN` para DataProvider.
 
 ## Relación con Otros Conceptos GeneXus
 
@@ -120,92 +136,10 @@ Los DataProviders se integran con varios componentes de la plataforma GeneXus:
 - **Transacciones**: Los DataProviders consultan datos de transacciones existentes
 - **SDTs**: Los resultados pueden estructurarse utilizando SDTs para mayor legibilidad y reutilización
 - **Procedures**: Los DataProviders se utilizan comúnmente dentro de Procedures para obtener datos
-- **Web Panels**: Los resultados de DataProviders pueden mostrarse directamente en grids o utilizzados para poblar controles
+- **Web Panels**: Los resultados de DataProviders pueden mostrarse directamente en grids o usarse para poblar controles
 - **Business Components**: Aunque los BC proporcionan acceso a datos, los DataProviders ofrecen una alternativa más flexible para consultas complejas
 - **Reportes**: Los DataProviders son frecuentemente utilizados como fuente de datos para reportes
 
-## Ventajas sobre SQL Nativo
-
-Aunque GeneXus permite escribir SQL nativo mediante ciertos objetos, los DataProviders ofrecen varias ventajas:
-
-1. **Independencia de la Plataforma**: El mismo DataProvider puede generar SQL optimizado para diferentes motores de base de datos
-2. **Integración con el Lenguaje**: Mejor control de tipos, autocompletado y detección de errores en tiempo de desarrollo
-3. **Mantenimiento**: Los cambios en el esquema de la base de datos son manejados de forma más consistente
-4. **Legibilidad**: La sintaxis declarativa suele ser más intuitiva que el SQL equivalente para consultas complejas
-5. **Seguridad**: Reduce el riesgo de inyección SQL ya que GeneXus maneja la construcción de la consulta
-
-Este conocimiento teórico proporciona la base necesaria para comprender y aplicar efectivamente las técnicas operativas detalladas en el skill correspondiente para usar DataProviders en GeneXus.
-
----
-
-# Parm() en GeneXus
-
-## ¿Qué es Parm()?
-
-Parm() define los parámetros de entrada y salida de un Procedure en la sección de Rules. Es la interfaz de comunicación del Procedure con el exterior.
-
-## Formato estándar (multilínea)
-
-```geneexus
-Procedure CalcularTotal
-  parm(
-      in: &pPrecio (Numeric)(10,2),     // Precio unitario del producto
-      in: &pCantidad (Numeric)(10),      // Cantidad de unidades
-      in: &pDescuento (Numeric)(5,2),    // Porcentaje de descuento
-      out: &oSubtotal (Numeric)(12,2),   // Subtotal sin descuento
-      out: &oTotal (Numeric)(12,2),      // Total con descuento aplicado
-      out: &oMensaje                     // Mensaje de resultado
-      );
-```
-
-## Direcciones de parámetros
-
-| Dirección | Sintaxis | Prefijo | Lectura | Escritura |
-|-----------|----------|---------|---------|-----------|
-| Entrada | `in: &nombre` | &p | Sí | No |
-| Salida | `out: &nombre` | &o | No | Sí |
-| Entrada/Salida | `inout: &nombre` | &io | Sí | Sí |
-
-## Ejemplo: Procedure completo con Parm()
-
-```geneexus
-Procedure ProcesarPedido
-  /*
-   * Procesa un pedido, calcula impuestos y actualiza inventario
-   *
-   * Parámetros:
-   *   in: &pPedidoId    // ID del pedido a procesar
-   *   in: &pUsuarioId   // ID del usuario que procesa
-   *   out: &oExito      // True si se procesó correctamente
-   *   out: &oMensaje    // Mensaje descriptivo del resultado
-   *   out: &oTotal      // Monto total procesado
-   */
-
-  parm(
-      in: &pPedidoId (Numeric)(10),         // ID del pedido
-      in: &pUsuarioId (Numeric)(10),        // Usuario que procesa
-      out: &oExito Boolean,                 // Resultado de la operación
-      out: &oMensaje (Character)(200),      // Mensaje para el usuario
-      out: &oTotal (Numeric)(12,2)          // Total procesado
-      );
-
-  // Validar parámetros
-  If &pPedidoId <= 0
-    &oExito = false
-    &oMensaje = 'ID de pedido inválido'
-    Return
-  EndIf
-
-  &oExito = true
-  &oMensaje = 'Pedido procesado correctamente'
-  Return
-```
-
-## Errores comunes
-- Parm() en una línea → difícil de leer y mantener
-- Parámetros sin tipo → error de compilación
-- Parámetros sin prefijo &p/&o/&io → no se distingue dirección
-- Más de 7 parámetros → interfaz compleja y difícil de usar
-- Sin comentarios en parámetros → no se entiende el propósito
-- `);` en la misma línea del último parámetro → formato incorrecto
+## Fuente
+Referencia de GeneXus 18, objeto DataProvider.
 

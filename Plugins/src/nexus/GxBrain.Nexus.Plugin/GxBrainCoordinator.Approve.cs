@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GxBrain.Core.Models;
+using GxBrain.Core.Localization;
 using GxBrain.Logging;
 using GxBrain.Nexus.Panel;
 using GxBrain.Nexus.Tools.Context;
@@ -31,10 +32,16 @@ namespace GxBrain.Nexus.Plugin
     {
         private string HandleApprove(string actionsJson)
         {
-            ClearPendingPlan();   // el usuario decidió — deja de estar pendiente, se haya podido aplicar o no
             EnsureSettings();
+            // Con solo lectura, aprobar entrega la guía (o la revisión) del plan; no se escribe nada.
+            // La guía cierra el plan pendiente del chat: sin esto, bloquearía cualquier pedido nuevo.
+            // La guía sigue registrada en _guidedFlow, así que «Ya lo hice, revisar» la retoma.
             if (_readonly)
-                return ApproveJson(false, "Modo solo lectura activado. Desactívalo en Configuración para aplicar cambios.");
+            {
+                ClearPendingPlan();
+                return ApproveReadOnly(actionsJson);
+            }
+            ClearPendingPlan();   // el usuario decidió — deja de estar pendiente, se haya podido aplicar o no
             System.Collections.Generic.List<ToolCallEntry> actions;
             try { actions = ParseActions(actionsJson); }
             catch (Exception ex) { return ApproveJson(false, "Acciones inválidas: " + ex.Message); }
@@ -65,6 +72,17 @@ namespace GxBrain.Nexus.Plugin
             if (actions.Count == 0)
                 return ApproveJson(true, "Listo (no había cambios para aplicar).");
 
+            // Plan que se guió con solo lectura y ahora se aprueba sin solo lectura (igual que en la terminal, ApplyPlanCore):
+            // lo que ya está en la KB no se vuelve a crear, y si no queda nada la revisión se da por completa.
+            var guidedKey = GuidedKey(null, actions);
+            if (IsGuidedPlan(guidedKey))
+            {
+                var guidedOriginal = actions;
+                actions = DropAlreadyInKb(guidedKey, actions, out int alreadyInKb);
+                if (actions.Count == 0)
+                    return ApproveJson(true, CompleteGuidedPlanFromKb(guidedKey, guidedOriginal, alreadyInKb));
+            }
+
             // Guard: un plan ya aplicado no se reaplica (mismo criterio que el chat, por contenido del plan).
             if (PlanAlreadyApplied(actions, out var prevApplied))
                 return ApproveJson(true, "Esto ya se aplicó antes, no se volvió a tocar la KB. " + (prevApplied ?? ""));
@@ -72,10 +90,10 @@ namespace GxBrain.Nexus.Plugin
             // Ver comentario igual en ApplyPlanForTerminal/ApplyPlanCore: el DryRun previo valida contra
             // un objeto temporal, no contra el real — sin este chequeo, un plan que toca un objeto
             // inexistente sin crearlo terminaba mostrando un diff "antes vacío" y fallando al aplicar.
-            if (PhaseActionsMissingCreate(actions))
+            if (FindObjectMissingCreate(actions, out var missingObject))
             {
-                Log.Warn("[GxBrain/Approve] PhaseActionsMissingCreate devolvió true — rechazado.");
-                return ApproveJson(false, "El plan incluye acciones sobre un objeto que no existe en la KB y este mismo plan no lo crea (falta 'create_object'). No se aplicó nada.");
+                Log.Warn($"[GxBrain/Approve] PhaseActionsMissingCreate: falta '{missingObject}' — rechazado.");
+                return ApproveJson(false, Msg.PlanMissingCreateForObject(_language, missingObject));
             }
 
             // CREATE (el plan crea el objeto) → sin diff, ejecuta directo.
@@ -87,7 +105,7 @@ namespace GxBrain.Nexus.Plugin
                      (isCreate || directOnly ? "ejecución directa" : "camino de diff"));
             if (isCreate || directOnly)
             {
-                var exec = _execEngine.Execute(_session, actions);
+                var exec = ExecuteAndTrack(actions);
                 if (!exec.Success)
                     return ApproveJson(false, (exec.Error ?? "error") + (exec.RolledBack ? " — se revirtió todo." : ""));
                 // Registrar qué objetos fueron creados o modificados en este plan para que los agentes
@@ -130,7 +148,9 @@ namespace GxBrain.Nexus.Plugin
             // Un diff por vez, EN SERIO bloqueante — sin esto, un plan con varios objetos disparaba
             // varias ventanas de diff casi juntas (ShowDiffPanel no bloquea) y cada una nueva cerraba
             // a la anterior antes de que el usuario pudiera verla ("el diff está vacío").
-            var groups = GroupActionsByObject(actions);
+            var groups = DeleteBatch.MergeGroups(GroupActionsByObject(actions));
+            // El avance de fase se evalúa una vez, con todo lo aprobado, al terminar los diffs.
+            var appliedActions = new System.Collections.Generic.List<ToolCallEntry>();
             foreach (var kv in groups)
             {
                 var objActions = kv.Value;
@@ -142,7 +162,7 @@ namespace GxBrain.Nexus.Plugin
                 var diffResult = ShowDiffBlocking(objName, objType, objDiffs, objActions);
                 bool wasApplied = false;
                 try { wasApplied = diffResult?.Data != null && (bool)(JObject.FromObject(diffResult.Data)["applied"] ?? false); }
-                catch { /* Data sin forma esperada — se asume no aplicado */ }
+                catch (Exception ex) { Log.Warn($"[GxBrain] Resultado de '{objName}' sin la forma esperada, se asume no aplicado: {ex.Message}"); }
 
                 if (wasApplied)
                 {
@@ -157,7 +177,7 @@ namespace GxBrain.Nexus.Plugin
                     InvalidateSupersededPlans(objActions);
                     PostActionSummary(objActions);
                     TryOpenAffectedObjects(objActions);
-                    TryAdvancePhaseAfterApply(objActions, okMsg);
+                    appliedActions.AddRange(objActions);
                 }
                 else
                 {
@@ -188,6 +208,8 @@ namespace GxBrain.Nexus.Plugin
                     break;
                 }
             }
+            if (appliedActions.Count > 0)
+                TryAdvancePhaseAfterApply(appliedActions, "Cambios aplicados.");
             return ApproveJson(true, "Revisá los diffs (antes/después) y apruébalos para aplicar los cambios.");
         }
 

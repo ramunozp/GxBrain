@@ -27,13 +27,13 @@ No hay RAG propio: la librería Chameleon (`@genexus/chameleon-controls-library`
 
 ### Caso: Crear WebPanel nuevo con componente Chameleon
 1. `check_object_exists` (objectName) → verificar que no exista
-2. `create_object` (objectName, objectType: "WebPanel", description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
+2. `create_object` (objectName, objectType: "WebPanel", description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. `add_variable` (objectName, variableName, dataType, description, columnTitle) para cada variable necesaria del componente
 4. `add_event` (objectName, objectType: "WebPanel", eventName: "Start", eventCode: inicialización del componente)
 
 ## Mapeo GeneXus → Chameleon (selección principal)
 
-| Control GeneXus | Componente Chameleon | Props principales |
+| Control GeneXus | Componente Chameleon | Props principales (confirmar en la versión instalada) |
 |----------------|----------------------|-------------------|
 | Edit | ch-edit | value, disabled, placeholder, type |
 | Edit password | ch-edit type=password | value, disabled |

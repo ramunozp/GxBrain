@@ -42,6 +42,10 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             string direction   = GetString(parameters, "direction");
             string filePath    = GetString(parameters, "filePath");
             bool onlyStructure = GetBool(parameters, "onlyStructure");
+#if GX16
+            if (onlyStructure)
+                return ToolResult.Fail(Gx16.Gx16Support.OnlyStructureUnavailable);
+#endif
 
             Log.Info($"[export_refs_xpz] Sesión={session.SessionId} " +
                      $"object='{objectName}:{objectType}' direction='{direction}'");
@@ -83,7 +87,8 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
                 if (onlyStructure)
                     XpzServiceAccessor.SetOnlyStructures(exporter);
 
-                XpzServiceAccessor.Export(exporter);
+                if (!XpzServiceAccessor.Export(exporter))
+                    return ToolResult.Fail($"GeneXus no pudo exportar a '{filePath}': revisar el Output del IDE.");
                 var fileInfo = new FileInfo(filePath);
 
                 return ToolResult.Ok(new
@@ -99,7 +104,7 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             catch (Exception ex)
             {
                 Log.Error("Error en export_refs_xpz.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"exportar las referencias de '{objectName}'", ex));
             }
         }
 

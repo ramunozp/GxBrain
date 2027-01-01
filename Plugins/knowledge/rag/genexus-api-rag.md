@@ -68,9 +68,9 @@ La protección de servicios REST es crucial y se puede implementar mediante vari
 
 Los servicios REST en GeneXus se integran con varios componentes de la plataforma:
 
-- **Procedures**: Contienen la lógica de negocio que se expone mediante el servicio.
+- **Procedures**: Contienen la lógica de negocio que el API Object invoca (un servicio delega en ellos; no son el servicio).
 - **SDTs (Structured Data Types)**: Se utilizan para definir la estructura de los datos que se intercambian en las solicitudes y respuestas.
-- **Manejo de Errores**: Los Procedures pueden generar códigos de estado HTTP apropiados mediante variables estándar como &RestCode.
+- **Manejo de Errores**: El API Object define `RestCode` (código HTTP de respuesta) como variable de objeto; `RestCode` no se declara en Procedures.
 - **Seguridad**: GeneXus permite integrar servicios REST con sistemas de seguridad como GAM (GeneXus Access Manager) mediante anotaciones de seguridad.
 
 Este conocimiento teórico proporciona la base necesaria para comprender y aplicar efectivamente las técnicas operativas detalladas en el skill correspondiente para crear y consumir servicios REST en GeneXus.

@@ -16,10 +16,17 @@ namespace GxBrain.Cortex.Context
             var o = options ?? new SystemPromptOptions();
             var sb = new StringBuilder();
             sb.AppendLine("## INSTRUCCIONES OBLIGATORIAS (prioridad máxima)");
+            if (!string.IsNullOrWhiteSpace(o.PlatformLine))
+                sb.AppendLine(o.PlatformLine);
 
             bool english = string.Equals(o.Language, "en", System.StringComparison.OrdinalIgnoreCase);
             bool portuguese = string.Equals(o.Language, "pt", System.StringComparison.OrdinalIgnoreCase);
-            if (english)
+            if (o.FollowUserLanguage)
+            {
+                sb.AppendLine("!! IDIOMA: usa el idioma en que te habla el usuario, o el que te pida, aunque estas instrucciones y la documentación estén en español. Vale para todo tu texto y también para los textos que entrega GxBrain (planes, guías, avisos, preguntas): traduce sus frases. !!");
+                sb.AppendLine("!! COMENTARIOS Y DESCRIPCIONES DE CÓDIGO: en ese mismo idioma, salvo que el usuario pida otro: comentarios (/* */, //) en Source, Events y Rules; comentarios de parámetros de parm(); y el campo Description de variables, atributos y del propio objeto. NUNCA traduzcas los NOMBRES de objetos/atributos/variables/tablas, el código, las cifras ni el planId. NUNCA traduzcas literales de Msg()/Error() ni otro texto para el usuario final de la aplicación ya existente: ese texto sigue el idioma de la aplicación. !!");
+            }
+            else if (english)
             {
                 sb.AppendLine("!! RESPONSE LANGUAGE: write 'explanation' ENTIRELY IN ENGLISH, regardless of the language of these instructions, the technical documentation, or the language the user writes in. This rule has priority over any other language cue. !!");
                 sb.AppendLine("!! CODE COMMENTS AND DESCRIPTIONS IN ENGLISH: inside GeneXus code you write, write in ENGLISH: comments (/* */, //) anywhere — Source, Events, Rules; parm() parameter comments; and the Description field of variables, attributes, and the object itself. NEVER translate object/attribute/variable/table NAMES — keep them exactly as they are (or as the user named them). NEVER translate string literals passed to Msg()/Error() or any other end-user-facing text of the generated application — that text belongs to the business app's own language, not to this chat's language, and must stay untouched. !!");
@@ -88,7 +95,15 @@ namespace GxBrain.Cortex.Context
             sb.AppendLine("Herramientas de ESCRITURA: " + (o.WriteToolCount > 0 ? o.WriteToolCount + " disponible(s)" : "disponibles") + " (crear/modificar objetos, variables, reglas, eventos, diseños).");
             sb.AppendLine("NUNCA menciones nombres de herramientas en 'explanation' ni en texto visible al usuario. Describe acciones en lenguaje natural. Usa el nombre de la acción, no el nombre interno de la herramienta.");
             if (!string.IsNullOrWhiteSpace(o.Tone))
-                sb.AppendLine("TONO (solo estilo en explanation, sin violar ninguna regla obligatoria): " + o.Tone);
+            {
+                if (o.JsonActions)
+                    sb.AppendLine("TONO (solo estilo en explanation, sin violar ninguna regla obligatoria): " + o.Tone);
+                else
+                    // Terminal (Claude Code, opencode): no hay campo explanation; el tono va en todo el texto propio.
+                    sb.AppendLine("TONO OBLIGATORIO (configurado por el usuario en GxBrain): " + o.Tone + " " +
+                        "Personalidad activa: " + GxBrain.Core.Localization.Msg.ToneScope("es") + " " +
+                        "No basta con una sola frase. El tono nunca cambia una regla obligatoria ni la precisión.");
+            }
             return sb.ToString();
         }
     }

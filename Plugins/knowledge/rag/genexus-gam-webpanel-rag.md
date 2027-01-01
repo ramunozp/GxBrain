@@ -7,13 +7,15 @@ Patrones de seguridad en WebPanel usando GeneXus Access Manager (GAM). Define au
 ## Configuración de seguridad en WebPanel
 
 ### Propiedad SecurityLevel
+Tres niveles (mismos que en GAM, ver `genexus-security-rag.md`): `None`, `Authentication`, `Authorization`. No hay un cuarto valor "AuthenticationAuthorization".
 ```genexus
 WebPanel MiPanelSeguro
-    // SecurityLevel: None | Authentication | Authorization | AuthenticationAuthorization
+    // SecurityLevel: None | Authentication | Authorization
     SecurityLevel = Authentication  // requiere usuario autenticado
 ```
 
-### Propiedad SecurityPermissions
+### Propiedad SecurityPermissions (nombre de propiedad no verificado)
+Permiso GAM requerido para `Authorization`. El nombre exacto de la propiedad y su forma en GeneXus 18 no están verificados: confírmalo en la KB antes de escribirlo.
 ```genexus
 WebPanel AdminUsuarios
     SecurityLevel = Authorization

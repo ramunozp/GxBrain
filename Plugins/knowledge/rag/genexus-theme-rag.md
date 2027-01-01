@@ -10,7 +10,7 @@ El **Theme** define la apariencia visual de la aplicación (clases de estilo apl
 - Herramientas de tema: `add_theme_color`, `add_theme_style`.
 
 ## No verificado
-La sintaxis textual de un `Theme` (propiedades, breakpoints, formato de colores) no se documenta porque no se encontró fuente; la forma `Theme MiTema / Color PrimaryColor = ...` de versiones anteriores era inventada. Consultar la KB con `describe_design` / `get_design_class` antes de editar.
+La sintaxis textual de un `Theme` (propiedades, breakpoints, formato de colores) no se documenta porque no se encontró fuente; la forma `Theme MiTema / Color PrimaryColor = ...` de versiones anteriores era inventada. Antes de editar, leer el objeto con `get_object_properties` (`describe_design` / `get_design_class` describen diseños de GxBrain, no objetos Theme).
 
 ## Fuente
-Nexa `object-design-system.md`.
+Documentación oficial de GeneXus (Design System y Theme).

@@ -39,6 +39,5 @@ Leer antes de actuar: `knowledge/rag/genexus-serialization-rag.md`
 ## Restricciones críticas
 - `FromJson()` devuelve Boolean: verificarlo (`If &IsOk`) — nunca asumir que el JSON es válido
 - `ToJson()` solo aplica a variables SDT — no a atributos primitivos ni variables sueltas
-- Todos los Items del SDT deben tener tipo definido antes de serializar — ítems sin tipo generan valores nulos
 - No serializar datos sensibles (passwords, tokens): verificar qué campos incluye el SDT
-- Booleanos serializan como `true/false`, no como `1/0`
+- `ToJson(0)` excluye los datos adicionales (`initialized`, `gx_mode`, `<campo>_z`, `<campo>_GXI`); con `ToJson()` (por defecto) se incluyen

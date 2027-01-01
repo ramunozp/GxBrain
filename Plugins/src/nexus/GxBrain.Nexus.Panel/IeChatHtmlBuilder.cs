@@ -12,6 +12,9 @@ namespace GxBrain.Nexus.Panel
             s.Append("<!DOCTYPE html><html><head><meta charset='utf-8'><meta http-equiv='X-UA-Compatible' content='IE=edge'><style>");
             s.Append("html,body{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI',sans-serif;margin:0;padding:0;height:100%;overflow:hidden}");
             s.Append("*{box-sizing:border-box}");
+            // Foco visible igual para todos los controles. :focus y no :focus-visible: IE11 no lo conoce y descarta la regla.
+            s.Append("button:focus,select:focus,input:focus,textarea:focus,a:focus,.agent-collapse-summary:focus{outline:2px solid #cdd6f4}");
+            s.Append("#mBox:focus,#nsBox:focus{outline:none}");
 
             // Toolbar
             s.Append("#toolbar{padding:6px 8px;border-bottom:1px solid #313244;background:#181825;overflow:hidden}");
@@ -34,7 +37,7 @@ namespace GxBrain.Nexus.Panel
             s.Append(".tbBtn:hover{background:#45475a}");
 
             // Stats
-            s.Append("#stats{padding:2px 10px;background:#11111b;border-bottom:1px solid #181825;font-size:11px;font-family:Consolas,monospace;color:#6c7086;height:20px;overflow:hidden}");
+            s.Append("#stats{padding:2px 10px;background:#11111b;border-bottom:1px solid #181825;font-size:11px;font-family:Consolas,monospace;color:#9399b2;height:20px;overflow:hidden}");
             s.Append(".stat{float:right;margin-left:14px}");
 
             // Scrollbars — pedido explícito del usuario (2026-07-19): TODAS las barras de scroll (vertical
@@ -56,10 +59,10 @@ namespace GxBrain.Nexus.Panel
 
             // Messages
             s.Append(".msg{margin-bottom:10px;overflow:hidden}");
-            s.Append(".lbl{font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px}");
+            s.Append(".lbl{font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px}");
             s.Append(".u .lbl{color:#89b4fa}.a .lbl{color:#a6e3a1}");
             s.Append(".bbl{position:relative;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;word-break:break-word}");
-            s.Append(".bbl .bbl-cp{position:absolute;top:8px;right:8px;background:#313244;border:none;border-left:1px solid #45475a;border-bottom:1px solid #45475a;color:#6c7086;border-radius:0 8px 0 4px;padding:3px 7px;cursor:pointer;font-size:14px;line-height:1.3}");
+            s.Append(".bbl .bbl-cp{position:absolute;top:8px;right:8px;background:#313244;border:none;border-left:1px solid #45475a;border-bottom:1px solid #45475a;color:#a6adc8;border-radius:0 8px 0 4px;padding:3px 7px;cursor:pointer;font-size:14px;line-height:1.3}");
             s.Append(".bbl .bbl-cp:hover{color:#cdd6f4;background:#45475a}");
             s.Append(".u .bbl{background:#1d3461;border:1px solid rgba(137,180,250,.27);white-space:pre-wrap}");
             s.Append(".a .bbl{background:#181825;border:1px solid #313244;overflow-x:auto}");
@@ -68,7 +71,9 @@ namespace GxBrain.Nexus.Panel
             s.Append(".a .bbl code{background:#313244;color:#a6e3a1;padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;font-size:12px}");
             s.Append(".a .bbl pre{background:#11111b;border:1px solid #313244;border-radius:6px;padding:10px 12px;overflow-x:auto;margin:8px 0}");
             s.Append(".a .bbl pre code{background:none;padding:0;color:#cdd6f4;font-size:12px;line-height:1.5}");
-            s.Append(".pre-wrap{position:relative}.cp-btn{position:absolute;top:4px;right:4px;background:#313244;border:1px solid #45475a;color:#6c7086;border-radius:3px;padding:2px 5px;cursor:pointer;font-size:11px;display:none}.pre-wrap:hover .cp-btn{display:block}");
+            s.Append(".pre-wrap{position:relative}.cp-btn{position:absolute;top:4px;right:4px;background:#313244;border:1px solid #45475a;color:#a6adc8;border-radius:3px;padding:2px 5px;cursor:pointer;font-size:11px}");
+            // Botones de copiar: ocultos con opacity (no display:none) para que se puedan alcanzar con Tab.
+            s.Append(".cp-btn,.bbl .bbl-cp,.pr-card .card-cp{opacity:0}.pre-wrap:hover .cp-btn,.bbl:hover .bbl-cp,.pr-card:hover .card-cp,.cp-btn:focus,.bbl .bbl-cp:focus,.pr-card .card-cp:focus{opacity:1}");
 
             // Tables
             s.Append(".a .bbl table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12px}");
@@ -98,15 +103,15 @@ namespace GxBrain.Nexus.Panel
 
             // Plan
             s.Append(".pr{margin-top:8px}");
-            s.Append(".pr-hdr{font-size:11px;color:#6c7086;font-weight:700;letter-spacing:.5px;text-transform:uppercase}");
+            s.Append(".pr-hdr{font-size:11px;color:#9399b2;font-weight:700;letter-spacing:.5px;text-transform:uppercase}");
             s.Append(".pr-card{position:relative;background:#11111b;border:1px solid #313244;border-radius:6px;padding:8px 10px;margin-top:4px}");
-            s.Append(".pr-card .card-cp{position:absolute;top:4px;right:4px;background:#313244;border:none;border-left:1px solid #45475a;border-bottom:1px solid #45475a;color:#6c7086;border-radius:0 6px 0 4px;padding:2px 5px;cursor:pointer;font-size:11px;line-height:1.3}");
+            s.Append(".pr-card .card-cp{position:absolute;top:4px;right:4px;background:#313244;border:none;border-left:1px solid #45475a;border-bottom:1px solid #45475a;color:#a6adc8;border-radius:0 6px 0 4px;padding:2px 5px;cursor:pointer;font-size:11px;line-height:1.3}");
             s.Append(".pr-card .card-cp:hover{color:#cdd6f4;background:#45475a}");
             s.Append(".pr-card-t{font-size:12px;font-weight:700;color:#89b4fa;margin-bottom:2px}");
             s.Append(".pr-card-p{font-size:11px;color:#a6adc8;line-height:1.4}");
             s.Append(".pr-btns{margin-top:6px}");
             s.Append(".pcf{background:#89b4fa;color:#1e1e2e;border:none;padding:5px 14px;border-radius:5px;cursor:pointer;font-size:12px;font-weight:bold;margin-right:6px}");
-            s.Append(".pcl{background:transparent;color:#6c7086;border:1px solid #45475a;padding:5px 14px;border-radius:5px;cursor:pointer;font-size:12px}");
+            s.Append(".pcl{background:transparent;color:#9399b2;border:1px solid #45475a;padding:5px 14px;border-radius:5px;cursor:pointer;font-size:12px}");
             s.Append(".phase-plan{margin-top:8px;border:1px solid #45475a;border-radius:6px;overflow:hidden}");
             s.Append(".phase-plan-hdr{background:#313244;padding:6px 10px;font-size:11px;color:#cba6f7;font-weight:700;letter-spacing:.5px;text-transform:uppercase}");
             s.Append(".phase-row{padding:5px 10px;border-bottom:1px solid #313244;font-size:12px;line-height:1.5}");
@@ -117,7 +122,7 @@ namespace GxBrain.Nexus.Panel
             s.Append(".phase-btns{padding:6px 10px;background:#1e1e2e}");
 
             // Thinking
-            s.Append(".thinking{display:none;padding:6px 12px;color:#6c7086;font-size:11px}");
+            s.Append(".thinking{display:none;padding:6px 12px;color:#9399b2;font-size:11px}");
             s.Append(".thinking.vis{display:block}");
             s.Append(".dot-ie{display:inline-block;width:6px;height:6px;border-radius:50%;background:#cba6f7;margin-left:3px;opacity:0.2}");
             s.Append(".prog-track{display:none;height:5px;background:#313244;border-radius:3px;margin-top:5px;overflow:hidden}");
@@ -127,12 +132,12 @@ namespace GxBrain.Nexus.Panel
             // Input
             s.Append("#inparea{position:absolute;bottom:0;left:0;right:0;padding:8px;border-top:1px solid #313244;background:#181825;overflow:hidden}");
             s.Append("#txt{float:left;width:70%;background:#313244;color:#cdd6f4;border:1px solid #45475a;padding:7px 10px;border-radius:6px;font-family:inherit;font-size:13px;resize:none;height:36px;line-height:1.4}");
-            s.Append("#txt:focus{outline:none;border-color:#89b4fa}");
+            s.Append("#txt:focus{border-color:#89b4fa}");
             s.Append("#send{float:right;width:28%;background:#89b4fa;color:#1e1e2e;border:none;padding:7px;border-radius:6px;cursor:pointer;font-weight:bold;font-size:13px;height:36px}");
-            s.Append("#send:disabled{background:#45475a;cursor:default}");
+            s.Append("#send:disabled{background:#45475a;color:#cdd6f4;cursor:default}");
 
             // Version
-            s.Append("#gxver{position:fixed;bottom:60px;right:24px;font-size:10px;color:rgba(180,185,200,0.22);font-family:Consolas,monospace;pointer-events:none;z-index:0}");
+            s.Append("#gxver{position:fixed;bottom:60px;right:24px;font-size:11px;color:rgba(180,185,200,0.22);font-family:Consolas,monospace;pointer-events:none;z-index:0}");
 
             // Settings modal overlay
             s.Append("#mOverlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:100}");
@@ -160,7 +165,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("#ctxGate{position:absolute;top:70%;left:0;right:0;text-align:center;z-index:50}");
             s.Append("#ctxGate.hidden{display:none}");
             s.Append("#ctxNews{font-size:12px;color:#a6adc8;margin-bottom:10px}");
-            s.Append("#startChatBtn{padding:10px 22px;border:none;border-radius:8px;background:#45475a;color:#6c7086;font-size:13px;font-weight:700;cursor:not-allowed}");
+            s.Append("#startChatBtn{padding:10px 22px;border:none;border-radius:8px;background:#45475a;color:#cdd6f4;font-size:13px;font-weight:700;cursor:not-allowed}");
             s.Append("#startChatBtn.ready{background:#89b4fa;color:#1e1e2e;cursor:pointer}");
 
             // Avisos dinámicos (video nuevo / actualización disponible) — ocultos hasta que llegue
@@ -171,8 +176,7 @@ namespace GxBrain.Nexus.Panel
             // pero los clicks los recibía la caja invisible de #welcomeScreen, nunca el <a> real de
             // aquí abajo (bug real, reportado: el aviso aparecía pero el click no hacía nada).
             s.Append("#noticesArea{display:none;text-align:center;padding:4px 12px 8px;position:relative;z-index:10}");
-            s.Append("#noticesArea a{display:block;font-size:11px;color:#89b4fa;text-decoration:none;margin:2px 0;cursor:pointer}");
-            s.Append("#noticesArea a:hover{text-decoration:underline}");
+            s.Append("#noticesArea .lnk{display:block;margin:2px auto}");
 
             // Footer de agentes autónomos (Opción 3): barra compacta entre el chat y el input.
             // Colapsado: "●● 2 agentes activos ▸" con dots animados.
@@ -180,11 +184,12 @@ namespace GxBrain.Nexus.Panel
             // Nunca bloquea el input — el usuario puede seguir escribiendo.
             s.Append("#agentFooter{position:absolute;bottom:52px;left:0;right:0;background:#1e1e2e;border-top:1px solid #313244;border-bottom:1px solid #313244;z-index:10;display:none}");
             s.Append("#agentFooter.vis{display:block}");
-            s.Append("#agentFooterSummary{display:flex;align-items:center;padding:4px 12px;cursor:pointer;font-size:11px;color:#a6adc8;gap:6px;min-height:22px}");
+            s.Append("#agentFooterSummary{display:block;width:100%;margin:0;border:none;background:transparent;text-align:left;font-family:inherit;padding:4px 12px;cursor:pointer;font-size:11px;color:#a6adc8;min-height:24px}");
             s.Append("#agentFooterSummary:hover{background:#252536}");
-            s.Append("#agentFooterDots{display:flex;gap:3px;margin-right:2px}");
-            s.Append("#agentFooterDots .ad{width:5px;height:5px;border-radius:50%;background:#a6e3a1;opacity:0.3}");
-            s.Append("#agentFooterArrow{font-size:10px;color:#6c7086;margin-left:auto;transition:transform .2s}");
+            s.Append("#agentFooterSummary:focus{outline:none;box-shadow:inset 0 0 0 2px #cdd6f4}");
+            s.Append("#agentFooterDots{display:inline-block;margin-right:5px}");
+            s.Append("#agentFooterDots .ad{display:inline-block;vertical-align:middle;margin-right:3px;width:5px;height:5px;border-radius:50%;background:#a6e3a1;opacity:0.3}");
+            s.Append("#agentFooterArrow{float:right;font-size:11px;color:#9399b2;transition:transform .2s}");
             s.Append("#agentFooter.open #agentFooterArrow{transform:rotate(180deg)}");
             s.Append("#agentFooterDetail{display:none;padding:0 12px 6px;max-height:180px;overflow-y:auto;font-size:11px}");
             s.Append("#agentFooter.open #agentFooterDetail{display:block}");
@@ -193,9 +198,9 @@ namespace GxBrain.Nexus.Panel
             s.Append(".agentRow .arIcon{font-size:12px;width:16px;text-align:center;flex-shrink:0}");
             s.Append(".agentRow .arName{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
             s.Append(".agentRow .arObj{color:#89b4fa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
-            s.Append(".agentRow .arTime{color:#6c7086;margin-left:auto;white-space:nowrap;flex-shrink:0}");
+            s.Append(".agentRow .arTime{color:#9399b2;margin-left:auto;white-space:nowrap;flex-shrink:0}");
             s.Append(".agentRow.done .arIcon{color:#a6e3a1}.agentRow.done .arTime{color:#a6e3a1}");
-            s.Append(".agentRow.wait{color:#6c7086}.agentRow.wait .arIcon{color:#f9e2af}");
+            s.Append(".agentRow.wait{color:#9399b2}.agentRow.wait .arIcon{color:#f9e2af}");
 
             // Disclaimer overlay
             s.Append("#discOverlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:200}");
@@ -205,6 +210,12 @@ namespace GxBrain.Nexus.Panel
             s.Append("#discBox p{font-size:12px;color:#cdd6f4;line-height:1.5;margin-bottom:8px}");
             s.Append(".discBtn{width:100%;margin-top:8px;padding:8px;border:none;border-radius:6px;cursor:pointer;font-size:12px;font-weight:bold}");
             s.Append(".discOk{background:#f38ba8;color:#1e1e2e}.discCancel{background:#45475a;color:#cdd6f4}");
+            s.Append("#nsOverlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:200}");
+            s.Append("#nsOverlay.open{display:block}");
+            s.Append("#nsBox{background:#1e1e2e;border:1px solid #45475a;border-radius:10px;padding:20px;width:320px;max-width:92%;margin:100px auto 0}");
+            s.Append("#nsBox h3{font-size:13px;font-weight:700;color:#cdd6f4;margin:0 0 10px}");
+            s.Append("#nsBox p{font-size:12px;color:#cdd6f4;line-height:1.5;margin:0 0 8px}");
+            s.Append(".nsOk{background:#89b4fa;color:#1e1e2e}");
 
             // Progress
             s.Append("#kbProgress{display:none;position:fixed;bottom:16px;right:16px;background:rgba(24,24,37,.9);border:1px solid #45475a;border-radius:8px;padding:10px 14px;z-index:300;min-width:240px;max-width:360px}");
@@ -218,37 +229,38 @@ namespace GxBrain.Nexus.Panel
             s.Append("#loginCard p{margin:0 0 12px;font-size:12px;color:#a6adc8;line-height:1.5}");
             s.Append(".loginBtn{display:block;width:100%;margin-top:8px;padding:9px;border:none;border-radius:6px;background:#89b4fa;color:#1e1e2e;font-size:13px;font-weight:700;cursor:pointer}");
             s.Append(".loginBtn.sec{background:#45475a;color:#cdd6f4}");
-            s.Append(".loginBtn[disabled]{background:#45475a;color:#6c7086;cursor:not-allowed}");
+            s.Append(".loginBtn[disabled]{background:#45475a;color:#cdd6f4;cursor:not-allowed}");
             s.Append("#loginCode{margin:6px 0 10px;padding:10px;background:#11111b;border:1px dashed #89b4fa;border-radius:6px;font-family:Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:3px;color:#a6e3a1}");
             s.Append("#loginCard p#loginNotice{margin:12px 0 0;font-size:11px;color:#f9e2af}");
             s.Append("#loginMsg{margin-top:10px;font-size:11px;color:#f38ba8}");
             s.Append("#loginWaitTxt{margin-top:10px;font-size:11px;color:#a6adc8}");
             s.Append("#acct{float:left;white-space:nowrap}");
             s.Append("#acct img{width:16px;height:16px;border-radius:50%;vertical-align:middle;margin-right:5px}");
-            s.Append("#acct a{color:#89b4fa;cursor:pointer;margin-left:8px}");
-            s.Append("#acct a:hover{text-decoration:underline}");
+            s.Append(".lnk{background:none;border:none;padding:0;font-family:inherit;font-size:11px;color:#89b4fa;cursor:pointer}#acct .lnk{margin-left:8px}");
+            s.Append(".lnk:hover{text-decoration:underline}");
+            s.Append(GxBrainBlockHtml.Css);
             s.Append("</style></head><body bgcolor='#1e1e2e'>");
 
             // ── HTML ──────────────────────────────────────────────────────────
             s.Append("<div id='toolbar'>");
             s.Append("<table id='tbTbl'><tr>");
             s.Append("<td class='tbDot'><span id='dot'></span></td>");
-            s.Append("<td class='tbMdl'><select id='mdl' title='Modelo del chat' onchange='onMdlChange(this.value)'><option id='mdlLoadingOpt' value=''>Cargando modelos...</option></select></td>");
-            s.Append("<td class='tbRsn'><select id='reasoningLvl' title='Nivel de razonamiento del modelo al responder' onchange='onReasoningChange(this.value)'>" +
+            s.Append("<td class='tbMdl'><select id='mdl' title='Modelo del chat' aria-label='Modelo del chat' onchange='onMdlChange(this.value)'><option id='mdlLoadingOpt' value=''>Cargando modelos...</option></select></td>");
+            s.Append("<td class='tbRsn'><select id='reasoningLvl' title='Nivel de razonamiento del modelo al responder' aria-label='Nivel de razonamiento' onchange='onReasoningChange(this.value)'>" +
                 "<option value='none'>Sin pensar</option>" +
                 "<option value='low'>Pensar: bajo</option>" +
                 "<option value='medium' selected>Pensar: medio</option>" +
                 "<option value='high'>Pensar: alto</option>" +
                 "</select></td>");
-            s.Append("<td class='tbBtns'><button class='tbBtn' title='Configuraci&#243;n' onclick='openCfg()'>&#9881;</button>");
-            s.Append("<button id='sessionBtn' class='tbBtn' title='Nueva sesi&#243;n' onclick='newSess()'>&#8635;</button></td>");
+            s.Append("<td class='tbBtns'><button id='cfgBtn' class='tbBtn' title='Configuraci&#243;n' aria-label='Configuraci&#243;n' onclick='openCfg()'>&#9881;</button>");
+            s.Append("<button id='sessionBtn' class='tbBtn' title='Nueva sesi&#243;n' aria-label='Nueva sesi&#243;n' onclick='askNewSess()'>+</button></td>");
             s.Append("</tr></table>");
             s.Append("</div>");
 
-            s.Append("<div id='stats'><span id='acct' style='display:none'><img id='acctAvatar' alt='' onerror=\"this.style.display='none'\"/><span id='acctName'></span><a id='acctLogout' onclick='doLogout()'>Cerrar sesi&#243;n</a></span><span class='stat'>&uarr; <span id='stIn'>0</span></span><span class='stat'>&darr; <span id='stOut'>0</span></span><span class='stat'>$<span id='stCost'>0.0000</span></span></div>");
+            s.Append("<div id='stats'><span id='acct' style='display:none'><img id='acctAvatar' alt='' onerror=\"this.style.display='none'\"/><span id='acctName'></span><button type='button' id='acctLogout' class='lnk' onclick='doLogout()'>Cerrar sesi&#243;n</button></span><span class='stat'>&uarr; <span id='stIn'>0</span></span><span class='stat'>&darr; <span id='stOut'>0</span></span><span class='stat'>$<span id='stCost'>0.0000</span></span></div>");
 
             s.Append("<div id='welcomeScreen'><div id='logoWrap'>");
-            s.Append("<div style='font-size:9px;color:#ffffff;font-family:sans-serif;letter-spacing:1px;line-height:1.4;text-align:left;margin-bottom:-10px;'>powered by</div>");
+            s.Append("<div style='font-size:11px;color:#ffffff;font-family:sans-serif;letter-spacing:1px;line-height:1.4;text-align:left;margin-bottom:-10px;'>powered by</div>");
             s.Append("<pre class='ascii-logo'>");
 			s.Append("<span class='c-open'>                             </span>  <span class='c-code'>                     █        </span>\n");
             s.Append("<span class='c-open'>██████  ██████  ██████ █████ </span>  <span class='c-code'>██████  ██████  ██████  ██████</span>\n");
@@ -258,76 +270,84 @@ namespace GxBrain.Nexus.Panel
             s.Append("<span class='c-open'>██████  ██████  ██████ █    █</span>  <span class='c-code'>██████  ██████  ██████  ██████</span>\n");
             s.Append("<span class='c-open'>        █                    </span>");
             s.Append("</pre>");
-            s.Append("<div style='font-size:9px;color:#ffffff;font-family:sans-serif;letter-spacing:1px;line-height:1.4;text-align:right;margin-top:-12px;'>by RAMP</div>");
+            s.Append("<div style='font-size:11px;color:#ffffff;font-family:sans-serif;letter-spacing:1px;line-height:1.4;text-align:right;margin-top:-12px;'>by RAMP</div>");
             s.Append("</div></div>");
 
             s.Append("<div id='noticesArea'></div>");
-            s.Append("<div id='agentFooter'><div id='agentFooterSummary' onclick='toggleAgentFooter()'><span id='agentFooterDots'></span><span id='agentFooterText'></span><span id='agentFooterArrow'>&#9650;</span></div><div id='agentFooterDetail'></div></div>");
+            s.Append("<div id='agentFooter'><button type='button' id='agentFooterSummary' aria-expanded='false' aria-controls='agentFooterDetail' onclick='toggleAgentFooter()'><span id='agentFooterArrow' aria-hidden='true'>&#9650;</span><span id='agentFooterDots'></span><span id='agentFooterText'></span></button><div id='agentFooterDetail'></div></div>");
 
-            s.Append("<div id='hist'>");
+            s.Append("<div id='hist' role='log' aria-live='polite'>");
             s.Append("<div class='thinking' id='thinkBubble'><span id='thinkText'>GxBrain est&#225; pensando...</span><span class='dot-ie' id='dot1'></span><span class='dot-ie' id='dot2'></span><span class='dot-ie' id='dot3'></span><div class='prog-track' id='progTrack'><div class='prog-fill' id='progFill'></div></div></div>");
             s.Append("</div>");
             s.Append("<div id='gxver'>&#129504; GxBrain " + version + "</div>");
 
             s.Append("<div id='ctxGate'>");
-            s.Append("<div id='ctxNews'>Preparando el contexto de la KB…</div>");
+            s.Append("<div id='ctxNews' role='status'>Preparando el contexto de la KB…</div>");
             s.Append("<button id='startChatBtn' disabled onclick='startChat()'>Generando contexto…</button>");
             s.Append("</div>");
 
             s.Append("<div id='inparea' style='display:none'>");
-            s.Append("<textarea id='txt' placeholder='Escrib&#237; tu solicitud GeneXus...' onkeydown='hk(event)'></textarea>");
+            s.Append("<textarea id='txt' aria-label='Mensaje para GxBrain' placeholder='Escribe tu solicitud GeneXus...' onkeydown='hk(event)'></textarea>");
             s.Append("<button id='send' onclick='snd()'>Enviar</button>");
             s.Append("</div>");
 
             s.Append("");
 
             // Settings modal
-            s.Append("<div id='mOverlay' onclick='if(event.target===this)closeCfg()'><div id='mBox'>");
+            s.Append("<div id='mOverlay' onclick='if(event.target===this)closeCfg()'><div id='mBox' role='dialog' aria-modal='true' aria-labelledby='configTitle' tabindex='-1'>");
             s.Append("<h2 id='configTitle'>&#9881; Configuraci&#243;n</h2>");
 
-            s.Append("<div class='mSection'><label id='apiKeyChatLbl'>API Key — Chat</label>");
+            s.Append("<div class='mSection'><label id='apiKeyChatLbl' for='chatApiKey'>API Key — Chat</label>");
             s.Append("<div id='chatKeyLabel' style='font-size:11px;color:#89b4fa;font-weight:700;margin-bottom:3px'>anthropic</div>");
             s.Append("<div id='chatKeyStatus' style='font-size:11px;margin-bottom:4px'></div>");
             s.Append("<input type='password' id='chatApiKey' class='mInput' placeholder='API key...'/>");
             s.Append("<button id='saveChatKeyBtn' class='mBtn' onclick='saveKeyForChat()' style='font-size:11px;padding:4px 8px'>Guardar</button></div>");
 
-            s.Append("<div class='mSection'><label id='agentModelLbl'>Modelo del Agente (debe ser un modelo r&#225;pido)</label>"); // valor inicial; applyPanelLabels lo pisa con PanelLabels.agentModel según idioma
-            s.Append("<select id='mdlAgent' class='mInput' onchange='onAgentMdlChange(this.value)'><option id='mdlAgentLoadingOpt' value=''>Cargando...</option></select>");
-            s.Append("<div id='agentDescTxt' style='font-size:11px;color:#6c7086;margin-bottom:4px'>Ejecuta acciones sobre la KB</div>");
+            s.Append("<div class='mSection'><label id='agentModelLbl' for='mdlAgent'>Modelo del Agente (debe ser un modelo r&#225;pido)</label>"); // valor inicial; applyPanelLabels lo pisa con PanelLabels.agentModel según idioma
+            s.Append("<select id='mdlAgent' aria-describedby='agentDescTxt' class='mInput' onchange='onAgentMdlChange(this.value)'><option id='mdlAgentLoadingOpt' value=''>Cargando...</option></select>");
+            s.Append("<div id='agentDescTxt' style='font-size:11px;color:#9399b2;margin-bottom:4px'>Ejecuta acciones sobre la KB</div>");
             s.Append("<div id='agentKeyLabel' style='font-size:11px;color:#a6e3a1;font-weight:700;margin-bottom:3px'>anthropic</div>");
             s.Append("<div id='agentKeyStatus' style='font-size:11px;margin-bottom:4px'></div>");
-            s.Append("<input type='password' id='agentApiKey' class='mInput' placeholder='API key...'/>");
+            s.Append("<input type='password' id='agentApiKey' aria-label='API Key del agente' class='mInput' placeholder='API key...'/>");
             s.Append("<button id='saveAgentKeyBtn' class='mBtn' onclick='saveKeyForAgent()' style='font-size:11px;padding:4px 8px'>Guardar</button></div>");
 
-            s.Append("<div class='mSection'><label id='responseToneLbl'>Tono de Respuesta</label>");
+            s.Append("<div class='mSection'><label id='responseToneLbl' for='mdlTone'>Tono de Respuesta</label>");
             s.Append("<select id='mdlTone' onchange='onToneChange(this.value)' class='mInput'><option value='default'>Normal</option></select>");
-            s.Append("<div style='margin-bottom:6px'><span id='languageLbl' style='font-size:11px;color:#6c7086'>Idioma:</span> <select id='mdlLang' onchange='onLangChange(this.value)' class='mInput' style='width:auto'><option value='es'>Espa&#241;ol</option><option value='en'>English</option><option value='pt'>Portugu&#234;s</option></select></div>");
+            s.Append("<div style='margin-bottom:6px'><span id='languageLbl' style='font-size:11px;color:#9399b2'>Idioma:</span> <select id='mdlLang' aria-labelledby='languageLbl' onchange='onLangChange(this.value)' class='mInput' style='width:auto'><option value='es'>Espa&#241;ol</option><option value='en'>English</option><option value='pt'>Portugu&#234;s</option></select></div>");
             s.Append("<div id='tonePreview' style='font-size:11px;color:#a6adc8;font-style:italic;background:#11111b;padding:6px 8px;border-radius:4px;min-height:20px'></div></div>");
 
-            s.Append("<div class='mSection'><label><span id='readOnlyLbl'>Solo Lectura</span> <input type='checkbox' id='chkReadonly' onchange='onReadonlyChange(this.checked)' style='margin-left:8px'></label>");
-            s.Append("<div id='readOnlyDescTxt' style='font-size:11px;color:#6c7086;margin-top:4px'>Desactivar permite escritura en KB</div></div>");
+            s.Append("<div class='mSection'><label><span id='readOnlyLbl'>Solo Lectura</span> <input type='checkbox' id='chkReadonly' aria-describedby='readOnlyDescTxt' onchange='onReadonlyChange(this.checked)' style='margin-left:8px'></label>");
+            s.Append("<div id='readOnlyDescTxt' style='font-size:11px;color:#9399b2;margin-top:4px'>Desactivar permite escritura en KB</div></div>");
 
-            s.Append("<div class='mSection'><label id='maxRespTimeLbl'>Tiempo m&#225;x. respuesta (seg)</label>");
+            s.Append("<div class='mSection'><label id='maxRespTimeLbl' for='cfgTimeout'>Tiempo m&#225;x. respuesta (seg)</label>");
             s.Append("<input type='number' id='cfgTimeout' min='10' max='9999' value='300' onchange='onTimeoutChange(this.value)' class='mInput'></div>");
 
-            s.Append("<div class='mSection'><label id='excludeFuncLbl'>Excluir del reporte funcional</label>");
-            s.Append("<input type='text' id='cfgDocsExcluded' placeholder='NombreObjeto1, NombreObjeto2...' onchange='onDocsExcludedChange(this.value)' class='mInput'>");
-            s.Append("<div id='excludeDescTxt' style='font-size:11px;color:#6c7086;margin-top:4px'>Nombres de objetos separados por coma — GAM, m&#243;dulo Control y Logs_Save/Logs_Session ya se excluyen siempre</div></div>");
+            s.Append("<div class='mSection'><label id='excludeFuncLbl' for='cfgDocsExcluded'>Excluir del reporte funcional</label>");
+            s.Append("<input type='text' id='cfgDocsExcluded' aria-describedby='excludeDescTxt' placeholder='NombreObjeto1, NombreObjeto2...' onchange='onDocsExcludedChange(this.value)' class='mInput'>");
+            s.Append("<div id='excludeDescTxt' style='font-size:11px;color:#9399b2;margin-top:4px'>Nombres de objetos separados por coma — GAM, m&#243;dulo Control y Logs_Save/Logs_Session ya se excluyen siempre</div></div>");
 
             s.Append("<button id='mClose' onclick='closeCfg()'>Cerrar</button></div></div>");
 
             // Disclaimer modal
-            s.Append("<div id='discOverlay'><div id='discBox'>");
+            s.Append("<div id='discOverlay'><div id='discBox' role='dialog' aria-modal='true' aria-labelledby='discTitleTxt'>");
             s.Append("<h3 id='discTitleTxt'>&#9888; Advertencia — Solo Lectura</h3>");
             s.Append("<p id='discP1Txt'>Al desactivar el modo solo lectura, GxBrain podr&#225; escribir directamente en la KB. Los cambios no se pueden deshacer autom&#225;ticamente.</p>");
             s.Append("<p><strong id='discP2Txt'>El autor del plugin no se hace responsable por da&#241;os o p&#233;rdida de datos.</strong></p>");
-            s.Append("<p id='discP3Txt'>&#191;Confirm&#225;s que entend&#233;s los riesgos?</p>");
+            s.Append("<p id='discP3Txt'>&#191;Confirmas que entiendes los riesgos?</p>");
             s.Append("<button id='discAcceptBtn' class='discBtn discOk' onclick='discConfirm()'>Acepto los riesgos</button>");
             s.Append("<button id='discCancelBtn' class='discBtn discCancel' onclick='discCancel()' style='margin-top:4px'>Cancelar</button>");
             s.Append("</div></div>");
 
+            // Confirmación de "Nueva sesión". En el propio HTML y no con confirm(): el WebBrowser puede suprimir los diálogos nativos.
+            s.Append("<div id='nsOverlay' onclick='if(event.target===this)closeNewSess()'><div id='nsBox' role='dialog' aria-modal='true' aria-labelledby='nsTitle' aria-describedby='nsTxt'>");
+            s.Append("<h3 id='nsTitle'>&#191;Empezar una nueva sesi&#243;n?</h3>");
+            s.Append("<p id='nsTxt'>Se limpia el chat y se descarta el plan pendiente. Si hay fases en curso, se revierten.</p>");
+            s.Append("<button id='nsOkBtn' class='discBtn nsOk' onclick='confirmNewSess()'>Nueva sesi&#243;n</button>");
+            s.Append("<button id='nsCancelBtn' class='discBtn discCancel' onclick='closeNewSess()'>Cancelar</button>");
+            s.Append("</div></div>");
+
             // KB Progress
-            s.Append("<div id='kbProgress'><span class='pmsg'></span></div>");
+            s.Append("<div id='kbProgress' role='status'><span class='pmsg'></span></div>");
 
             // Login con GitHub (device flow). Visible hasta que el host confirma la sesión (mensaje loginState).
             s.Append("<div id='loginOverlay'><div id='loginCard'>");
@@ -345,7 +365,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("<div id='loginWaitTxt'>Esperando autorizaci&#243;n&hellip;</div>");
             s.Append("</div>");
             s.Append("<p id='loginNotice'>Al iniciar sesi&#243;n, tu usuario de GitHub aparece en la lista p&#250;blica de usuarios de GxBrain.</p>");
-            s.Append("<div id='loginMsg'></div>");
+            s.Append("<div id='loginMsg' role='alert'></div>");
             s.Append("</div></div>");
 
             // ── JS ──────────────────────────────────────────────────────────
@@ -375,7 +395,8 @@ namespace GxBrain.Nexus.Panel
             // Defensa: si solo hay "waiting" sin "running" por más de 10s (bug de backend con
             // DeferredCount stale), el footer se oculta para no quedar trabado para siempre.
             s.Append("var _afTimer=null;var _afExpanded=false;var _afDotsAnim=0;var _afStaleSince=null;");
-            s.Append("function toggleAgentFooter(){_afExpanded=!_afExpanded;var f=document.getElementById('agentFooter');if(_afExpanded){f.className='vis open'}else{f.className='vis'}clearTimeout(_afTimer);if(!_afExpanded)_afTimer=null}");
+            s.Append("function toggleAgentFooter(){_afExpanded=!_afExpanded;var f=document.getElementById('agentFooter');if(_afExpanded){f.className='vis open'}else{f.className='vis'}clearTimeout(_afTimer);if(!_afExpanded)_afTimer=null;syncAgentFooterAria()}");
+            s.Append("function syncAgentFooterAria(){var b=document.getElementById('agentFooterSummary');if(b)b.setAttribute('aria-expanded',_afExpanded?'true':'false')}");
             s.Append("function renderAgentFooter(){if(!_chatStarted)return;var running=_agentStatusRunning||[];var waiting=_agentStatusWaiting||0;var f=document.getElementById('agentFooter');if(!f)return;");
             // Defensa: si solo hay waiting sin running, trackear tiempo stale.
             s.Append("if(!running.length&&waiting){if(!_afStaleSince)_afStaleSince=Date.now();if(Date.now()-_afStaleSince>10000){f.className='';f.style.display='none';_afExpanded=false;clearTimeout(_afTimer);_afTimer=null;var h=document.getElementById('hist');if(h){h.style.top=document.getElementById('toolbar').offsetHeight+document.getElementById('stats').offsetHeight+'px';h.style.bottom='52px'}return}}else{_afStaleSince=null}");
@@ -392,7 +413,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("var detEl=document.getElementById('agentFooterDetail');var detHtml='';");
             s.Append("for(var j=0;j<running.length;j++){var r=running[j];detHtml+='<div class=\"agentRow\"><span class=\"arIcon\">'+String.fromCharCode(9679)+'</span><span class=\"arName\">'+r.label+'</span><span class=\"arObj\">'+r.object+'</span><span class=\"arTime\">'+fmtElapsed(r.startedAt)+'</span></div>'}");
             s.Append("for(var k=0;k<waiting;k++){detHtml+='<div class=\"agentRow wait\"><span class=\"arIcon\">'+String.fromCharCode(9675)+'</span><span class=\"arName\" style=\"flex:1\">En espera...</span></div>'}");
-            s.Append("detEl.innerHTML=detHtml;");
+            s.Append("detEl.innerHTML=detHtml;syncAgentFooterAria();");
             // Ajustar altura del chat
             s.Append("adjustHistTop();}");
             // Dots animation
@@ -459,7 +480,7 @@ namespace GxBrain.Nexus.Panel
             // cursor:pointer por CSS, sin semántica de navegación) el click SÍ dispara el onclick, que
             // manda la URL al host C# por el mismo bridge jsPost del resto del panel — C# la abre con
             // el navegador real del sistema (Process.Start).
-            s.Append("case'notice':var na=document.getElementById('noticesArea');if(na){var an=document.createElement('a');an.textContent=json.text;an.onclick=function(){jsPost('openExternalUrl',{url:json.url});return false};na.appendChild(an);na.style.display='block'}adjustHistTop();break;");
+            s.Append("case'notice':var na=document.getElementById('noticesArea');if(na){var an=document.createElement('button');an.type='button';an.className='lnk';an.textContent=json.text;an.onclick=function(){jsPost('openExternalUrl',{url:json.url});return false};na.appendChild(an);na.style.display='block'}adjustHistTop();break;");
             s.Append("}}");
 
             // JS → C# bridge
@@ -483,6 +504,9 @@ namespace GxBrain.Nexus.Panel
             s.Append("function doLoginOpen(){if(_loginUri)jsPost('openExternalUrl',{url:_loginUri})}");
             s.Append("function doLogout(){jsPost('loginLogout',{})}");
 
+            // Bloques de GxBrain (pre-paso de renderMd)
+            s.Append(GxBrainBlockHtml.Script);
+
             // Markdown renderer
             s.Append("function renderMd(raw){var s=raw,blocks=[];");
             // Protege el bloque de la tarjeta de agente colapsable (PostAgentMessageCollapsed en
@@ -494,6 +518,8 @@ namespace GxBrain.Nexus.Panel
             // tarjetas"; (2) sanitizeJs borra cualquier atributo onclick por seguridad (para que un
             // LLM no pueda inyectar JS), así que el toggle nunca llegaba a ejecutarse.
             s.Append("s=s.replace(/<div class='agent-collapse'>[\\s\\S]*?<\\/div>\\s*<\\/div>/g,function(m){var ph='__B'+blocks.length+'__';blocks.push(m);return ph});");
+            // Bloques de GxBrain: antes del resto del parser, que no debe ver sus rieles.
+            s.Append("var gx=[];s=gxbPre(s,gx);");
             s.Append("s=s.replace(/```(\\w*)\\n?([\\s\\S]*?)```/g,function(_,c1,c2){var code=c2.trim();var wasJson=false;try{code=JSON.stringify(JSON.parse(code),null,2);wasJson=true}catch(e){}var body=wasJson?escHtml(code):highlightGx(code);var ph='__B'+blocks.length+'__';var cpLbl=(_cfg.labels&&_cfg.labels.copy)||'Copiar';blocks.push('<div class=pre-wrap><button class=cp-btn onclick=\"cpCode(this)\">'+cpLbl+'</button><pre><code>'+body+'</code></pre></div>');return ph});");
             s.Append("s=s.replace(/`([^`\\n]+)`/g,function(_,c){return'<code>'+escHtml(c)+'</code>'});");
             s.Append("s=s.replace(/^### (.+)$/gm,function(_,c){return'<h3>'+sanitizeJs(c)+'</h3>'});s=s.replace(/^## (.+)$/gm,function(_,c){return'<h2>'+sanitizeJs(c)+'</h2>'});s=s.replace(/^# (.+)$/gm,function(_,c){return'<h1>'+sanitizeJs(c)+'</h1>'});");
@@ -501,8 +527,9 @@ namespace GxBrain.Nexus.Panel
             s.Append("s=s.replace(/\\*\\*(.+?)\\*\\*/g,function(_,c){return'<strong>'+sanitizeJs(c)+'</strong>'});s=s.replace(/\\*([^*\\n]+)\\*/g,function(_,c){return'<em>'+sanitizeJs(c)+'</em>'});");
             s.Append("s=s.replace(/((?:\\|[^\\n]*\\|\\n)+)/g,function(m){var lines=m.trim().split('\\n');if(lines.length<3||!/^\\|[-:| ]+\\|$/.test(lines[1]))return m;var h='<table>';var hd=lines[0].split('|').filter(function(c){return c.trim()});h+='<thead><tr>';for(var i=0;i<hd.length;i++)h+='<th>'+sanitizeJs(hd[i].trim())+'</th>';h+='</tr></thead><tbody>';for(var r=2;r<lines.length;r++){var cells=lines[r].split('|').filter(function(c){return c.trim()});h+='<tr>';for(var j=0;j<cells.length;j++)h+='<td>'+sanitizeJs(cells[j].trim())+'</td>';h+='</tr>'}h+='</tbody></table>';return h});");
             s.Append("s=s.replace(/((?:[┌┐└┘├┤┬┴┼─│ \\n]+\\n)+)/g,function(m){var lines=m.split('\\n').filter(function(l){return/│/.test(l)&&!/[├┤┌┐└┘┬┴┼]/.test(l)});if(lines.length<2)return m;var h='<table>';for(var i=0;i<lines.length;i++){var cells=lines[i].split('│').filter(function(c){return c.trim()});if(!cells.length)continue;h+='<tr>';for(var j=0;j<cells.length;j++)h+=i?'<td>'+sanitizeJs(cells[j].trim())+'</td>':'<th>'+sanitizeJs(cells[j].trim())+'</th>';h+='</tr>'}h+='</table>';return h});");
-            s.Append("s=s.split(/\\n{2,}/).map(function(para){para=para.trim();if(!para)return'';if(/^<(h[1-6]|pre|ul|ol|table|blockquote|details)/.test(para))return para;return'<p>'+sanitizeJs(para.replace(/\\n/g,'<br>'))+'</p>'}).join('');");
-            s.Append("blocks.forEach(function(b,i){s=s.replace('__B'+i+'__',b)});return s}");
+            s.Append("s=s.split(/\\n{2,}/).map(function(para){para=para.trim();if(!para)return'';if(/^__GXB\\d+__$/.test(para))return para;if(/^<(h[1-6]|pre|ul|ol|table|blockquote|details)/.test(para))return para;return'<p>'+sanitizeJs(para.replace(/\\n/g,'<br>'))+'</p>'}).join('');");
+            // Reemplazo con función: un "$" en el contenido no se interpreta como patrón.
+            s.Append("gx.forEach(function(b,i){s=s.replace('__GXB'+i+'__',function(){return b})});blocks.forEach(function(b,i){s=s.replace('__B'+i+'__',function(){return b})});return s}");
             s.Append("function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}");
             // Resaltado de sintaxis simple para código GeneXus: strings, comentarios, variables &x y
             // keywords en colores, sobre texto plano el código no se entiende nada a simple vista.
@@ -514,7 +541,7 @@ namespace GxBrain.Nexus.Panel
             // de los nombres de variable).
             s.Append("s=s.replace(/\\b\\d+(\\.\\d+)?\\b/g,function(m){return tok(m,'#fab387')});");
             s.Append("s=s.replace(/'[^'\\n]*'|\"[^\"\\n]*\"/g,function(m){return tok(m,'#a6e3a1')});");
-            s.Append("s=s.replace(/\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\//g,function(m){return tok(m,'#6c7086','font-style:italic')});");
+            s.Append("s=s.replace(/\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\//g,function(m){return tok(m,'#9399b2','font-style:italic')});");
             s.Append("s=s.replace(/&[A-Za-z_]\\w*/g,function(m){return tok(m,'#89b4fa')});");
             s.Append("s=s.replace(/\\b(If|Else|ElseIf|EndIf|For|Each|EndFor|Do|While|EndDo|Case|EndCase|Parm|Return|New|Load|Save|Delete|Commit|Rollback|Call|Sub|EndSub|in|out|inout|True|False|And|Or|Not|Procedure)\\b/g,function(m){return tok(m,'#cba6f7')});");
             s.Append("s=escHtml(s);s=s.replace(/\\u0001(\\d+)\\u0002/g,function(_,i){return toks[+i]});return s}");
@@ -522,11 +549,11 @@ namespace GxBrain.Nexus.Panel
             s.Append("function cpCode(btn){var code=btn.parentElement.querySelector('code');if(!code)return;if(window.clipboardData&&window.clipboardData.setData){window.clipboardData.setData('Text',code.textContent)}else{var r=document.createRange();r.selectNodeContents(code);var s=window.getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy');s.removeAllRanges()}var L=_cfg.labels||{};btn.textContent=L.copyOk||'OK';setTimeout(function(){btn.textContent=L.copy||'Copiar'},1500)}");
 
             // IE11 polyfill: details/summary
-            s.Append("function initDetails(root){var ds=root.querySelectorAll('details');for(var i=0;i<ds.length;i++){(function(d){if(d._ok)return;d._ok=true;var sum=d.querySelector('summary');var ul=d.querySelector('ul');if(!sum)return;sum.onclick=function(e){e.preventDefault();d.open=!d.open;(ul||d).style.display=d.open?'':'none'};if(!d.hasAttribute('open')){(ul||d).style.display='none';d.open=false}else d.open=true})(ds[i])}}");
+            s.Append("function initDetails(root){var cs=root.querySelectorAll('.agent-collapse-summary');for(var k=0;k<cs.length;k++){cs[k].tabIndex=0;cs[k].setAttribute('role','button');cs[k].setAttribute('aria-expanded','false')}var ds=root.querySelectorAll('details');for(var i=0;i<ds.length;i++){(function(d){if(d._ok)return;d._ok=true;var sum=d.querySelector('summary');var ul=d.querySelector('ul');if(!sum)return;sum.onclick=function(e){e.preventDefault();d.open=!d.open;(ul||d).style.display=d.open?'':'none'};if(!d.hasAttribute('open')){(ul||d).style.display='none';d.open=false}else d.open=true})(ds[i])}}");
             // Tarjetas de agente colapsadas (ver PostAgentMessageCollapsed en GxBrainCoordinator.Agents.cs).
             // Toggle chico y directo: alterna la clase 'open' del contenedor — el CSS (.agent-collapse.open)
             // se encarga de mostrar/ocultar el detalle y rotar la flecha.
-            s.Append("function toggleAgentCollapse(el){var box=el.parentElement;var isOpen=(' '+box.className+' ').indexOf(' open ')>=0;box.className=isOpen?box.className.replace(/\\s*open\\s*/,''):box.className+' open'}");
+            s.Append("function toggleAgentCollapse(el){var box=el.parentElement;var isOpen=(' '+box.className+' ').indexOf(' open ')>=0;box.className=isOpen?box.className.replace(/\\s*open\\s*/,''):box.className+' open';el.setAttribute('aria-expanded',isOpen?'false':'true')}");
 
             // Add message
             s.Append("function addMsg(role,txt,aj,fc,ap,ts){");
@@ -538,15 +565,15 @@ namespace GxBrain.Nexus.Panel
             // historial, actual (tsStr()) para un mensaje reci\u00E9n enviado. Antes no se mostraba
             // ninguna, ni siquiera al restaurar la sesi\u00F3n, lo que la hac\u00EDa sentir "nueva" (bug real
             // reportado 2026-07-16).
-            s.Append("var lblTs=document.createElement('span');lblTs.style.cssText='font-size:10px;color:#6c7086;margin-left:6px;font-weight:normal';lblTs.textContent=ts||tsStr();lbl.appendChild(lblTs);");
-            s.Append("if(fc){var bdg=document.createElement('span');bdg.style.cssText='font-size:9px;background:#c084fc;color:#1e1b4b;padding:1px 5px;border-radius:8px;margin-left:5px';bdg.textContent=(_cfg.labels&&_cfg.labels.cached)||'CACH\u00C9';lbl.appendChild(bdg)}");
-            s.Append("if(ap===true){var bdg2=document.createElement('span');bdg2.style.cssText='font-size:9px;background:#a6e3a1;color:#1a1a2e;padding:1px 5px;border-radius:8px;margin-left:5px';bdg2.textContent=(_cfg.labels&&_cfg.labels.applied)||'APLICADO';lbl.appendChild(bdg2)}");
-            s.Append("else if(ap===false){var bdg3=document.createElement('span');bdg3.style.cssText='font-size:9px;background:#f38ba8;color:#1a1a2e;padding:1px 5px;border-radius:8px;margin-left:5px';bdg3.textContent=(_cfg.labels&&_cfg.labels.notApplied)||'NO APLICADO';lbl.appendChild(bdg3)}");
+            s.Append("var lblTs=document.createElement('span');lblTs.style.cssText='font-size:11px;color:#9399b2;margin-left:6px;font-weight:normal';lblTs.textContent=ts||tsStr();lbl.appendChild(lblTs);");
+            s.Append("if(fc){var bdg=document.createElement('span');bdg.style.cssText='font-size:11px;background:#c084fc;color:#1e1b4b;padding:1px 5px;border-radius:8px;margin-left:5px';bdg.textContent=(_cfg.labels&&_cfg.labels.cached)||'CACH\u00C9';lbl.appendChild(bdg)}");
+            s.Append("if(ap===true){var bdg2=document.createElement('span');bdg2.style.cssText='font-size:11px;background:#a6e3a1;color:#1a1a2e;padding:1px 5px;border-radius:8px;margin-left:5px';bdg2.textContent=(_cfg.labels&&_cfg.labels.applied)||'APLICADO';lbl.appendChild(bdg2)}");
+            s.Append("else if(ap===false){var bdg3=document.createElement('span');bdg3.style.cssText='font-size:11px;background:#f38ba8;color:#1a1a2e;padding:1px 5px;border-radius:8px;margin-left:5px';bdg3.textContent=(_cfg.labels&&_cfg.labels.notApplied)||'NO APLICADO';lbl.appendChild(bdg3)}");
             s.Append("var bbl=document.createElement('div');bbl.className='bbl';");
             s.Append("if(role==='u')bbl.textContent=txt;else{bbl.innerHTML=renderMd(txt);var tabs=bbl.querySelectorAll('table');for(var t=0;t<tabs.length;t++){var rows=tabs[t].querySelectorAll('tr');for(var r=1;r<rows.length;r++){var tds=rows[r].querySelectorAll('td');for(var d=0;d<tds.length;d++)tds[d].style.background=r%2?'#11111b':'#181825'}}initDetails(bbl)}");
-            s.Append("var cpb=document.createElement('button');cpb.className='bbl-cp';cpb.style.display='none';cpb.textContent='\u29c9';");
+            s.Append("var cpb=document.createElement('button');cpb.className='bbl-cp';cpb.title=(_cfg.labels&&_cfg.labels.copy)||'Copiar';cpb.setAttribute('aria-label',cpb.title);cpb.textContent='\u29c9';");
             s.Append("cpb.onclick=function(e){e.stopPropagation();var c=bbl.cloneNode(true);var btns=c.querySelectorAll('.bbl-cp');for(var i=0;i<btns.length;i++)btns[i].parentNode.removeChild(btns[i]);var t=(c.textContent||c.innerText||'').trim();if(!t)return;if(window.clipboardData&&window.clipboardData.setData){window.clipboardData.setData('Text',t)}else{var r=document.createRange();r.selectNodeContents(bbl);var s2=window.getSelection();s2.removeAllRanges();s2.addRange(r);document.execCommand('copy');s2.removeAllRanges()}};");
-            s.Append("bbl.onmouseenter=function(){cpb.style.display='block'};bbl.onmouseleave=function(){cpb.style.display='none'};bbl.appendChild(cpb);");
+            s.Append("bbl.appendChild(cpb);");
             s.Append("wrap.appendChild(bbl);");
             s.Append("if(aj){");
             s.Append("var acts=JSON.parse(aj);var safe=aj.replace(/'/g,'&#39;');");
@@ -556,10 +583,10 @@ namespace GxBrain.Nexus.Panel
             s.Append("Object.keys(groups).forEach(function(k){var g=groups[k];var card=document.createElement('div');card.className='pr-card';var t=document.createElement('div');t.className='pr-card-t';");
             s.Append("if(g.objectName){var on=document.createElement('span');on.style.cssText='color:#89b4fa';on.textContent=g.objectName;t.appendChild(on);}");
             s.Append("if(g.objectType){var ot=document.createElement('span');ot.style.cssText='color:#a6e3a1';ot.textContent=' ('+g.objectType+')';t.appendChild(ot);}");
-            s.Append("var tsEl=document.createElement('span');tsEl.style.cssText='color:#6c7086;font-size:10px;margin-left:6px';tsEl.textContent=ts||tsStr();t.appendChild(tsEl);");
+            s.Append("var tsEl=document.createElement('span');tsEl.style.cssText='color:#9399b2;font-size:11px;margin-left:6px';tsEl.textContent=ts||tsStr();t.appendChild(tsEl);");
             s.Append("card.appendChild(t);g.actions.forEach(function(a){var row=document.createElement('div');row.style.cssText='font-size:12px;color:#cdd6f4;padding:2px 0';row.textContent='\u2022 '+(a.displaySummary||L0.action||'Acci\u00F3n');card.appendChild(row)});");
-            s.Append("var cp=document.createElement('button');cp.className='card-cp';cp.style.display='none';cp.textContent='\u29c9';cp.onclick=function(e){e.stopPropagation();var lines=[(g.objectName||'')+(g.objectType?' ('+g.objectType+')':'')];g.actions.forEach(function(a){lines.push('\u2022 '+(a.displaySummary||L0.action||'Acci\u00F3n'))});var txt=lines.join('\\n');if(window.clipboardData&&window.clipboardData.setData){window.clipboardData.setData('Text',txt)}else{var ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.left='-9999px';document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta)}};card.appendChild(cp);");
-            s.Append("card.onmouseenter=function(){cp.style.display='block'};card.onmouseleave=function(){cp.style.display='none'};");
+            s.Append("var cp=document.createElement('button');cp.className='card-cp';cp.title=L0.copy||'Copiar';cp.setAttribute('aria-label',cp.title);cp.textContent='\u29c9';cp.onclick=function(e){e.stopPropagation();var lines=[(g.objectName||'')+(g.objectType?' ('+g.objectType+')':'')];g.actions.forEach(function(a){lines.push('\u2022 '+(a.displaySummary||L0.action||'Acci\u00F3n'))});var txt=lines.join('\\n');if(window.clipboardData&&window.clipboardData.setData){window.clipboardData.setData('Text',txt)}else{var ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.left='-9999px';document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta)}};card.appendChild(cp);");
+            s.Append("");
             s.Append("pr.appendChild(card)});");
             s.Append("var btns=document.createElement('div');btns.className='pr-btns';btns.innerHTML=\"<button class=pcf onclick=\\\"cnf(this)\\\" data-aj='\"+safe+\"'>\"+(L0.confirmPlan||'\u2713 Confirmar Plan')+\"</button><button class=pcl onclick=\\\"cnc(this)\\\">\"+(L0.cancelX||'\u2717 Cancelar')+\"</button>\";pr.appendChild(btns);wrap.appendChild(pr)}");
             s.Append("document.getElementById('hist').appendChild(wrap);setTimeout(function(){var h=document.getElementById('hist');h.scrollTop=h.scrollHeight},50)}");
@@ -582,7 +609,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("var hdr=document.createElement('div');hdr.className='phase-plan-hdr';hdr.textContent=(Lp.phasePlanPrefix||'Plan de fases (')+phases.length+(Lp.phasePlanSuffix||') — ')+tsStr();pp.appendChild(hdr);");
             s.Append("phases.forEach(function(p){");
             s.Append("var row=document.createElement('div');row.className='phase-row';");
-            s.Append("var html='<span class=phase-num>'+(Lp.phase||'Fase')+' '+p.number+'</span><span style=\"color:#6c7086;font-size:10px;margin-right:6px\">'+tsStr()+'</span>';");
+            s.Append("var html='<span class=phase-num>'+(Lp.phase||'Fase')+' '+p.number+'</span><span style=\"color:#9399b2;font-size:11px;margin-right:6px\">'+tsStr()+'</span>';");
             s.Append("if(p.objectNames&&p.objectNames.length)html+='<span class=phase-obj>'+p.objectNames.join(', ')+'</span>';");
             s.Append("html+=escHtml(friendlyPart(p.description)||'');");
             s.Append("if(p.scope)html+='<span class=phase-scope>'+escHtml(friendlyPart(p.scope))+'</span>';");
@@ -615,7 +642,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("var it=titles[i];");
             s.Append("var chk=it.checked===false?'':' checked';");
             s.Append("row.innerHTML='<div style=\"font-size:12px\"><input type=checkbox'+chk+' data-vista=\"'+vista+'\" data-idx=\"'+i+'\" style=\"margin-right:6px\">'+escHtml(it.title)+'</div>'+" +
-                     "'<div style=\"font-size:10.5px;color:#9399b2;margin-left:20px;line-height:1.35\">'+escHtml(it.description||'')+'</div>';");
+                     "'<div style=\"font-size:11px;color:#9399b2;margin-left:20px;line-height:1.35\">'+escHtml(it.description||'')+'</div>';");
             s.Append("g.appendChild(row)}");
             s.Append("box.appendChild(g)}");
             s.Append("grp('funcional',payload.funcional);grp('tecnico',payload.tecnico);");
@@ -640,12 +667,13 @@ namespace GxBrain.Nexus.Panel
             s.Append("jsCall('confirmDocsSections',{view:payload.view,funcional:sel.funcional,tecnico:sel.tecnico,animate:animateOn}).then(function(r){");
             s.Append("box.innerHTML='<span style=\"color:#a6e3a1\">'+escHtml(r.explanation||Ld.reportStarted||'✓ Generación iniciada')+'</span>'");
             s.Append("})['catch'](function(e){box.innerHTML='<span style=\"color:#f38ba8\">'+(Ld.errorPrefix||'Error: ')+e.message+'</span>'})};");
-            s.Append("btnCancel.onclick=function(){box.innerHTML='<span style=\"color:#6c7086\">'+(Ld.cancelledX||'✗ Cancelado')+'</span>'};");
+            s.Append("btnCancel.onclick=function(){box.innerHTML='<span style=\"color:#9399b2\">'+(Ld.cancelledX||'✗ Cancelado')+'</span>'};");
             s.Append("btns.appendChild(btnGen);btns.appendChild(btnCancel);box.appendChild(btns);bbl.appendChild(box)}");
 
             // Confirm/cancel plan
-            s.Append("function cnf(btn){var Lc=_cfg.labels||{};var aj=btn.getAttribute('data-aj');btn.disabled=true;btn.nextSibling.disabled=true;btn.textContent='...';jsCall('confirmPlan',{aj:aj}).then(function(r){if(r.ok){btn.parentElement.innerHTML=r.explanation||('<span style=\"color:#a6e3a1\">'+(Lc.planConfirmed||'\u2713 Plan confirmado')+'</span>')}else{btn.parentElement.innerHTML='<span style=\"color:#f38ba8\">'+(Lc.errorPrefix||'Error: ')+(r.error||'')+'</span>'}})['catch'](function(e){btn.parentElement.innerHTML='<span style=\"color:#f38ba8\">'+(Lc.errorPrefix||'Error: ')+e.message+'</span>'})}");
-            s.Append("function cnc(btn){var Lc=_cfg.labels||{};btn.disabled=true;if(btn.nextSibling)btn.nextSibling.disabled=true;var par=btn.parentElement;jsCall('cancelPlan',{}).then(function(){par.innerHTML='<span style=\"color:#6c7086\">'+(Lc.planCancelled||'\u2717 Plan cancelado')+'</span>'})['catch'](function(){par.innerHTML='<span style=\"color:#6c7086\">'+(Lc.planCancelled||'\u2717 Plan cancelado')+'</span>'})}");
+            s.Append("function cnf(btn){var Lc=_cfg.labels||{};var aj=btn.getAttribute('data-aj');btn.disabled=true;btn.nextSibling.disabled=true;btn.textContent='...';jsCall('confirmPlan',{aj:aj}).then(function(r){if(r.ok&&r.readOnly){roAfter(btn,aj,r);return}if(r.ok){var gxo=[];if(r.explanation)gxbPre(r.explanation,gxo);btn.parentElement.innerHTML=(gxo.length?renderMd(r.explanation):r.explanation)||('<span style=\"color:#a6e3a1\">'+(Lc.planConfirmed||'\u2713 Plan confirmado')+'</span>')}else{btn.parentElement.innerHTML='<span style=\"color:#f38ba8\">'+(Lc.errorPrefix||'Error: ')+(r.error||'')+'</span>'}})['catch'](function(e){btn.parentElement.innerHTML='<span style=\"color:#f38ba8\">'+(Lc.errorPrefix||'Error: ')+e.message+'</span>'})}");
+            s.Append("function roAfter(btn,aj,r){var b=btn.parentNode;var pr=b.parentNode;var cl=_cfg.labels||{};var note=document.createElement('div');note.style.cssText='font-size:12px;color:#cdd6f4;padding:4px 0';var gxo=[];if(r.explanation)gxbPre(r.explanation,gxo);note.innerHTML=(gxo.length?renderMd(r.explanation):(r.explanation||''));if(pr._ro&&pr._ro.parentNode)pr._ro.parentNode.removeChild(pr._ro);if(r.readOnly==='complete'){pr.parentNode.replaceChild(note,pr);return}pr._ro=note;pr.parentNode.insertBefore(note,pr.nextSibling);b.innerHTML='<button class=pcf>'+(r.reviewLabel||'Ya lo hice, revisar')+'</button><button class=pcl onclick=cnc(this)>'+(cl.cancelX||'\u2717 Cancelar')+'</button>';var nb=b.firstChild;nb.onclick=function(){nb.disabled=true;b.lastChild.disabled=true;nb.textContent='...';jsCall('confirmPlan',{aj:aj}).then(function(r2){if(r2.ok){roAfter(nb,aj,r2)}else{b.innerHTML='<span style=color:#f38ba8>'+(r2.error||'')+'</span>'}})['catch'](function(e){b.innerHTML='<span style=color:#f38ba8>'+e.message+'</span>'})}}");
+            s.Append("function cnc(btn){var Lc=_cfg.labels||{};btn.disabled=true;if(btn.nextSibling)btn.nextSibling.disabled=true;var par=btn.parentElement;jsCall('cancelPlan',{}).then(function(){par.innerHTML='<span style=\"color:#9399b2\">'+(Lc.planCancelled||'\u2717 Plan cancelado')+'</span>'})['catch'](function(){par.innerHTML='<span style=\"color:#9399b2\">'+(Lc.planCancelled||'\u2717 Plan cancelado')+'</span>'})}");
             s.Append("function cnfPhase(btn){var Lc=_cfg.labels||{};var ph=btn.getAttribute('data-phases');btn.disabled=true;btn.nextSibling.disabled=true;btn.textContent='...';jsCall('confirmPhasePlan',{phases:ph}).then(function(r){if(r.ok){btn.parentElement.innerHTML='<span style=\"color:#a6e3a1\">'+(Lc.phasesStarted||'\u2713 Fases iniciadas. Ejecutando fase 1\u2026')+'</span>'}else{btn.parentElement.innerHTML='<span style=\"color:#f38ba8\">'+(Lc.errorPrefix||'Error: ')+(r.error||'')+'</span>'}})['catch'](function(e){btn.parentElement.innerHTML='<span style=\"color:#f38ba8\">'+(Lc.errorPrefix||'Error: ')+e.message+'</span>'})}");
 
             // Send prompt
@@ -673,7 +701,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("var tt=document.getElementById('thinkText');if(tt)tt.textContent=(_cfg.labels&&_cfg.labels.stoppingWait)||'Deteniendo… esperando el punto seguro para cortar todo.';");
             s.Append("var tb=document.getElementById('thinkBubble');if(tb)tb.className='thinking vis';");
             s.Append("jsCall('stopPrompt',{})}");
-            s.Append("function addStatusMsg(txt){var ws=document.getElementById('welcomeScreen');if(ws)ws.style.display='none';var wrap=document.createElement('div');wrap.style.cssText='padding:3px 12px;font-size:11px;color:#6c7086;font-style:italic';wrap.textContent=txt;document.getElementById('hist').appendChild(wrap)}");
+            s.Append("function addStatusMsg(txt){var ws=document.getElementById('welcomeScreen');if(ws)ws.style.display='none';var wrap=document.createElement('div');wrap.style.cssText='padding:3px 12px;font-size:11px;color:#9399b2;font-style:italic';wrap.textContent=txt;document.getElementById('hist').appendChild(wrap)}");
 
             // Helpers
             s.Append("function setDot(s){document.getElementById('dot').style.background=s==='ok'?'#a6e3a1':s==='cached'?'#c084fc':'#f38ba8'}");
@@ -709,6 +737,9 @@ namespace GxBrain.Nexus.Panel
             // idioma — a diferencia de applyToneUI (que cambia con el TONO), esto solo cambia con
             // el IDIOMA, así que corre una vez al cargar y de nuevo cada vez que cambia el idioma.
             s.Append("function applyPanelLabels(){var L=_cfg.labels||{};function t(id,v){var e=document.getElementById(id);if(e&&v)e.textContent=v}");
+            s.Append("function a(id,v,noTitle){var e=document.getElementById(id);if(e&&v){e.setAttribute('aria-label',v);if(!noTitle)e.title=v}}");
+            s.Append("a('cfgBtn',L.settings);a('sessionBtn',L.newSession);a('mdl',L.chatModel);a('reasoningLvl',L.reasoningLevel);a('txt',L.messageBox,true);");
+            s.Append("t('nsTitle',L.newSessionAsk);t('nsTxt',L.newSessionDesc);t('nsOkBtn',L.newSession);t('nsCancelBtn',L.cancel);");
             s.Append("t('sessionBtn',L.sessionBtn);t('mdlLoadingOpt',L.loadingModels);t('configTitle',L.configTitle);");
             s.Append("t('saveChatKeyBtn',L.save);t('agentModelLbl',L.agentModel);t('mdlAgentLoadingOpt',L.loading);t('agentDescTxt',L.agentDesc);t('saveAgentKeyBtn',L.save);");
             s.Append("t('responseToneLbl',L.responseTone);t('languageLbl',L.language);");
@@ -735,9 +766,12 @@ namespace GxBrain.Nexus.Panel
             s.Append("if(ma&&mc&&ma.options.length<=1&&mc.options.length>1){ma.innerHTML=mc.innerHTML;ma.value=_cfg.agentModel||''}");
             s.Append("updateKeyLabels();");
             s.Append("document.getElementById('mOverlay').className='open';");
-            s.Append("var g=document.getElementById('ctxGate');if(g)g.style.display='none'}");
+            s.Append("var g=document.getElementById('ctxGate');if(g)g.style.display='none';document.getElementById('mBox').focus()}");
             s.Append("function closeCfg(){document.getElementById('mOverlay').className='';jsPost('saveSettings',{settings:JSON.stringify(_cfg)});");
-            s.Append("var g=document.getElementById('ctxGate');if(g&&!_ctxReady)g.style.display=''}");
+            s.Append("var g=document.getElementById('ctxGate');if(g&&!_ctxReady)g.style.display='';document.getElementById('cfgBtn').focus()}");
+            // Esc cierra el diálogo de más arriba; Enter y Espacio abren los avisos plegados (27, 13 y 32).
+            s.Append("document.onkeydown=function(e){e=e||window.event;var tg=e.target||e.srcElement;if((e.keyCode===13||e.keyCode===32)&&tg&&tg.className==='agent-collapse-summary'){toggleAgentCollapse(tg);return false}if(e.keyCode!==27)return true;function op(id){return document.getElementById(id).className==='open'}");
+            s.Append("if(op('nsOverlay'))closeNewSess();else if(op('discOverlay')){discCancel();document.getElementById('chkReadonly').focus()}else if(op('mOverlay'))closeCfg();else return true;return false};");
 
             // API key management
             s.Append("function providerOf(m){if(!m)return'';return m.split('/')[0]||''}");
@@ -748,7 +782,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("var al=document.getElementById('agentKeyLabel');if(al)al.textContent=ap||'?';");
             s.Append("var apiKeyOfLbl=(_cfg.labels&&_cfg.labels.apiKeyOf)||'API key de ';");
             s.Append("var chi=document.getElementById('chatApiKey');if(chi)chi.placeholder=apiKeyOfLbl+(cp||'...');");
-            s.Append("var ahi=document.getElementById('agentApiKey');if(ahi)ahi.placeholder=apiKeyOfLbl+(ap||'...');");
+            s.Append("var ahi=document.getElementById('agentApiKey');if(ahi){ahi.placeholder=apiKeyOfLbl+(ap||'...');ahi.setAttribute('aria-label',ahi.placeholder)}");
             s.Append("if(cp)jsPost('checkAuth',{provider:cp,row:'chat'});");
             s.Append("if(ap&&ap!==cp)jsPost('checkAuth',{provider:ap,row:'agent'});}");
             s.Append("function saveKeyForChat(){var prov=providerOf(document.getElementById('mdl').value);");
@@ -781,6 +815,9 @@ namespace GxBrain.Nexus.Panel
             s.Append("function restoreModel(){log('restoreModel-start');jsCall('getModel',{}).then(function(m){log('restoreModel-got:'+m);if(m){var mdl=document.getElementById('mdl');mdl.value=m;if(mdl.value!==m){var p=m.split('/');var o=document.createElement('option');o.value=m;o.textContent=p[p.length-1];mdl.appendChild(o);mdl.value=m}}})['catch'](function(e){log('restoreModel-err:'+e.message)})}");
 
             // Session
+            s.Append("function askNewSess(){if(!document.querySelector('#hist .msg')&&!busy){newSess();return}document.getElementById('nsOverlay').className='open';document.getElementById('nsCancelBtn').focus()}");
+            s.Append("function closeNewSess(){document.getElementById('nsOverlay').className='';document.getElementById('sessionBtn').focus()}");
+            s.Append("function confirmNewSess(){closeNewSess();newSess()}");
             s.Append("function newSess(){jsPost('newSession',{});var h=document.getElementById('hist');");
             s.Append("Array.prototype.slice.call(h.querySelectorAll('.msg')).forEach(function(m){h.removeChild(m)});");
             s.Append("var ws=document.getElementById('welcomeScreen');if(ws)ws.style.display='';");
@@ -831,7 +868,7 @@ namespace GxBrain.Nexus.Panel
             s.Append("if(_pendingAgentMsgs.length){_pendingAgentMsgs.forEach(function(pj){renderPhaseMessage(pj)});_pendingAgentMsgs=[]}");
             // Aviso real a C# (pedido explícito del usuario, 2026-07-29): antes _chatStarted era
             // puramente visual, el motor de agentes de fondo no se enteraba nunca de este clic.
-            s.Append("jsPost('chatStarted',{});}");
+            s.Append("adjustHistTop();jsPost('chatStarted',{});}");
 
             // Confirm plan result
             s.Append("function handleConfirmResult(ok,txt){if(txt)addMsg('a',txt,null)}");

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Artech.Architecture.Common.Objects;
+using Artech.Architecture.UI.Framework.Services;
 using Artech.Common.Diagnostics;
 using Artech.Genexus.Common;
 using Artech.Genexus.Common.Objects;
@@ -149,177 +150,130 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         private ToolResult ValidateEventsPart(KBObject obj, string name, string code, string pendingJson, SessionContext session)
         {
             var eventsPart = obj.Parts.Get<EventsPart>();
-            if (eventsPart == null)
-                return ToolResult.Fail($"El objeto '{name}' no tiene EventsPart.");
-
-            var vp = obj.Parts.Get<VariablesPart>();
-            var model = GetCurrentModel();
-
-            string originalSource = eventsPart.Source;
-            bool isValid = false;
-            bool sourceRestored = false;
-            int pendingApplied = 0;
-            var messages = new OutputMessages();
-            var addedVariables = new List<Variable>();
-            bool savedForValidation = false;
-            try
-            {
-                pendingApplied = ApplyPendingVariables(model, vp, pendingJson, addedVariables, session);
-                savedForValidation = addedVariables.Count > 0;
-                if (savedForValidation)
-                    obj.Save();
-                eventsPart.Source = code;
-                isValid = eventsPart.ValidateData(messages);
-            }
-            finally
-            {
-                try
-                {
-                    eventsPart.Source = originalSource;
-                    sourceRestored = string.Equals(eventsPart.Source, originalSource, StringComparison.Ordinal);
-                }
-                catch (Exception rex)
-                {
-                    Log.Error($"validate_part_syntax: error restaurando Source original de '{name}'.", rex);
-                }
-
-                bool allRemovesSucceeded = true;
-                foreach (var added in addedVariables)
-                {
-                    try { vp?.Variables.Remove(added); }
-                    catch (Exception rex)
-                    {
-                        allRemovesSucceeded = false;
-                        Log.Error($"validate_part_syntax: error removiendo variable temporal '&{added.Name}' de '{name}'.", rex);
-                    }
-                }
-
-                if (savedForValidation)
-                {
-                    if (allRemovesSucceeded)
-                    {
-                        try { obj.Save(); }
-                        catch (Exception rex) { Log.Error($"validate_part_syntax: error en Save de restauración de '{name}'.", rex); }
-                    }
-                    else
-                    {
-                        Log.Warn($"validate_part_syntax: Save de restauración omitido en '{name}'.");
-                    }
-                }
-            }
-
-            var errors = messages.OnlyErrors
-                .Select(m => new { text = m.Text, level = m.Level.ToString(), type = m.GetType().Name }).ToList();
-            var warnings = messages.OnlyWarnings
-                .Select(m => new { text = m.Text, level = m.Level.ToString(), type = m.GetType().Name }).ToList();
-
-            Log.Info($"[validate_part_syntax(EventsPart)] '{name}': isValid={isValid} " +
-                     $"hasErrors={messages.HasErrors} errores={errors.Count} warnings={warnings.Count} " +
-                     $"pendingApplied={pendingApplied} sourceRestored={sourceRestored}.");
-
-            return ToolResult.Ok(new
-            {
-                objectName = name, isValid, hasErrors = messages.HasErrors,
-                errors, warnings, errorText = messages.ErrorText, fullText = messages.FullText,
-                pendingApplied, sourceRestored
-            });
+            return eventsPart == null
+                ? ToolResult.Fail($"El objeto '{name}' no tiene EventsPart.")
+                : ValidateWithParser(obj, name, eventsPart, GxPart.Events, code, pendingJson, session);
         }
 
-        // Antes esto solo chequeaba que cada línea terminara en ';' — sintaxis, no semántica. Nunca
-        // detectaba una rule referenciando un atributo/variable inexistente (ej. src0265 'Invalid
-        // attribute'): el LLM veía isValid=true, guardaba de verdad, y recién ahí GeneXus la rechazaba
-        // contra el objeto real. RulesPart.ValidateData existe en el SDK (misma firma que
-        // EventsPart.ValidateData, verificado por reflexión contra Artech.Genexus.Common.dll real) y
-        // corre el parser real de GeneXus — MISMO mecanismo que ValidateEventsPart, incluidas las
-        // variables pendientes del plan.
         private ToolResult ValidateRulesPart(KBObject obj, string name, string code, string pendingJson, SessionContext session)
         {
             var rulesPart = obj.Parts.Get<RulesPart>();
-            if (rulesPart == null)
-                return ToolResult.Fail($"El objeto '{name}' no tiene RulesPart.");
-
-            var vp = obj.Parts.Get<VariablesPart>();
-            var model = GetCurrentModel();
-
-            string originalSource = rulesPart.Source;
-            bool isValid = false;
-            bool sourceRestored = false;
-            int pendingApplied = 0;
-            var messages = new OutputMessages();
-            var addedVariables = new List<Variable>();
-            bool savedForValidation = false;
-            try
-            {
-                pendingApplied = ApplyPendingVariables(model, vp, pendingJson, addedVariables, session);
-                savedForValidation = addedVariables.Count > 0;
-                if (savedForValidation)
-                    obj.Save();
-                rulesPart.Source = code;
-                isValid = rulesPart.ValidateData(messages);
-            }
-            finally
-            {
-                try
-                {
-                    rulesPart.Source = originalSource;
-                    sourceRestored = string.Equals(rulesPart.Source, originalSource, StringComparison.Ordinal);
-                }
-                catch (Exception rex)
-                {
-                    Log.Error($"validate_part_syntax: error restaurando Source original de '{name}'.", rex);
-                }
-
-                bool allRemovesSucceeded = true;
-                foreach (var added in addedVariables)
-                {
-                    try { vp?.Variables.Remove(added); }
-                    catch (Exception rex)
-                    {
-                        allRemovesSucceeded = false;
-                        Log.Error($"validate_part_syntax: error removiendo variable temporal '&{added.Name}' de '{name}'.", rex);
-                    }
-                }
-
-                if (savedForValidation)
-                {
-                    if (allRemovesSucceeded)
-                    {
-                        try { obj.Save(); }
-                        catch (Exception rex) { Log.Error($"validate_part_syntax: error en Save de restauración de '{name}'.", rex); }
-                    }
-                    else
-                    {
-                        Log.Warn($"validate_part_syntax: Save de restauración omitido en '{name}'.");
-                    }
-                }
-            }
-
-            var errors = messages.OnlyErrors
-                .Select(m => new { text = m.Text, level = m.Level.ToString(), type = m.GetType().Name }).ToList();
-            var warnings = messages.OnlyWarnings
-                .Select(m => new { text = m.Text, level = m.Level.ToString(), type = m.GetType().Name }).ToList();
-
-            Log.Info($"[validate_part_syntax(RulesPart)] '{name}': isValid={isValid} " +
-                     $"hasErrors={messages.HasErrors} errores={errors.Count} warnings={warnings.Count} " +
-                     $"pendingApplied={pendingApplied} sourceRestored={sourceRestored}.");
-
-            return ToolResult.Ok(new
-            {
-                objectName = name, isValid, hasErrors = messages.HasErrors,
-                errors, warnings, errorText = messages.ErrorText, fullText = messages.FullText,
-                pendingApplied, sourceRestored
-            });
+            return rulesPart == null
+                ? ToolResult.Fail($"El objeto '{name}' no tiene RulesPart.")
+                : ValidateWithParser(obj, name, rulesPart, GxPart.Rules, code, pendingJson, session);
         }
 
         private ToolResult ValidateSourcePart(KBObject obj, string name, string code, string pendingJson, SessionContext session)
         {
             var eventsPart = obj.Parts.Get<EventsPart>();
             if (eventsPart != null)
-                return ValidateEventsPart(obj, name, code, pendingJson, session);
+                return ValidateWithParser(obj, name, eventsPart, GxPart.Events, code, pendingJson, session);
 
-            bool valid = !string.IsNullOrWhiteSpace(code);
-            Log.Info($"[validate_part_syntax(SourcePart)] '{name}': validación básica, valid={valid}.");
-            return ToolResult.Ok(new { objectName = name, isValid = valid, errors = new List<object>(), pendingApplied = 0 });
+            SourcePart source = obj is DataProvider dp
+                ? (SourcePart)dp.DataProviderSource
+                : obj.Parts.Get<ProcedurePart>();
+            return source == null
+                ? ToolResult.Fail($"NO VALIDADO: '{name}' no expone un Source que el parser de GeneXus pueda validar.")
+                : ValidateWithParser(obj, name, source, GxPart.Source, code, pendingJson, session);
+        }
+
+        // Corre el parser real de GeneXus (ValidateData de la Part) con el código candidato y las
+        // variables pendientes del plan, y deja la Part como estaba.
+        private ToolResult ValidateWithParser(KBObject obj, string name, SourcePart part, string partLabel,
+            string code, string pendingJson, SessionContext session)
+        {
+            var vp = obj.Parts.Get<VariablesPart>();
+            var model = GetCurrentModel();
+
+            string originalSource = part.Source;
+            bool isValid = false;
+            bool sourceRestored = false;
+            int pendingApplied = 0;
+            var messages = new OutputMessages();
+            var addedVariables = new List<Variable>();
+            bool savedForValidation = false;
+            // Con cambios sin guardar en el editor, un Save() grabaría el trabajo del usuario.
+            bool userHasUnsavedChanges = HasUnsavedEditorChanges(obj);
+            try
+            {
+                pendingApplied = ApplyPendingVariables(model, vp, pendingJson, addedVariables, session);
+                savedForValidation = addedVariables.Count > 0 && !userHasUnsavedChanges;
+                if (savedForValidation)
+                    obj.Save();
+                part.Source = code;
+                isValid = part.ValidateData(messages);
+            }
+            finally
+            {
+                try
+                {
+                    part.Source = originalSource;
+                    sourceRestored = string.Equals(part.Source, originalSource, StringComparison.Ordinal);
+                }
+                catch (Exception rex)
+                {
+                    Log.Error($"validate_part_syntax: error restaurando Source original de '{name}'.", rex);
+                }
+
+                bool allRemovesSucceeded = true;
+                foreach (var added in addedVariables)
+                {
+                    try { vp?.Variables.Remove(added); }
+                    catch (Exception rex)
+                    {
+                        allRemovesSucceeded = false;
+                        Log.Error($"validate_part_syntax: error removiendo variable temporal '&{added.Name}' de '{name}'.", rex);
+                    }
+                }
+
+                if (savedForValidation)
+                {
+                    if (allRemovesSucceeded)
+                    {
+                        try { obj.Save(); }
+                        catch (Exception rex) { Log.Error($"validate_part_syntax: error en Save de restauración de '{name}'.", rex); }
+                    }
+                    else
+                    {
+                        Log.Warn($"validate_part_syntax: Save de restauración omitido en '{name}'.");
+                    }
+                }
+            }
+
+            var errors = messages.OnlyErrors
+                .Select(m => new { text = m.Text, level = m.Level.ToString(), type = m.GetType().Name }).ToList();
+            var warnings = messages.OnlyWarnings
+                .Select(m => new { text = m.Text, level = m.Level.ToString(), type = m.GetType().Name }).ToList();
+            string note = userHasUnsavedChanges && addedVariables.Count > 0
+                ? "El objeto tiene cambios sin guardar en el editor: no se guardó para validar, los errores " +
+                  "sobre variables pendientes de tipo SDT pueden ser falsos."
+                : null;
+
+            Log.Info($"[validate_part_syntax({partLabel})] '{name}': isValid={isValid} " +
+                     $"hasErrors={messages.HasErrors} errores={errors.Count} warnings={warnings.Count} " +
+                     $"pendingApplied={pendingApplied} sourceRestored={sourceRestored}.");
+
+            return ToolResult.Ok(new
+            {
+                objectName = name, isValid, hasErrors = messages.HasErrors,
+                errors, warnings, errorText = messages.ErrorText, fullText = messages.FullText,
+                pendingApplied, sourceRestored, note
+            });
+        }
+
+        private bool HasUnsavedEditorChanges(KBObject obj)
+        {
+            try
+            {
+                return UIServices.DocumentManager != null
+                    && UIServices.DocumentManager.IsOpenDocument(obj, out var doc)
+                    && doc != null && doc.Dirty;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"validate_part_syntax: no se pudo consultar el editor de '{obj.Name}', no se guardará: {ex.Message}");
+                return true;
+            }
         }
 
         private Variable BuildPendingVariable(KBModel model, VariablesPart vp,

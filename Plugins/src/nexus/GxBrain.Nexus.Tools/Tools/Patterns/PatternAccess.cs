@@ -95,16 +95,8 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
             try
             {
                 if (model == null || def == null) return new List<PatternObjectTemplate>();
-                var settings = PatternSettings.Get(model, def);
-                if (settings == null)
-                {
-                    _log.Info($"[Patterns][Rol] Sin settings de '{def.Name}' en la KB; se usa la definición.");
-                    return new List<PatternObjectTemplate>();
-                }
-                bool before = SafeDirty(settings);
-                var xml = settings.PatternPart?.ToXmlDocument()?.OuterXml;
-                _log.Info($"[Patterns][Rol] Settings de '{def.Name}' leídos ({xml?.Length ?? 0} chars). " +
-                          $"Dirty antes={before} después={SafeDirty(settings)}.");
+                var xml = GetSettingsXml(model, def);
+                if (xml == null) return new List<PatternObjectTemplate>();
                 var list = PatternSettingsNaming.FromSettingsXml(xml, defTemplates);
                 _log.Info("[Patterns][Rol] Plantillas de settings: " +
                           string.Join(", ", list.Select(t => $"{t.SettingsAttribute}={t.NameTemplate}{(t.FromSettingsXml ? "" : "(default)")}")));
@@ -115,6 +107,22 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
                 _log.Warn($"[Patterns][Rol] No se pudieron leer los settings de '{def?.Name}': {ex.Message}");
                 return new List<PatternObjectTemplate>();
             }
+        }
+
+        /// <summary>XML de los settings del patrón en la KB (solo lectura). Null si la KB no los tiene.</summary>
+        public string GetSettingsXml(KBModel model, PatternDefinition def)
+        {
+            var settings = PatternSettings.Get(model, def);
+            if (settings == null)
+            {
+                _log.Info($"[Patterns] Sin settings de '{def.Name}' en la KB; se usa la definición.");
+                return null;
+            }
+            bool before = SafeDirty(settings);
+            var xml = settings.PatternPart?.ToXmlDocument()?.OuterXml;
+            _log.Info($"[Patterns] Settings de '{def.Name}' leídos ({xml?.Length ?? 0} chars). " +
+                      $"Dirty antes={before} después={SafeDirty(settings)}.");
+            return xml;
         }
 
         // ── Instancias ────────────────────────────────────────────────────────────
@@ -219,11 +227,13 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
 
         public static string TypeName(KBObject o) => o?.TypeDescriptor?.Name ?? o?.Type.ToString();
 
+#if !GX16
         public static string Iso(TimestampData t)
         {
             try { return t == null || t.Timestamp == default(DateTime) ? null : t.Timestamp.ToString("s"); }
             catch (Exception ex) { SLog.Warn($"[Patterns] Timestamp ilegible: {ex.Message}"); return null; }
         }
+#endif
 
         public static string SafeFullName(PatternInstance i)
         {
@@ -237,7 +247,12 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
 
         public static string Version(PatternInstance i)
         {
+#if GX16
+            // PatternInstancePart.PatternVersion no existe en GX16.
+            return null;
+#else
             try { return i.PatternPart?.PatternVersion?.ToString(); } catch (Exception ex) { SLog.Warn($"[Patterns] PatternVersion ilegible: {ex.Message}"); return null; }
+#endif
         }
     }
 }

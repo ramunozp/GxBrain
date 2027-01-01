@@ -34,7 +34,7 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                                    ?? workingEnv?.TargetModel;
                     GxModel gxModel = null;
                     try { gxModel = targetModel?.GetAs<GxModel>(); }
-                    catch { /* no disponible */ }
+                    catch (Exception ex) { Log.Warn("get_active_environment: GxModel no disponible: " + ex.Message); }
 
                     return ToolResult.Ok(new
                     {

@@ -10,6 +10,8 @@ namespace GxBrain.Nexus.Tools.Tools.Memory
 {
     public class GetRecentHistoryTool : KbToolBase
     {
+        private const int MaxCount = 20;
+
         private readonly IMemoryService _memory;
 
         public GetRecentHistoryTool(IMemoryService memory)
@@ -31,15 +33,22 @@ namespace GxBrain.Nexus.Tools.Tools.Memory
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
-            int count = Math.Min(GetInt(parameters, "count", 5), 20);
+            int count = Math.Min(GetInt(parameters, "count", 5), MaxCount);
 
             Log.Info($"[Sesión {session.SessionId}] get_recent_history count={count}.");
             try
             {
-                var entries = _memory.GetRecentHistory(session.SessionId, count).ToList();
+                // Una de más para saber si hay otras sin tener que contar todo el historial.
+                var entries = ListCut.TakeProbing(
+                    n => _memory.GetRecentHistory(session.SessionId, n), count, out bool truncated);
                 Log.Info($"[Sesión {session.SessionId}] get_recent_history retornó {entries.Count} entrada(s).");
 
-                return ToolResult.Ok(new
+                // En el tope de la tool, pedir más no sirve.
+                var message = count < MaxCount
+                    ? ListCut.MoreMessage(entries.Count, "count") + $" (máximo {MaxCount})"
+                    : $"Se muestran {entries.Count} y hay más; es el máximo de esta tool, usa search_history para buscar las anteriores";
+
+                return ToolResult.Ok(ListCut.DescribeUnknownTotal(new
                 {
                     count = entries.Count,
                     history = entries.Select(e => new
@@ -50,7 +59,7 @@ namespace GxBrain.Nexus.Tools.Tools.Memory
                         objectType = e.ObjectType,
                         createdAt  = e.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")
                     }).ToList()
-                });
+                }, truncated, message));
             }
             catch (Exception ex)
             {

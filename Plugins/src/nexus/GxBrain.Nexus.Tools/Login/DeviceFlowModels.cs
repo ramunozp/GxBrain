@@ -33,6 +33,10 @@ namespace GxBrain.Nexus.Tools.Login
     {
         public DevicePollKind Kind { get; set; }
         public string AccessToken { get; set; }
+        /// <summary>refresh_token: solo si la OAuth App usa tokens que vencen.</summary>
+        public string RefreshToken { get; set; }
+        /// <summary>expires_in del access token en segundos (0 = no informado: el token no vence).</summary>
+        public int AccessExpiresInSeconds { get; set; }
         public int? NewIntervalSeconds { get; set; }
         public string ErrorCode { get; set; }
         public string ErrorDescription { get; set; }

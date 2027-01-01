@@ -24,9 +24,17 @@ namespace GxBrain.Cortex.Context
         /// <summary>Idioma de respuesta visible al usuario ("es" o "en"). Cualquier otro valor (incluido "auto") se trata como "es".</summary>
         public string Language { get; set; } = "es";
         /// <summary>
+        /// true (cliente externo de terminal): el idioma lo marca la conversación del usuario, no <see cref="Language"/>.
+        /// </summary>
+        public bool FollowUserLanguage { get; set; }
+        /// <summary>
         /// true: agente autónomo de KB (on_open/on_create/on_modify) — no pide aprobación,
         /// aplica directo. false (default): chat o terminal interactivo — pide aprobación.
         /// </summary>
         public bool IsAgent { get; set; }
+        /// <summary>
+        /// Línea de plataforma de la KB ("Plataforma de la KB: Web ... 'panel' = Web Panel"). Null o vacía: no se agrega.
+        /// </summary>
+        public string PlatformLine { get; set; }
     }
 }

@@ -17,12 +17,24 @@ Leer antes de actuar: `knowledge/rag/genexus-form-rag.md`
 
 ## Secuencia de herramientas
 
+### Caso: Agregar un control al layout de un WebPanel
+El layout de un WebPanel se escribe completo con `set_webform_content` (GXML `GxMultiForm`). Nunca con `set_part_content`.
+1. `check_object_exists` (objectName, objectType="WebPanel")
+2. `get_object_context` (objectName) — leer el layout actual
+3. Reescribe el layout completo, incluyendo los controles que ya existen, y envíalo con `set_webform_content` (objectName, content). Ejemplo mínimo con un campo y un botón:
+```
+<GxMultiForm rootId="1" version="html:15.0.0;layout:17.11.0"><Form id="1" type="layout"><detail><layout>
+<table controlName="T1" tableType="Responsive"><row><cell><data attribute="&amp;Nombre" labelPosition="None"/></cell></row><row><cell><action controlName="BtnGuardar" caption="Guardar" onClickEvent="'Guardar'" class="Button"/></cell></row></table>
+</layout></detail></Form></GxMultiForm>
+```
+4. Verifica que cada `data` tenga variable o atributo y que cada `action` tenga su evento (`add_event` con el mismo nombre).
+
 ### Caso: Agregar control Edit a un WebPanel existente
 1. `check_object_exists` (objectName, objectType="WebPanel")
 2. `get_variables_part` → verificar si ya existe la variable vinculada al control
 3. Si falta: `add_variable` (objectName, variableName, dataType, description, columnTitle)
 4. `get_events_part` → revisar si ya hay lógica que use esa variable
-5. `set_part_content` (objectName, objectType="WebPanel", partName="EventsPart", content) → agregar o modificar lógica del evento si es necesario
+4. `set_part_content` (objectName, objectType="WebPanel", partName="EventsPart", content) → agregar o modificar lógica del evento si es necesario
 
 ### Caso: Agregar Grid con datos dinámicos
 1. `check_object_exists` (objectName, objectType="WebPanel")
@@ -36,7 +48,7 @@ Leer antes de actuar: `knowledge/rag/genexus-form-rag.md`
 1. `check_object_exists` (objectName, objectType="WebPanel")
 2. `get_events_part` → leer eventos actuales
 3. `add_event` (objectName, objectType="WebPanel", eventName, eventCode) → agregar el evento del botón con su lógica SIN borrar eventos existentes
-5. Verificar que el botón referencie el evento correcto
+4. Verificar que el botón referencie el evento correcto (`onClickEvent="'NombreEvento'"` en el layout)
 
 ### Caso: Agregar ComboBox con opciones
 1. `check_object_exists` (objectName, objectType="WebPanel")
@@ -50,5 +62,5 @@ Leer antes de actuar: `knowledge/rag/genexus-form-rag.md`
 - Todo Button DEBE tener evento asignado — botón sin evento no hace nada (error R2)
 - Grid sin columnas definidas no muestra datos (error R3)
 - Usar `add_event` para agregar eventos — NUNCA sobrescribir EventsPart completo si ya tiene eventos
-- ComboBox debe tener lista de opciones o source definido (regla R6 del standard)
+- ComboBox: las opciones (lista o source) deben estar definidas. Sus elementos GXML no están verificados: confirma el elemento con `describe_control` o `list_controls` antes de escribirlo.
 - Variables siempre declaradas antes de usarlas en controles — verificar VariablesPart primero

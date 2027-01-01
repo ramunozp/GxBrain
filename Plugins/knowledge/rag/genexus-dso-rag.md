@@ -20,7 +20,7 @@ tokens App (color-scheme:dark|[light]) {
 
 ```css
 styles App {
-    @import GeneXusUnanimo.Unanimo;
+    @import GeneXusUnanimo.UnanimoWeb;
     #region Buttons
         .Button.Primary {
             background-color: $colors.primary;
@@ -29,6 +29,9 @@ styles App {
     #endregion
 }
 ```
+
+## Creación con tools
+`create_design` crea el DSO a partir de `tokensJson` (colores de marca, fuente, radio, sombra, espaciado base) e importa la base `GeneXusUnanimo.UnanimoWeb` por defecto. Genera `#colors` (nombres en kebab-case, p. ej. `on-primary`) y `#fonts` si hay `fontFamily`. Solo en GeneXus 18. `dump_dso` muestra lo generado.
 
 ## Variables disponibles
 `$colors.*`, `$fonts.*`, `$fontSizes.*`, `$spacing.*`, `$opacity.*`, `$radius.*`, `$shadows.*`, `$borders.*`

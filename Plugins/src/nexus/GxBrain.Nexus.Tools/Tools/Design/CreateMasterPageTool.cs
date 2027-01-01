@@ -31,6 +31,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.MasterPageUnavailable);
+#else
             string xpzPath = GetString(parameters, "xpzPath", null);
             string brand   = GetString(parameters, "brand", "GxBrain");
             try
@@ -88,8 +91,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             catch (Exception ex)
             {
                 Log.Error("Error en create_masterpage.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError("crear la master page", ex));
             }
+#endif
         }
     }
 }

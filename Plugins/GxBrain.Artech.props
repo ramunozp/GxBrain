@@ -6,7 +6,7 @@
 
     Para actualizar el SDK: cambiar GxBrainSdkVersion en GxBrain.props.
   -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(GxTarget)' != '16'">
     <PackageReference Include="Artech.Architecture.Common.Sdk" Version="$(GxBrainSdkVersion)">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>compile;build;analyzers</IncludeAssets>
@@ -49,10 +49,34 @@
     Motor de patrones (PatternInstance, PatternEngine, InstanceManager...). Solo lo usa Nexus.Tools
     (tools de solo lectura de Tools\Patterns). Los demás proyectos no lo referencian.
   -->
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'GxBrain.Nexus.Tools'">
+  <ItemGroup Condition="'$(GxTarget)' != '16' and '$(MSBuildProjectName)' == 'GxBrain.Nexus.Tools'">
     <PackageReference Include="Artech.Packages.Patterns.Sdk" Version="$(GxBrainSdkVersion)">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>compile;build;analyzers</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <!--
+    GeneXus 16 (Build-GxBrain.ps1 -Gx 16 => GxTarget=16): no hay paquetes NuGet del SDK para GX16, así que se
+    compila contra las DLL de la instalación (GX16_PROGRAM_DIR o C:\GeneXus\16). Private=false: nunca se copian
+    al output ni al deploy (son propietarias y las provee genexus.exe). La constante GX16 se define en GxBrain.props.
+  -->
+  <PropertyGroup Condition="'$(GxTarget)' == '16'">
+    <Gx16Dir Condition="'$(Gx16Dir)' == '' and '$(GX16_PROGRAM_DIR)' != ''">$(GX16_PROGRAM_DIR)</Gx16Dir>
+    <Gx16Dir Condition="'$(Gx16Dir)' == ''">C:\GeneXus\16</Gx16Dir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GxTarget)' == '16'">
+    <Reference Include="Artech.Architecture.Common"><HintPath>$(Gx16Dir)\Artech.Architecture.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Architecture.UI.Framework"><HintPath>$(Gx16Dir)\Artech.Architecture.UI.Framework.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Common"><HintPath>$(Gx16Dir)\Artech.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Common.Framework"><HintPath>$(Gx16Dir)\Artech.Common.Framework.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Common.Helpers"><HintPath>$(Gx16Dir)\Artech.Common.Helpers.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Common.Properties"><HintPath>$(Gx16Dir)\Artech.Common.Properties.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Genexus.Common"><HintPath>$(Gx16Dir)\Artech.Genexus.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Udm.Framework"><HintPath>$(Gx16Dir)\Artech.Udm.Framework.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Artech.Udm.Architecture.Common"><HintPath>$(Gx16Dir)\Artech.Udm.Architecture.Common.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(GxTarget)' == '16' and '$(MSBuildProjectName)' == 'GxBrain.Nexus.Tools'">
+    <Reference Include="Artech.Packages.Patterns"><HintPath>$(Gx16Dir)\Packages\Artech.Packages.Patterns.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

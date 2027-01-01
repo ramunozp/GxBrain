@@ -577,8 +577,9 @@ namespace GxBrain.Nexus.Tools.Test.Tests
         {
             var lines = content.Replace("\r\n", "\n").Split('\n');
             int count = 0;
+            // AppendSuggestion agrega la hora de la sugerencia ("[yyyy-MM-dd HH:mm:ss]"); se ignora al comparar.
             foreach (var l in lines)
-                if (l == exactLine) count++;
+                if (System.Text.RegularExpressions.Regex.Replace(l, @" \[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]", "") == exactLine) count++;
             Assert.That(count, Is.EqualTo(expectedCount), $"Se esperaba \"{exactLine}\" {expectedCount} vez/veces, apareció {count}.");
         }
     }

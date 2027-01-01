@@ -173,7 +173,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                     var propName = GetParam(action, "propertyName") ?? string.Empty;
                     var propVal  = GetParam(action, "propertyValue") ?? string.Empty;
                     var before   = ReadPropertyValue("get_object_properties", objName, objType, propName, session);
-                    return MakeDiff(objName, objType, "Properties", before ?? "(sin valor)", propVal);
+                    return MakeDiff(objName, objType, "Properties", before ?? PropertyValueLookup.Unreadable, propVal);
                 }
                 case "add_transaction_level":
                 {
@@ -189,7 +189,8 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                     var attrName = GetParam(action, "attributeName") ?? string.Empty;
                     var dataType = GetParam(action, "dataType")      ?? string.Empty;
                     var before   = ReadAttrList(objName, objType, session);
-                    var after    = before.TrimEnd() + $"\n+ {attrName} ({dataType})";
+                    var auto     = string.Equals(GetParam(action, "autonumber"), "true", StringComparison.OrdinalIgnoreCase) ? " autonumber" : "";
+                    var after    = before.TrimEnd() + $"\n+ {attrName} ({dataType}){auto}";
                     return MakeDiff(objName, objType, "TablePart", before, after);
                 }
                 case "table_manage_index":
@@ -198,7 +199,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                     var indexName = GetParam(action, "indexName") ?? string.Empty;
                     var columns   = GetParam(action, "columns") ?? string.Empty;
                     var isUnique  = GetParam(action, "isUnique");
-                    var before    = ReadGenericTool("table_manage_index", objName, objType, "indexes", "indexes", session) ?? string.Empty;
+                    var before    = ReadGenericTool("table_manage_index", objName, objType, "indexes", "name", session, GetParam(action, "levelIndex")) ?? string.Empty;
                     if (string.Equals(act, "create", StringComparison.OrdinalIgnoreCase))
                     {
                         var uniq = string.Equals(isUnique, "true", StringComparison.OrdinalIgnoreCase) ? " UNIQUE" : "";
@@ -223,7 +224,8 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                 case "move_object_to_folder":
                 {
                     var targetFolder = GetParam(action, "targetFolder") ?? string.Empty;
-                    var current      = ReadPropertyValue("get_object_properties", objName, objType, "module", session) ?? "(raíz)";
+                    var current      = ReadPropertyValue("get_object_properties", objName, objType, "module", session);
+                    if (current == null || current == PropertyValueLookup.Empty) current = "(raíz)";
                     return MakeDiff(objName, objType, "Folder",
                         current,
                         targetFolder);
@@ -393,6 +395,18 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                 {
                     var filePath = GetParam(action, "filePath") ?? "";
                     return CatalogCreate(objName ?? "XPZ", "Import", $"Import XPZ: {filePath}");
+                }
+                case "create_subtype_group":
+                {
+                    var group = GetParam(action, "groupName") ?? "";
+                    var subtypes = GetParam(action, "subtypes") ?? "";
+                    return CatalogCreate(group, "Group", $"SubType Group {group}: {subtypes}");
+                }
+                case "add_subtype":
+                {
+                    var group = GetParam(action, "groupName") ?? "";
+                    return CatalogCreate(group, "Group",
+                        $"Subtipo {GetParam(action, "subtypeName")} : {GetParam(action, "supertype")} en {group}");
                 }
                 case "restore_object":
                     return CatalogCreate(objName, objType ?? "Object", $"Restaurar {objType}:{objName}");

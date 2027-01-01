@@ -11,9 +11,12 @@ namespace GxBrain.Core.Models
     public static class InternalToolNames
     {
         public const string CopyVariables = "copy_variables";
+        public const string BuildTransaction = "build_transaction";
+        public const string DeleteObjects = "delete_objects";
 
         private static readonly HashSet<string> Names =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CopyVariables };
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CopyVariables, BuildTransaction, DeleteObjects,
+              GxBrain.Core.Tools.DryRunSupport.ValidateInMemory, GxBrain.Core.Tools.DryRunSupport.DeleteTemporaries, GxBrain.Core.Tools.DryRunSupport.BatchScope };
 
         public static bool IsInternal(string toolName) =>
             !string.IsNullOrWhiteSpace(toolName) && Names.Contains(toolName.Trim());

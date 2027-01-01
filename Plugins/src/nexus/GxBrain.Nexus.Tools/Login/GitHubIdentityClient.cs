@@ -48,7 +48,16 @@ namespace GxBrain.Nexus.Tools.Login
             {
                 var resp = _http.GetWithBearer(UserUrl, token);
                 if (resp.StatusCode == 401)
-                    return new IdentityResult { Status = IdentityStatus.Unauthorized, Detail = "GitHub respondió 401." };
+                {
+                    string msg = null;
+                    try { msg = (string)JObject.Parse(resp.Body ?? "{}")["message"]; }
+                    catch (Newtonsoft.Json.JsonException ex) { Log.Warn("[Login] Cuerpo del 401 ilegible: " + ex.Message); }
+                    return new IdentityResult
+                    {
+                        Status = IdentityStatus.Unauthorized,
+                        Detail = $"GitHub respondió 401 (mensaje='{msg ?? "(sin mensaje)"}', request-id={resp.RequestId ?? "(sin id)"})."
+                    };
+                }
                 if (resp.StatusCode != 200)
                 {
                     Log.Warn($"[Login] GET /user respondió HTTP {resp.StatusCode}.");

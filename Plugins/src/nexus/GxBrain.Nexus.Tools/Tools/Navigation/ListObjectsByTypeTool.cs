@@ -43,10 +43,12 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                 var typeDesc = KBObjectDescriptor.Get(type);
                 var query    = model.Objects.GetAll().AsEnumerable();
 
+                // Primero el tipo: así el nombre solo se lee en los objetos que se van a contar.
                 if (typeDesc != null)
                     query = query.Where(o => o.Type == typeDesc.Id);
+                query = query.Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name));
 
-                var objects = query.Take(maxResults)
+                var objects = ListCut.Take(query, maxResults, out int total)
                     .Select(o => new
                     {
                         name        = o.Name,
@@ -55,7 +57,9 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                     })
                     .ToList();
 
-                return ToolResult.Ok(new { objectType = type, count = objects.Count, objects });
+                return ToolResult.Ok(ListCut.Describe(
+                    new { objectType = type, count = objects.Count, objects },
+                    objects.Count, total, "maxResults"));
             }
             catch (Exception ex)
             {

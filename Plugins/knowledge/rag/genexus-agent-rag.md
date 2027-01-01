@@ -4,7 +4,7 @@
 ## Definición
 El objeto `Agent` (agente de IA) existe en versiones recientes de GeneXus. **No se verificó que esté disponible en GeneXus 18 (build 18.0.14.56748)**; el skill `genexus-agent.md` asume que no lo está y no debe intentarse crearlo en esta KB.
 
-## Invocación (según Nexa `common-agent-invocation.md`)
+## Invocación (según la documentación oficial de GeneXus)
 Modo sincrónico (preferida la forma corta):
 ```
 &Resultado = MiAgente(&Arg1, &ChatHistory, &CallResult)

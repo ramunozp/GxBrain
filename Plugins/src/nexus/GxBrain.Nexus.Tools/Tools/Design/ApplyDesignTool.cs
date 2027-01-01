@@ -4,6 +4,7 @@ using Artech.Genexus.Common.CustomTypes;
 using Artech.Genexus.Common.Objects;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 
 namespace GxBrain.Nexus.Tools.Tools.Design
 {
@@ -29,6 +30,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.DesignSystemUnavailable);
+#else
             string dsoName    = GetString(parameters, "dsoName", "DSO_GxBrain");
             string masterName = GetString(parameters, "masterName", "GxBrain_WebMasterPanel");
 
@@ -48,8 +52,25 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 // (verificado en ModelDefinition.xml + reflexión), NO un KBObjectReference genérico:
                 //   Theme         → ThemeWebReference(KBObject)   [prop hidden, default DSO/Theme]
                 //   idMASTER_PAGE → WebPanelReference(WebPanel)   [Default Master Page]
-                model.SetPropertyValue("Theme", new ThemeWebReference(dso));
-                model.SetPropertyValue("idMASTER_PAGE", new WebPanelReference(master));
+                var previousTheme = model.GetPropertyValue("Theme");
+                var previousMaster = model.GetPropertyValue("idMASTER_PAGE");
+                var theme = new ThemeWebReference(dso);
+                var masterReference = new WebPanelReference(master);
+                model.SetPropertyValue("Theme", theme);
+                model.SetPropertyValue("idMASTER_PAGE", masterReference);
+                model.Save(); // SetPropertyValue solo cambia la memoria
+
+                var diff = new ReadBackDiff()
+                    .Add("design system default", theme, model.GetPropertyValue("Theme"))
+                    .Add("master page default", masterReference, model.GetPropertyValue("idMASTER_PAGE"))
+                    .Result;
+                if (diff != null)
+                    return ReadBackFailed("el diseño por defecto del modelo", diff, () =>
+                    {
+                        if (previousTheme != null) model.SetPropertyValue("Theme", previousTheme);
+                        if (previousMaster != null) model.SetPropertyValue("idMASTER_PAGE", previousMaster);
+                        model.Save();
+                    });
 
                 Log.Info($"apply_design OK: DSO '{dsoName}' + master '{masterName}' seteados como default del modelo.");
                 return ToolResult.Ok(new
@@ -63,8 +84,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             catch (Exception ex)
             {
                 Log.Error("Error en apply_design.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"aplicar el diseño '{dsoName}' + master '{masterName}'", ex));
             }
+#endif
         }
     }
 }

@@ -47,7 +47,7 @@
       "type": "ADD_RULE",
       "parameters": {
         "objectName": "{{ObjectName}}",
-        "rule": "Parm(in: &pFiltro (VarChar(100)));"
+        "rule": "Parm(in: &pFiltro);"
       }
     }
   ],

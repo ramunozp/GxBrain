@@ -23,7 +23,7 @@ Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 18 subcarpetas
 | Ide | 3 | Información de KB/ambiente activo, objetos abiertos |
 | Memory | 3 | Búsqueda y estadísticas del historial de sesión (memoria propia de GxBrain, no del SDK) |
 | Navigation | 8 | Búsqueda, existencia, tipo, properties y parts disponibles de objetos |
-| Patterns | 9 (5 tools + 4 helpers) | Lectura de instancias de patrones y objetos generados (solo lectura) |
+| Patterns | 13 (7 tools + 6 clases de apoyo) | Lectura de instancias de patrones y objetos generados (solo lectura) |
 | Parts | 14 | Lectura/escritura de SourcePart, RulesPart, EventsPart, VariablesPart |
 | RecycleBin | 3 | Papelera de reciclaje propia de GxBrain (no la de GeneXus) |
 | Sdt | 5 | Estructura/items/niveles de SDT, valores de Domain |
@@ -35,7 +35,7 @@ Dentro de `Tools/Tools/` (namespace `GxBrain.Nexus.Tools.Tools`), 18 subcarpetas
 
 ## Patrón base
 
-- **`IKbTool`** (`Y:\GxBrain\V3.1\Plugins\src\shared\GxBrain.Core\Interfaces\IKbTool.cs`): contrato de toda tool. Expone `Name`, `Description`, `Parameters` (JSON Schema vía `ToolParameter`), `ApplicableTypes` (null = todos los tipos), `RequiredPart`, `IsReadOnly`, `RequiresDiffApproval` (default `true` — necesita pasar por el diff panel antes de marcarse como aplicado), `Execute(...)` y `DescribeAction(...)` (texto en lenguaje natural para el usuario, nunca el nombre técnico interno de la tool).
+- **`IKbTool`** (`Plugins\src\shared\GxBrain.Core\Interfaces\IKbTool.cs`): contrato de toda tool. Expone `Name`, `Description`, `Parameters` (JSON Schema vía `ToolParameter`), `ApplicableTypes` (null = todos los tipos), `RequiredPart`, `IsReadOnly`, `RequiresDiffApproval` (default `true` — necesita pasar por el diff panel antes de marcarse como aplicado), `Execute(...)` y `DescribeAction(...)` (texto en lenguaje natural para el usuario, nunca el nombre técnico interno de la tool).
 
 - **`KbToolBase`** (`Tools\Tools\Base\KbToolBase.cs`): implementación base que envuelve `Execute` con try/catch, logging y validación de parámetros requeridos, delegando a un `ExecuteCore` abstracto que cada tool concreta implementa. Provee helpers comunes: `GetString/GetBool/GetInt`, `ValidatePart` (delega en `KbObjectPartRegistry`), `FindObject`, `Params/Required/Optional`, `GetCurrentModel()` (vía `UIServices.KB.CurrentKB.DesignModel`), y validaciones de longitud de nombre/descripción leídas en vivo del modelo activo (p. ej. `SignificantAttributeNameLength`), acotadas a un techo físico de 128 caracteres.
 
@@ -87,6 +87,8 @@ Tools para leer instancias de patrones de GeneXus (WorkWithPlus por defecto; cua
 | `get_generated_objects_for_instance` | Objetos que el patrón generó del padre. Por objeto: nombre, tipo, módulo, rol y `readableParts` (cada Part con la tool que la lee: `get_source_part`, `get_events_part`, `get_variables_part`, `get_form_layout`...). |
 | `get_instance_for_generated_object` | Si un objeto es generado por un patrón: patrón, instancia, padre, rol, Parts legibles y `warning` de objeto generado. Si no: `isPatternObject:false`. |
 | `get_pattern_definition` | Definición del patrón: versión, tipos padre permitidos, objetos que genera (id/rol, tipo, plantilla de nombre), archivos. |
+| `get_wwp_settings` | Configuración general del patrón en la KB: lista de secciones o contenido de una (`section`). |
+| `find_wwp_usage` | Busca un nombre como palabra completa en el XML de todas las instancias (`PatternUsageFinder`, sin SDK), con tope de resultados y de tiempo. |
 
 Clases de apoyo: `PatternAccess` (único punto que habla con el SDK: resolver definición vía `PatternEngine.Patterns`, abrir instancia con `PatternInstance.Get(parent, id)` / `GetInstances(model, def, SkipUpdate)`, XML con `PatternInstancePart.ToXmlDocument()`), `PatternXmlTree` (XML a árbol DTO con límites; sin SDK, testeable sin IDE), `PatternSettingsNaming` (plantillas reales desde el XML de settings; sin SDK), `PatternRoleMatcher` (rol por plantilla: settings primero, definición después; sin SDK) y `GeneratedObjectInfo` (Parts legibles por objeto generado).
 

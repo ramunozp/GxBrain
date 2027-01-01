@@ -20,6 +20,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
 
         protected override ToolResult ExecuteCore(SessionContext session, IReadOnlyDictionary<string, object> p)
         {
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.DesignSystemUnavailable);
+#else
             string name = GetString(p, "name");
             try
             {
@@ -47,6 +50,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 });
             }
             catch (Exception ex) { Log.Error($"Error en dump_dso '{name}'.", ex); throw; }
+#endif
         }
     }
 }

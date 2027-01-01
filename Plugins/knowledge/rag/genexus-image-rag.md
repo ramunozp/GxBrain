@@ -17,4 +17,4 @@ Cada entrada referencia un archivo físico (solo nombre de archivo, sin ruta) y 
 Los archivos físicos van en una carpeta con el nombre de la imagen junto a su definición (p. ej. `Logo\Logo@1x.png`, `Logo\Logo@2x.png`).
 
 ## Fuente
-Nexa `object-image.md`.
+Documentación oficial de GeneXus (objeto Image).

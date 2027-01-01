@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -62,6 +62,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
         private readonly List<string> _allowedTools;
         // Login con GitHub: sin sesión, tools/list y tools/call solo exponen las tools de login.
         private readonly ILoginService _loginService;
+        private readonly Func<DateTime> _utcNow;
         private SessionContext _session;
         private HttpListener _listener;
         private Thread _thread;
@@ -99,8 +100,10 @@ namespace GxBrain.Nexus.Plugin.Mcp
             Func<string, string> runDocs = null,
             AgentWriteContext agentContext = null,
             List<string> allowedTools = null,
-            ILoginService loginService = null)
+            ILoginService loginService = null,
+            Func<DateTime> utcNow = null)
         {
+            _utcNow        = utcNow ?? (() => DateTime.UtcNow);
             _loginService  = loginService;  // null = todo bloqueado (LoginGuard falla cerrado)
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _promptContext = promptContext; // puede ser null: el endpoint /context/prompt devolverá {}
@@ -176,6 +179,10 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     return;
                 }
 
+                // Configuración y login por terminal (GxBrain.Connect): ver McpHttpServer.SettingsRoutes.cs.
+                if (TryHandleTerminalRoute(ctx, method, path))
+                    return;
+
                 // Streamable HTTP (spec MCP): no ofrecemos stream server-initiated por GET → 405.
                 // El round-trip va todo por POST: request → response application/json.
                 if (method == "GET")
@@ -214,7 +221,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 {
                     var requestIdKey = request.Id.ToString();
                     if (_recentRequestIds.TryGetValue(requestIdKey, out var prevAt))
-                        Log.Warn($"[MCP] ID duplicado detectado: '{requestIdKey}'. Uso anterior hace {(DateTime.Now - prevAt).TotalSeconds:F0}s. Posible bug en cliente opencode.");
+                        // Esperado: cada cliente (chat, agentes, terminal) numera sus requests desde cero.
+                        Log.Debug($"[MCP] ID repetido: '{requestIdKey}'. Uso anterior hace {(DateTime.Now - prevAt).TotalSeconds:F0}s.");
                     _recentRequestIds[requestIdKey] = DateTime.Now;
                     CleanupExpiredRequestIds();
                 }
@@ -227,7 +235,11 @@ namespace GxBrain.Nexus.Plugin.Mcp
                         {
                             ProtocolVersion = string.IsNullOrWhiteSpace(clientProto) ? "2025-03-26" : clientProto,
                             ServerInfo      = new McpServerInfo { Name = "GxBrain", Version = "3.2" },
-                            Capabilities    = new McpCapabilities { Tools = new object() }
+                            Capabilities    = new McpCapabilities { Tools = new object() },
+                            // Solo para clientes externos: el chat y los agentes ya tienen su propio prompt.
+                            Instructions    = McpContextGate.IsExternal(_agentContext != null, ctx.Request.Headers["X-GxBrain-Origin"])
+                                                ? McpServerInstructions.Get()
+                                                : null
                         };
                         break;
 
@@ -243,7 +255,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                         return;
 
                     case "tools/list":
-                        result = BuildToolList();
+                        result = BuildToolList(ctx.Request.Headers["X-GxBrain-Origin"]);
                         break;
 
                     case "tools/call":
@@ -259,7 +271,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
                         Log.Info($"[MCP-DIAG] tools/call name={(request.Params as JObject)?["name"]} " +
                                  $"X-GxBrain-Origin='{callerOrigin ?? "(ausente)"}' " +
                                  $"headers=[{string.Join(",", ctx.Request.Headers.AllKeys)}]");
-                        result = HandleToolCall(request.Params, callerOrigin, out error);
+                        result = WithToneReminder(HandleToolCall(request.Params, callerOrigin, out error), request.Params, callerOrigin);
                         break;
 
                     default:
@@ -354,7 +366,27 @@ namespace GxBrain.Nexus.Plugin.Mcp
             try { envelope = _promptContext?.Invoke(prompt ?? "", tone ?? "", "terminal"); }
             catch (Exception ex) { Log.Error("[MCP] /context/prompt: error armando contexto.", ex); }
 
-            WriteJson(ctx, 200, envelope?.ToJson() ?? "{}");
+            var json = envelope?.ToJson() ?? "{}";
+            // Mismo aviso y misma instrucción que get_context (solo lectura): va en el campo nuevo readOnlyNotice.
+            var notice = TakeContextNoticeSafe();
+            if (!string.IsNullOrWhiteSpace(notice))
+            {
+                try
+                {
+                    var jo = JObject.Parse(json);
+                    jo["readOnlyNotice"] = notice;
+                    json = jo.ToString(Newtonsoft.Json.Formatting.None);
+                }
+                catch (Exception ex) { Log.Warn("[MCP] /context/prompt: no se pudo añadir el aviso de solo lectura: " + ex.Message); }
+            }
+
+            WriteJson(ctx, 200, json);
+        }
+
+        private string TakeContextNoticeSafe()
+        {
+            try { return _contextNoticeProvider?.Invoke(); }
+            catch (Exception ex) { Log.Warn("[MCP] /context/prompt: el aviso de solo lectura falló: " + ex.Message); return null; }
         }
 
 

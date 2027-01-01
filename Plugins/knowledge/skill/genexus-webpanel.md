@@ -19,7 +19,7 @@ Leer antes de actuar: `knowledge/rag/genexus-webpanel-rag.md`
 ### Caso: Crear WebPanel nuevo
 
 1. `check_object_exists` (objectName, objectType: "WebPanel") → verificar que no exista
-2. `create_object` (objectName, objectType: "WebPanel", description) → carpeta: `move_object_to_folder` (targetFolder)
+2. `create_object` (objectName, objectType: "WebPanel", description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. `get_variables_part` → verificar variables existentes
 4. Para variables primitivas: `add_variable` (objectName, variableName, dataType, length, description, columnTitle)
 5. Para variables SDT: `add_sdt_variable` (objectName, variableName, sdtName, sdtModule, isCollection, description)

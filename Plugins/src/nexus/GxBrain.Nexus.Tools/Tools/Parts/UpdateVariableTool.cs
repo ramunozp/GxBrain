@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using Artech.Genexus.Common;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Core.Models;
@@ -90,12 +91,21 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (vp == null)
                     return ToolResult.Fail($"'{type}:{name}' no tiene VariablesPart.");
 
-                var variable = vp.GetVariable(varName);
+                // GetVariable devuelve una estándar suelta aunque no esté en la parte: guardarla no cambia nada.
+                var plainName = varName.TrimStart('&');
+                var variable = vp.Variables.Cast<Variable>().ToList()
+                    .FirstOrDefault(v => string.Equals(v.Name, plainName, StringComparison.OrdinalIgnoreCase));
                 if (variable == null)
-                    return ToolResult.Fail($"Variable '&{varName}' no encontrada en '{type}:{name}'.");
+                    return ToolResult.Fail(vp.GetVariable(plainName) != null
+                        ? $"'&{plainName}' es una variable estándar que '{type}:{name}' no tiene agregada: no hay nada que actualizar."
+                        : $"Variable '&{plainName}' no encontrada en '{type}:{name}'.");
 
                 var prevType = variable.Type;
                 var prevDesc = variable.Description;
+                var prevLength = variable.Length;
+                var prevDecimals = variable.Decimals;
+                var prevAttribute = variable.AttributeBasedOn;
+                var prevDomain = variable.DomainBasedOn;
                 if (edbType != null)
                     variable.Type = edbType.Value;
                 if (length > 0)
@@ -105,7 +115,34 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (changes.ChangesDescription)
                     variable.Description = desc;
 
+                vp.Dirty = true; // Variable.Type usa un set silencioso que no marca la parte
                 obj.Save();
+
+                var saved = Reread(model, obj).Parts.Get<VariablesPart>()?.Variables.Cast<Variable>().ToList()
+                    .FirstOrDefault(v => string.Equals(v.Name, plainName, StringComparison.OrdinalIgnoreCase));
+                var diff = new VariableReadBack
+                {
+                    Type = edbType,
+                    Length = length > 0 ? length : (int?)null,
+                    Decimals = decimals > 0 ? decimals : (int?)null,
+                    Description = changes.ChangesDescription ? desc : null
+                }.Mismatch(saved == null ? null : VariableReadBack.From(saved));
+                if (diff != null)
+                    return ReadBackFailed($"la variable '&{plainName}' de '{type}:{name}'", diff, () =>
+                    {
+                        // La base (atributo o dominio) define tipo y largo.
+                        if (prevAttribute != null) variable.AttributeBasedOn = prevAttribute;
+                        else if (prevDomain != null) variable.DomainBasedOn = prevDomain;
+                        else
+                        {
+                            variable.Type = prevType;
+                            variable.Length = prevLength;
+                            variable.Decimals = prevDecimals;
+                        }
+                        variable.Description = prevDesc;
+                        vp.Dirty = true;
+                        obj.Save();
+                    });
 
                 Log.Info($"update_variable '&{varName}' en '{type}:{name}': {prevType} → {variable.Type}, descripción '{prevDesc}' → '{variable.Description}', Length={variable.Length}, Decimals={variable.Decimals}.");
                 return ToolResult.Ok(new

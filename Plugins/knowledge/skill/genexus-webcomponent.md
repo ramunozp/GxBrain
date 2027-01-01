@@ -13,36 +13,19 @@ Activar cuando el usuario pide:
 
 ## Secuencia de herramientas
 
-> **Verificar:** `KbObjectPartRegistry` declara WebComponent sin parts de código; antes de usar `get_*_part`/`set_part_content`/`add_event`, confirmar con `get_available_parts` (objectType: "WebComponent").
+> **Importante:** por MCP, WebComponent no tiene partes de código (`KbObjectPartRegistry`). `get_events_part`, `get_rules_part`, `get_variables_part`, `set_part_content` y `add_event` no lo leen ni lo escriben. Sus parámetros, variables y eventos se definen en el IDE de GeneXus. Confirma con `get_available_parts` (objectType: "WebComponent") antes de intentar cualquier cambio de partes.
 
 ### Caso: Crear WebComponent nuevo
-1. `check_object_exists` — verificar que no exista ya
-2. `create_object` (objectName, objectType=WebComponent, description) → carpeta: `move_object_to_folder` (targetFolder)
-3. `get_variables_part` — revisar variables actuales
-4. `add_variable` o `add_sdt_variable` — agregar variables necesarias
-5. `get_events_part` — verificar si existe evento Start
-6. `set_part_content` (partName: "EventsPart") — escribir EventsPart con Start + eventos personalizados
-7. `get_rules_part` — revisar reglas si aplica parámetros Parm
-8. `set_part_content` (partName: "RulesPart") — definir Parm in/out con tipos explícitos
+`create_object` no crea WebComponent: ese tipo no está entre los que la tool crea. Indica al usuario que lo cree en el IDE.
+1. `check_object_exists` — confirmar que existe antes de usarlo
+2. `get_object_properties` — revisar propiedades
 
-### Caso: Agregar evento a WebComponent existente
-1. `check_object_exists` — confirmar existencia
-2. `get_events_part` — leer eventos actuales
-3. `add_event` (objectName, eventName, eventCode) — agregar evento SIN borrar los existentes
-
-### Caso: Agregar variable a WebComponent existente
-1. `check_object_exists`
-2. `get_variables_part` — leer variables actuales
-3. `add_variable` (primitiva) o `add_sdt_variable` (SDT)
-
-### Caso: Modificar parámetros Parm (in/out)
-1. `check_object_exists`
-2. `get_rules_part` — leer RulesPart actual
-3. `set_part_content` (partName: "RulesPart") — reescribir con nuevas definiciones Parm
+### Caso: Embeber WebComponent en un WebPanel
+1. `check_object_exists` (WebComponent y WebPanel)
+2. En el layout del WebPanel (GXML), agrega `<component controlName="NombreControl" webObject="<guid>-<Nombre>" />`, donde `webObject` referencia el WebComponent de la KB. Escribe el layout con `set_webform_content`.
 
 ## Restricciones críticas
 - R1: Todo WebComponent debe tener parámetros `in:` o `out:` — sin parámetros no tiene interfaz
-- R2: Parámetros `out:` deben tener tipo explícito: `out:&variable (Tipo)`
-- R3: Debe existir evento `Start` — agregarlo si falta
-- R4: No acceder al host (WebPanel padre) directamente — desacoplar con parámetros y eventos
-- Usar `add_event` para agregar eventos; nunca `set_part_content` si ya hay eventos (pierde código)
+- R2: `parm()` va sin tipos (`out: &variable`); el tipo se declara en la variable
+- R3: No acceder al host (WebPanel padre) directamente — desacoplar con parámetros y eventos
+- Eventos de inicialización del WebComponent (p. ej. `Start`): no verificado por MCP; defínelos en el IDE.

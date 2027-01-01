@@ -61,6 +61,18 @@ namespace GxBrain.Sentinel.Execution
                     return r.Success ? null : $"Crear {objType}:{objName}: {r.Error}";
                 }
 
+                // SubType Group: usa 'groupName' (no 'objectName'), así que llega aquí como acción huérfana.
+                // validateOnly revisa solo el formato (subtipos, repetidos, descripción) sin tocar la KB:
+                // la existencia de los supertipos se comprueba al aplicar, porque el plan puede crearlos antes.
+                case "create_subtype_group":
+                case "add_subtype":
+                {
+                    var p = new Dictionary<string, object>(a.Parameters ?? new Dictionary<string, object>());
+                    p["validateOnly"] = true;
+                    var r = _tools.Invoke(a.Tool, p, session);
+                    return r.Success ? null : $"{a.Tool} {GetParam(a, "groupName")}: {r.Error}";
+                }
+
                 case "add_event":      return ValidateSyntax(a, GetParam(a, "eventCode"), objName, objType, session, pendingVars, "EventsPart");
                 case "add_rule":       return ValidateSyntax(a, GetParam(a, "rule"),      objName, objType, session, pendingVars, "RulesPart");
                 case "set_part_content": return ValidateSyntax(a, GetParam(a, "content"), objName, objType, session, pendingVars, GetParam(a, "partName"));

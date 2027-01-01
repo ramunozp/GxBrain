@@ -24,7 +24,4 @@ Funciona igual con colecciones (`&MyCollection.FromJson(&json)`).
 ## Reglas
 - Declarar la variable con el SDT/colección antes de llamar a `FromJson`/`FromXml`.
 - Comprobar el resultado booleano antes de usar los datos.
-- No existen `Tipo.FromJson(...)` estático ni `FromJsonList`: son sintaxis de versiones anteriores sin fuente.
-
-## Fuente
-Nexa `common-serialization.md`.
+- No existen `Tipo.FromJson(...)` estático ni `FromJsonList`: deserializar siempre sobre la variable existente.

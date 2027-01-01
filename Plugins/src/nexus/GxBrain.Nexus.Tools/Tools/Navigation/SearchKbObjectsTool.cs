@@ -45,6 +45,9 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                     return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
                 var query = model.Objects.GetAll().AsEnumerable();
+                // Los temporales de GxBrain no se muestran; solo la limpieza interna los pide (ver InternalObjectNames).
+                if (!GetBool(parameters, GxBrain.Core.Tools.InternalObjectNames.IncludeInternalParameter, false))
+                    query = query.Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name));
 
                 if (!string.IsNullOrWhiteSpace(type))
                 {
@@ -61,7 +64,7 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                     query = query.Where(o =>
                         (o.Description ?? string.Empty).IndexOf(descFilter, StringComparison.OrdinalIgnoreCase) >= 0);
 
-                var results = query.Take(maxResults)
+                var results = ListCut.Take(query, maxResults, out int total)
                     .Select(o => new
                     {
                         name        = o.Name,
@@ -70,7 +73,9 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                     })
                     .ToList();
 
-                return ToolResult.Ok(new { count = results.Count, objects = results });
+                return ToolResult.Ok(ListCut.Describe(
+                    new { count = results.Count, objects = results },
+                    results.Count, total, "maxResults"));
             }
             catch (Exception ex)
             {

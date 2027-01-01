@@ -441,7 +441,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Runner
             catch (Exception ex)
             {
                 Log.Warn($"[MCP:SERVE] KillProcessTree falló: {ex.Message}. Intentando Kill() directo.");
-                try { Process.GetProcessById(pid).Kill(); } catch { /* best-effort */ }
+                try { Process.GetProcessById(pid).Kill(); } catch (Exception exKill) { Log.Warn("[MCP:SERVE] Kill() directo falló: " + exKill.Message); }
             }
         }
 

@@ -376,12 +376,12 @@ namespace GxBrain.Nexus.Tools.Tools.Documentation
 
             Log.Info($"[Sesión {session.SessionId}] Documentando KB completa (máx {maxObjects} objetos).");
 
-            var all = model.Objects.GetAll().ToList();
+            var all = model.Objects.GetAll().Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name)).ToList();
 
             // La solución del usuario vive en el Root Module. Los módulos instalados
             // (GeneXus, Unanimo, etc.) solo entran al reporte si algún objeto del usuario
             // los referencia — el resto se resume en excludedInstalled, nunca se documenta
-            // como funcionalidad propia (feedback del reporte de perueba2: presentaba los
+            // como funcionalidad propia (feedback de un reporte de prueba: presentaba los
             // ExternalObjects/SDTs de fábrica como capacidades de la solución).
             var rootModule = Artech.Architecture.Common.Objects.Module.GetRoot(model);
 

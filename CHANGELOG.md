@@ -2,6 +2,47 @@
 
 Cambios por build de GxBrain (versión `0.1.0.x`), de la más nueva a la más vieja.
 
+## 0.1.0.1959 - 2027-01-01
+
+### Agregado
+
+- GeneXus 16: build propio (`Build-GxBrain.ps1 -Gx 16`), sin panel de chat; se usa desde la terminal.
+- Claude Code se conecta solo: al abrir la KB, GxBrain escribe `.mcp.json` y el skill `gxbrain` en la carpeta `web`.
+- Un mismo skill para cualquier agente de terminal, conexión automática para Claude Code, opencode y Codex, y `gxbrain.cmd conectar` para los demás clientes MCP.
+- Configuración desde Claude: ante «¿qué puedo configurar?» muestra las tres opciones (solo lectura, tono y registro en log) con su valor, pregunta y hace el cambio.
+- Modo guiado de solo lectura: GxBrain no cambia la KB; explica, guía paso a paso y revisa lo que hiciste.
+- Validación que prueba y deshace: aplica el plan dentro de GeneXus, informa los errores y lo deshace todo, sin objetos temporales. Viene apagada.
+- Actualización desde Claude (o con `gxbrain.cmd update`): avisa que hay una versión nueva, muestra todo lo que cambió desde la tuya, descarga, comprueba y, solo si dices que sí, respalda y copia los archivos cuando cierras GeneXus.
+- Tools nuevas de WorkWithPlus, de solo lectura: `get_wwp_settings` y `find_wwp_usage`.
+- Los listados (objetos, búsqueda e historiales) avisan cuando están cortados; los de objetos e historial de un objeto dicen además cuántos hay en total.
+- Aviso en el Output si un registro local antiguo de `gxbrain` en Claude Code tapa al `.mcp.json` de la KB, con el comando para quitarlo.
+
+### Cambiado
+
+- Panel: mejor contraste, foco visible, uso con teclado y confirmación antes de "Nueva sesión".
+- En la terminal, el idioma de las respuestas sigue el de la conversación.
+- GeneXus 18 también escribe en el Output la versión cargada y la dirección del MCP, como GeneXus 16.
+- API keys cifradas en la base de datos con la cuenta de Windows; las guardadas en texto plano se cifran al leerlas.
+
+### Corregido
+
+- Al aplicar un plan (y en la guía de solo lectura), los atributos se cuentan y se nombran aparte de los objetos.
+- La diferencia de una propiedad muestra el valor anterior real en vez de «(sin valor)».
+- `find_attribute_usage` informa las transacciones que no pudo leer (`unreadableTransactions`); antes las omitía sin avisar.
+- Índices (`table_manage_index`): el índice creado queda enlazado a su tabla, `list` muestra los índices reales y `drop` solo borra índices de usuario de esa tabla. Validar un plan ya no crea ni borra índices, y un plan que falla los deshace.
+- Fases: los SubType Group se reconocen como objeto de su fase.
+- `get_kb_info` informa la versión del GeneXus en uso; antes podía decir 18 estando en GeneXus 16.
+
+### Sin comprobar en esta versión
+
+Las pruebas automáticas pasaron en GeneXus 16 y 18. En GeneXus no se comprobó:
+
+- El panel de chat de GeneXus 18.
+- El Build All, en GeneXus 18, de un módulo creado con GxBrain.
+- La creación de un módulo completo con la validación que viene activa; con esta versión solo se comprobaron la carga y los listados.
+- La conexión automática de Codex en una sesión interactiva.
+- La importación de la master page base (GeneXus 18) después de quitarle los datos del equipo donde se exportó.
+
 ## 0.1.0.1853
 
 - El login con GitHub ahora falla cerrado: sin servicio de login o sin sesión no se ejecuta nada (`LoginGuard`, único punto de verdad).

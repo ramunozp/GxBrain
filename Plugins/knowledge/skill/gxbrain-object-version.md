@@ -20,8 +20,8 @@ Leer antes de actuar: `knowledge/rag/gxbrain-object-version-rag.md`
 
 ### Caso: Usuario pide "la versión anterior" sin especificar ID
 1. `check_object_exists` (objectName, objectType) → confirmar existencia
-2. `get_object_history` (objectName, objectType, max_results: 5) → obtener entradas recientes con versionId
-3. Seleccionar la entrada anterior a la más reciente → usar su `entryId` como `versionId`
+2. `get_object_history` (objectName, objectType, max_results: 5) → obtener entradas recientes con `versionId`
+3. Seleccionar la entrada anterior a la más reciente → usar su `versionId`
 4. `get_object_version` (objectName, objectType, versionId) → recuperar contenido
 
 ### Caso: Usuario pide ver "el código antes de un cambio"

@@ -18,7 +18,7 @@ Leer antes de actuar: `knowledge/rag/genexus-sdt-rag.md`
 ### Caso: Crear SDT nuevo
 
 1. `check_object_exists` (objectName, objectType: "SDT") → verificar que no exista
-2. `create_object` (objectName, objectType: "SDT", description) → para ubicarlo en una carpeta: `move_object_to_folder` (targetFolder)
+2. `create_object` (objectName, objectType: "SDT", description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. `get_sdt_structure` → verificar estructura actual (debe estar vacía)
 4. `add_sdt_item` (objectName, itemName, dataType, [length], description) → al menos un ítem obligatorio
 5. Repetir `add_sdt_item` para cada miembro del SDT
@@ -60,7 +60,7 @@ Leer antes de actuar: `knowledge/rag/genexus-sdt-rag.md`
 
 ### Para agregar variables SDT en otros objetos
 Cuando un Procedure/WebPanel/Transaction necesita usar este SDT como variable:
-```
+```text
 add_sdt_variable(
   objectName: "[nombre del objeto]",
   variableName: "[nombre]",
@@ -71,3 +71,8 @@ add_sdt_variable(
 )
 ```
 NUNCA usar `add_variable` para variables de tipo SDT — siempre `add_sdt_variable`.
+
+## Restricciones
+- Cada ítem necesita tipo: exactamente uno de `dataType` (primitivo), `basedOnDomain` o `basedOnSdt`.
+- Las tools de SDT no tienen parámetro de valor por defecto para los ítems: no lo prometas al usuario.
+- `add_sdt_level` acepta `parentLevelName` para anidar el sub-nivel dentro de otro; si se omite, va en la raíz.

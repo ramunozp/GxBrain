@@ -5,6 +5,7 @@ using Artech.Architecture.UI.Framework.Objects;
 using Artech.Architecture.UI.Framework.Services;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Extensions;
 
 namespace GxBrain.Nexus.Tools.Tools.Ide
 {
@@ -39,7 +40,7 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                     return new
                     {
                         name     = obj.Name,
-                        type     = obj.TypeName,
+                        type     = obj.GetTypeName(),
                         dirty
                     };
                 }).ToList();

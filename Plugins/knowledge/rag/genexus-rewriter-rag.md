@@ -5,7 +5,7 @@
 El objeto `URL Rewrite` (alias Rewriter) asocia URLs amigables a invocaciones de objetos web. Las reglas son `<fuente> => <destino>;` (no usan regex con `Pattern/Replacement`).
 
 ## Ejemplo
-```
+```text
 home => Home;
 about => About;
 customers/{&CustomerId} => ViewCustomer(&CustomerId);
@@ -21,4 +21,4 @@ Las variables de los marcadores `{&Var}` se declaran en la región de variables 
 - Herramienta: `add_urlrewrite_rule`. Detalle adicional en `genexus-urlrewrite-rag.md`.
 
 ## Fuente
-Nexa `object-url-rewrite.md`.
+Fuente: documentación oficial de GeneXus.

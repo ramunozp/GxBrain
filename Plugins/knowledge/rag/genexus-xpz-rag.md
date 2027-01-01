@@ -59,7 +59,7 @@ Para exportar Transactions **sin código ni variables** (solo estructura):
   }
 }
 ```
-⚠️ `onlyStructure` **solo aplica a Transactions**. Para otros tipos retorna error.
+⚠️ `onlyStructure` **solo aplica a Transactions**: úsalo solo con ellas. En GeneXus 16 no está disponible y retorna error.
 
 ---
 

@@ -20,7 +20,7 @@ Leer antes de actuar: `knowledge/rag/genexus-security-rag.md`
 1. `check_object_exists` (objectName, objectType)
 2. `get_object_properties` → revisar SecurityLevel actual
 3. `update_object_property` (objectName, propertyName="SecurityLevel", propertyValue="Authentication" | "Authorization" | "None")
-4. Si el nivel es Authorization: `update_object_property` (objectName, propertyName="SecurityPermissions", propertyValue="PERMISO_CORRESPONDIENTE")
+4. Si el nivel es Authorization: `update_object_property` (objectName, propertyName="SecurityPermissions", propertyValue="PERMISO_CORRESPONDIENTE") — el nombre `SecurityPermissions` no está verificado: confírmalo con `get_object_properties`
 
 ### Caso: Agregar verificación de permiso en código (Rules o Events)
 1. `check_object_exists` (objectName, objectType)
@@ -29,16 +29,18 @@ Leer antes de actuar: `knowledge/rag/genexus-security-rag.md`
 4. `set_part_content` (partName: "EventsPart" o "RulesPart") → agregar bloque de verificación en el evento correcto
 5. Validar que la variable `&GAMSession` o `GAMUser` esté declarada en VariablesPart
 
-### Caso: Agregar [SecurityPermission] a un API Object (Procedure REST)
-1. `check_object_exists` (objectName, objectType="Procedure")
-2. `get_object_properties` → revisar propiedades actuales
-3. `update_object_property` (objectName, propertyName="SecurityLevel", propertyValue="Authorization")
-4. `update_object_property` (objectName, propertyName="SecurityPermissions", propertyValue="<PERMISO>")
-5. `get_source_part` → verificar que el código no asuma usuario anónimo
+### Caso: Agregar seguridad a un servicio de un API Object
+En un API Object, `SecurityLevel` y `SecurityPermission` son anotaciones del servicio (no propiedades del objeto), dentro de `ServiceGroupSourcePart`. Valores de `SecurityLevel`: `None`, `Authentication`, `Authorization`.
+1. `check_object_exists` (objectName, objectType="API")
+2. Ninguna tool lee `ServiceGroupSourcePart`: pide al usuario el contenido actual completo, con las anotaciones de cada servicio (el paso 3 lo reemplaza entero)
+3. `set_part_content` (partName="ServiceGroupSourcePart") → agregar a cada servicio, antes de su declaración: `[SecurityLevel(Authorization)]` y `[SecurityPermission("PERMISO")]`
+4. `get_source_part` (objectName: el Procedure que implementa el servicio) → verificar que no asuma usuario anónimo
+
+Los Procedures, WebPanels y Transactions no usan estas anotaciones: su nivel de seguridad es una propiedad del objeto (ver RAG GAM WebPanel; los nombres de propiedad se confirman en la KB).
 
 ## Restricciones críticas
-- Nivel `None` solo para endpoints genuinamente públicos — nunca por omisión o conveniencia
+- Nivel `None` solo para endpoints genuinamente públicos — nunca por omisión o conveniencia (en un API Object `None` es el valor por defecto)
 - Procedures que modifican datos (INSERT/UPDATE/DELETE) deben tener mínimo `Authentication`
-- API Objects deben tener `SecurityPermission` definido — sin él cualquiera puede consumirlos
+- Servicios de un API Object que escriben datos deben llevar `[SecurityLevel(Authorization)]` y `[SecurityPermission(...)]` si hay permiso GAM definido
 - WebPanels administrativos deben usar `Authorization` + `SecurityPermissions`
 - El standard exige documentar el rol GAM requerido en el objeto (regla R5)

@@ -12,7 +12,7 @@
 
 ## Sub-proyectos reales
 
-Confirmados por exploración de `Y:\GxBrain\V3.1\Plugins\src\nexus\`:
+Confirmados por exploración de `Plugins\src\nexus\`:
 
 - **`GxBrain.Nexus.Plugin`** — el coordinador central (`GxBrainCoordinator.*.cs`, partial class dividida en ~18 archivos por responsabilidad), el servidor MCP (`McpHttpServer`), el pipeline de ejecución de escrituras (`ExecutionEngine`, `DiffBuilder`, `RollbackManager`), el `PhaseOrchestrator` para planes multi-objeto, y los clientes/runners de opencode (`OpenCodeHttpClient`, `OpenCodeServeRunner`). Ver `nexus-plugin.md`.
 - **`GxBrain.Nexus.Tools`** — ~105 archivos .cs, alrededor de 66 tools MCP registradas manualmente en `ToolRegistry`, organizadas en 17 carpetas por categoría (Crud, Parts, Navigation, SDT, Transaction, Xpz, Ide, History, Memory, RecycleBin, Design, Documentation, Exo, UiTools). Ver `nexus-tools.md`.

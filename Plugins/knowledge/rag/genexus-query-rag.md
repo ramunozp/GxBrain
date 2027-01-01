@@ -2,73 +2,84 @@
 # Query RAG — GeneXus
 
 ## Definición
-Objeto declarativo que define una consulta SELECT sobre la base de datos de la KB, orientado a reportes y análisis. No tiene SourcePart ni código ejecutable.
+Objeto declarativo que define una consulta sobre atributos de las transacciones de la KB, orientado a reportes y análisis. Su definición no es SQL: tiene expresiones, `#Parameters`, `#Filters`, `#Orders` y `#Properties`. No tiene SourcePart.
 
 ## Ejemplo
-```genexus
+```
 Query VentasPorMes
-  SELECT
-      YEAR(VentaFecha)  as Anio,
-      MONTH(VentaFecha) as Mes,
-      SUM(VentaMonto)   as Total,
-      COUNT(*)          as Cantidad
-  FROM Venta
-  WHERE VentaActivo = true
-  GROUP BY YEAR(VentaFecha), MONTH(VentaFecha)
-  ORDER BY Anio DESC, Mes DESC
+{
+    Element1 = Month(VentaFecha) [ Description = 'Mes' ]
+    Element2 = Sum(VentaMonto) [ Description = 'Total' ]
+
+    #Parameters
+        FromDate [ DataType = 'Date' ]
+        ToDate [ DataType = 'Date' ]
+    #End
+
+    #Filters
+        VentaFecha >= &FromDate;
+        VentaFecha <= &ToDate;
+    #End
+
+    #Orders
+        Month(VentaFecha)
+    #End
+
+    #Properties
+        Title = "Ventas por mes"
+        OutputType = "Pivot Table"
+    #End
+}
 ```
 
 ## Reglas clave
-- Usa atributos de la KB (no columnas físicas de SQL)
-- `WHERE` recomendado para evitar consultas costosas sin filtro
-- Alias descriptivos en campos calculados
-- `GROUP BY` y `ORDER BY` opcionales
-- No admite subconsultas complejas; para eso usar `DataProvider` + `For Each`
+- Los atributos usados deben estar definidos en Transactions de la KB.
+- Cada expresión va en una línea: `alias = expresión [ Description = '...' ]`.
+- Los filtros de `#Filters` se combinan con AND; cada uno termina en `;`.
+- Las agregaciones admitidas son `Count`, `Sum`, `Average`, `Min`, `Max`.
+- Cláusulas admitidas dentro de una expresión: `BY`, `DEFINED BY`, `WEIGHTED BY`, `FOR EACH`, `WHERE`.
+- `Exists` no se usa en ninguna expresión ni cláusula.
 
-### JOIN
+### Agrupar
+Las agregaciones con `BY` agrupan el resultado por atributos:
 ```
-Query VentasConCliente
-  SELECT
-      ClienteNombre,
-      VentaFecha,
-      VentaMonto
-  FROM Venta
-  INNER JOIN Cliente ON Cliente.ClienteId = Venta.ClienteId
-  WHERE VentaFecha >= Today() - 90
-  ORDER BY VentaFecha DESC
-```
+Query VentasPorCategoria
+{
+    Element1 = Sum(VentaMonto) BY CategoriaNombre [ Description = 'Total por categoría' ]
 
-Tipos: `INNER JOIN`, `LEFT JOIN`, `RIGHT JOIN`.
+    #Parameters
+    #End
 
-### HAVING (filtro post-agregación)
-```
-SELECT
-    ClienteNombre,
-    SUM(VentaMonto) as Total
-FROM Venta
-INNER JOIN Cliente ON Cliente.ClienteId = Venta.ClienteId
-GROUP BY ClienteNombre
-HAVING SUM(VentaMonto) >= 10000
-ORDER BY Total DESC
+    #Filters
+    #End
+
+    #Orders
+    #End
+
+    #Properties
+        OutputType = "Chart"
+    #End
+}
 ```
 
 ### Parámetros
+Se declaran en `#Parameters` sin prefijo y se usan con `&` en `#Filters`:
 ```
-Query VentasPorCliente
-  &pClienteId (Numeric)
-  SELECT VentaFecha, VentaMonto
-  FROM Venta
-  WHERE ClienteId = &pClienteId
-  ORDER BY VentaFecha DESC
+#Parameters
+    FromDate [ DataType = 'Date' ]
+#End
+#Filters
+    VentaFecha >= &FromDate;
+#End
 ```
-Se invoca: `&resultado = VentasPorCliente(&pClienteId)`
 
-### UNION / DISTINCT
-- `UNION ALL` — une dos queries conservando duplicados
-- `UNION` — une dos queries eliminando duplicados
-- `SELECT DISTINCT` — elimina duplicados en el resultado
+### Uniones entre transacciones
+La referencia indica definir la ruta de unión en la sección de expresiones. No hay sintaxis de `JOIN` SQL en este objeto.
 
 ## Cuándo usar Query vs DataProvider
 - **Query**: cuando se necesita SQL declarativo puro, sin lógica de negocio
 - **DataProvider**: cuando se necesita lógica (If/Else, llamadas a Procedures, transformaciones)
+
+## Fuente
+Referencia de GeneXus 18, objeto Query.
 

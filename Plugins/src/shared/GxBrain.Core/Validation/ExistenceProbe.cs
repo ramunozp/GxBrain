@@ -31,12 +31,14 @@ namespace GxBrain.Core.Validation
     /// </summary>
     public static class ExistenceProbe
     {
-        public static ExistenceResult ObjectExists(IGxToolsWrapper tools, SessionContext session, string name)
+        public static ExistenceResult ObjectExists(IGxToolsWrapper tools, SessionContext session, string name,
+            string objectType = null)
         {
             try
             {
-                var r = tools.Invoke("check_object_exists",
-                    new Dictionary<string, object> { { "objectName", name } }, session);
+                var args = new Dictionary<string, object> { { "objectName", name } };
+                if (!string.IsNullOrWhiteSpace(objectType)) args["objectType"] = objectType;
+                var r = tools.Invoke("check_object_exists", args, session);
                 if (r == null)
                     return ExistenceResult.Of(Existence.Unknown, "la tool no devolvió resultado");
                 if (!r.Success)

@@ -66,13 +66,6 @@ namespace GxBrain.Nexus.Plugin
             foreach (var chatPlanId in _chatPlanIds.Keys) _validatedPlans.TryRemove(chatPlanId, out _);
             _chatPlanIds.Clear();
             _pendingChatPhasePlan = null;
-            // El usuario abandonó el plan pendiente (si había uno) sin aprobarlo ni rechazarlo
-            // explícitamente — mismo criterio que "Rechazar": si esa validación había comprometido una
-            // dependencia real contra la KB (ver DryRunEngine), revertirla antes de seguir. No interfiere
-            // con la cadena de fases de /autoaccept: eso corre por ExecuteNextPhase, no vuelve a pasar
-            // por aquí en cada fase.
-            RollbackPendingRealDependencyCommits();
-
             FlushPendingBatch();
             if (!_contextReady)
                 return BuildPanelJson(Msg.ContextGeneratingRaw(_language), 0, 0, 0m);
@@ -281,8 +274,9 @@ namespace GxBrain.Nexus.Plugin
             // Plan pendiente sin resolver: no se genera un plan nuevo por encima de uno que el usuario
             // todavía no aprobó ni canceló. Sin esto, un segundo pedido podía crear una tarjeta de plan
             // separada mientras la primera quedaba huérfana en el chat, sin relación entre ambas.
+            // Con solo lectura no bloquea: el plan pendiente es una guía, y no se aplica nada en la KB.
             var currentPending = GetPendingPlan();
-            if (currentPending != null)
+            if (currentPending != null && !IsAgentReadOnly())
             {
                 var pendMsg = Msg.PendingPlanExists(_language, currentPending.Summary);
                 SaveHistory(prompt, pendMsg);
@@ -396,12 +390,11 @@ namespace GxBrain.Nexus.Plugin
             }
 
             // 0. Clasificar la intención del pedido — pedido explícito del usuario (2026-07-20, log
-            // real KB U14_SantaRita_NetCore/DATA100): "agrega comentarios al codigo de ProcessOP"
+            // real de una KB): "agrega comentarios al codigo de ProcessOP"
             // (109 líneas) generó 86.7KB de dynamicContext por incluir relaciones y RAG por mención
             // que ese pedido no necesitaba. Ver CURRENT_TASK_SPEC.md para la matriz de poda por
             // categoría. Solo cubre este camino (Chat + fases, porque ExecuteNextPhase llama aquí
-            // mismo) — Terminal (BuildEnvelopeFor en GxBrainCoordinator.OpenCode.cs) queda afuera de
-            // esta iteración a propósito.
+            // mismo). get_context de clientes externos no clasifica: no usa LLM interno (ver BuildEnvelopeFor).
             var requestCategory = ClassifyRequestIntent(prompt);
 
             // Refrescar el contexto contra la KB real antes de detectar el objeto en foco — cubre
@@ -420,9 +413,7 @@ namespace GxBrain.Nexus.Plugin
             // después de que GeneXus ya rechazó — se avisan los límites reales de la KB (descripción,
             // nombres de atributo/variable/objeto/tabla) en TODAS las solicitudes al LLM, no solo cuando
             // algo ya falló. Best-effort: si no hay KB activa o falla la lectura, sigue sin este bloque.
-            string kbLimits = null;
-            try { kbLimits = KbToolBase.BuildKbLimitsContextBlock(); }
-            catch (Exception ex) { Log.Warn("[GxBrain] BuildKbLimitsContextBlock falló: " + ex.Message); }
+            var kbLimits = BuildKbLimitsBlockSafe();
             // Separado en dos bloques (pedido explícito del usuario 2026-07-19: la sesión de opencode
             // reutilizada turno a turno acumulaba el envelope COMPLETO en cada llamada, sin dedup —
             // hacia el turno N el modelo recibía N copias casi idénticas del system prompt/RAG/skills
@@ -431,9 +422,7 @@ namespace GxBrain.Nexus.Plugin
             // turnos que siguen sobre el mismo tipo de objeto — OpenCodeHttpClient lo inyecta una sola
             // vez por combinación de contenido (hash), no en cada Run(). 'dynamicContext' (objeto en
             // foco, menciones, fase, historial compactado) sí cambia turno a turno y se manda siempre.
-            var staticContext = string.IsNullOrEmpty(kbLimits)
-                ? env?.StableMarkdown
-                : kbLimits + "\n\n" + (env?.StableMarkdown ?? "");
+            var staticContext = PrependKbLimits(kbLimits, env?.StableMarkdown);
             var dynamicContext = env?.FreshMarkdown;
 
             // 2. Enviar al LLM vía opencode serve (Chat → opencode → MCP).
@@ -582,6 +571,7 @@ namespace GxBrain.Nexus.Plugin
                     var planAction = actions.FirstOrDefault(a => IsPlanTool(a?.Tool));
                     System.Collections.Generic.List<ToolCallEntry> planActions = null;
                     string planExpl = expl;
+                    bool conDryRun = false;   // true solo si el plan lo validó ValidateAndCorrect (DryRun)
                     int? sentinelCyclesUsed = null;   // ciclos de corrección de Sentinel, si intervino (BudgetManager)
                     if (planAction != null)
                     {
@@ -594,11 +584,8 @@ namespace GxBrain.Nexus.Plugin
                         var vc = ValidateAndCorrect(actions, expl, turnToken);
                         planActions = vc.Item1;
                         planExpl    = vc.Item2;
+                        conDryRun   = !IsAgentReadOnly();   // con solo lectura no hubo DryRun: la cabecera no lo afirma
                         sentinelCyclesUsed = vc.Item3;
-                        // Dependencias reales (ver DryRunEngine) que ESTA validación comprometió contra la
-                        // KB real antes de mostrar la tarjeta — guardadas para poder revertirlas si el
-                        // usuario rechaza el plan (ver RollbackPendingRealDependencyCommits).
-                        _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
                     }
                     else if (_chatPlanIds.Count > 0)
                     {
@@ -628,7 +615,7 @@ namespace GxBrain.Nexus.Plugin
                     // pedido original completo y decide resolverlo todo de una. Filtramos aquí: solo pasan
                     // las acciones sobre los objetos que ESTA fase declaró.
                     var planPanelJson = FinishTurnWithPlanActions(prompt, planActions, planExpl,
-                        resp.TokensIn, resp.TokensOut, resp.CostUsd, sentinelCyclesUsed, opts.SessionId);
+                        resp.TokensIn, resp.TokensOut, resp.CostUsd, sentinelCyclesUsed, opts.SessionId, conDryRun);
                     if (planPanelJson != null) return planPanelJson;
 
                     // 3) Respuesta informativa (sin acciones). El chat NUNCA muestra JSON crudo; guardamos
@@ -700,7 +687,8 @@ namespace GxBrain.Nexus.Plugin
         // Devuelve null si 'planActions' es null (no había plan) — el llamador entonces sigue con el
         // resto del turno (respuesta informativa) exactamente igual que antes de esta extracción.
         private string FinishTurnWithPlanActions(string prompt, System.Collections.Generic.List<ToolCallEntry> planActions,
-            string planExpl, int tokensIn, int tokensOut, decimal costUsd, int? sentinelCyclesUsed, string sessionIdForSummary)
+            string planExpl, int tokensIn, int tokensOut, decimal costUsd, int? sentinelCyclesUsed, string sessionIdForSummary,
+            bool validatedWithDryRun)
         {
             if (planActions != null)
                 planActions = FilterActionsToCurrentPhase(planActions, ref planExpl);
@@ -709,7 +697,12 @@ namespace GxBrain.Nexus.Plugin
             // texto crudo del modelo o de la tool (puede traer jerga interna tipo "SourcePart",
             // planId, o simplemente no mostrar el código real). Reconstruido aquí, uniforme.
             if (planActions != null && planActions.Count > 0)
-                planExpl = BuildCleanPlanExplanation(planActions);
+            {
+                // Con solo lectura la tarjeta dice que es una guía, no un plan validado, y ofrece revisar al terminar.
+                bool readOnlyCard = IsAgentReadOnly();
+                planExpl = BuildCleanPlanExplanation(planActions, validatedWithDryRun, readOnlyReview: readOnlyCard);
+                if (readOnlyCard) planExpl = planExpl + "\n\n" + ReadOnlyCardOffer();
+            }
 
             if (planActions == null) return null;
 
@@ -729,7 +722,17 @@ namespace GxBrain.Nexus.Plugin
             // más — si esto era una fase intermedia de un plan de fases, sigue prendido para la
             // fase siguiente.
             bool autoApproved = false;
-            if (actionsInner != null && _autoAcceptActive)
+            if (actionsInner != null && _autoAcceptActive && IsAgentReadOnly())
+            {
+                // Con solo lectura /autoaccept no aprueba nada: entrega la guía y conserva la tarjeta. Como la
+                // HandleApprove con solo lectura devuelve la guía (no una aplicación), no puede marcar el plan como aplicado.
+                Log.Info("[GxBrain] /autoaccept con solo lectura: se entrega la guía; la tarjeta se quita solo si la revisión quedó completa.");
+                var roResult = ReadOnlyApplyResult(null, planActions, confirmed: false);
+                planExpl = (planExpl ?? "") + "\n\n" + roResult.Text;
+                if (roResult.Kind == ReadOnlyGuide.GuidedApplyKind.Complete || roResult.Kind == ReadOnlyGuide.GuidedApplyKind.AlreadyComplete)
+                    actionsInner = null;
+            }
+            else if (actionsInner != null && _autoAcceptActive)
             {
                 Log.Info("[GxBrain] /autoaccept: auto-confirmando plan (" + planActions.Count + " acción(es)).");
                 try
@@ -764,6 +767,17 @@ namespace GxBrain.Nexus.Plugin
                 planUsage != null ? (int)planUsage.TokensIn : tokensIn,
                 planUsage != null ? (int)planUsage.TokensOut : tokensOut,
                 planUsage?.CostUsd ?? costUsd);
+        }
+
+        // Oferta al pie de la tarjeta con solo lectura: el usuario la usa cuando ya hizo el plan a mano en GeneXus.
+        private string ReadOnlyCardOffer()
+        {
+            switch (_language)
+            {
+                case "en": return "When you have done it in GeneXus, press «Already did it, review».";
+                case "pt": return "Quando tiver feito no GeneXus, clique em «Já fiz, revisar».";
+                default:   return "Cuando lo hayas hecho en GeneXus, pulsa «Ya lo hice, revisar».";
+            }
         }
 
         // UniversalChunkingEngine (CURRENT_TASK_SPEC.md §0-§3): si el pedido es una modificación de un
@@ -862,10 +876,9 @@ namespace GxBrain.Nexus.Plugin
                     Log.Warn($"[GxBrain/Chunking] '{objType}:{objName}/{partName}': el contenido reensamblado no pasó DryRun/Sentinel — se descarta (no se cae al flujo normal para evitar generar el archivo entero igual).");
                     return BuildPanelJson(Msg.PlanRejected(_language, vc.Item2), 0, 0, 0m);
                 }
-                _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
 
                 return FinishTurnWithPlanActions(prompt, corrected, vc.Item2,
-                    chunkResult.TokensIn, chunkResult.TokensOut, chunkResult.CostUsd, vc.Item3, chunkSessionIdBase);
+                    chunkResult.TokensIn, chunkResult.TokensOut, chunkResult.CostUsd, vc.Item3, chunkSessionIdBase, validatedWithDryRun: true);
             }
             return null;
         }
@@ -939,7 +952,12 @@ namespace GxBrain.Nexus.Plugin
         private RequestCategory ClassifyRequestIntent(string prompt)
         {
             if (_llmClient == null || string.IsNullOrWhiteSpace(prompt)) return RequestCategory.Modify;
+            return TryClassifyRequestIntent(prompt, NewClassifySessionId(), 30) ?? RequestCategory.Modify;
+        }
 
+        // null = no se pudo clasificar (error o respuesta no reconocida).
+        private RequestCategory? TryClassifyRequestIntent(string prompt, string sessionId, int timeoutSeconds)
+        {
             var classifyPrompt =
                 "Clasifica el siguiente pedido sobre una KB de GeneXus en UNA sola de estas 7 categorías. " +
                 "Responde ÚNICAMENTE con el nombre exacto de la categoría (una palabra, sin JSON, sin texto " +
@@ -968,14 +986,14 @@ namespace GxBrain.Nexus.Plugin
                 {
                     // Sesión propia y única por llamada: igual que phase-decompose, no necesita
                     // continuidad y no debe arrastrar historial de clasificaciones anteriores.
-                    SessionId = (_chatSessionId ?? _session.SessionId) + "::context-classify::" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                    SessionId = sessionId,
                     AgentType = PhaseDecomposeAgent,
                     Model     = string.IsNullOrWhiteSpace(_agentModel) ? _model : _agentModel,
                     Purpose   = "context-classify",
                     // Por-llamada (no mutando _llmClient.TimeoutSeconds compartido — ver comentario en
                     // LlmRunOptions.TimeoutSeconds): clasificación de una palabra, no debe competir con
                     // el timeout del chat real ni contaminar a un agente de fondo corriendo en paralelo.
-                    TimeoutSeconds = 30,
+                    TimeoutSeconds = timeoutSeconds,
                 };
                 var resp = _llmClient.Run(opts, classifyPrompt);
                 var raw = (resp?.Explanation ?? "").Trim();
@@ -987,13 +1005,13 @@ namespace GxBrain.Nexus.Plugin
                     return category;
                 }
 
-                Log.Warn($"[GxBrain] ClassifyRequestIntent: respuesta no reconocida ('{raw}'). Fallback a Modify.");
-                return RequestCategory.Modify;
+                Log.Warn($"[GxBrain] ClassifyRequestIntent: respuesta no reconocida ('{raw}').");
+                return null;
             }
             catch (Exception ex)
             {
-                Log.Warn("[GxBrain] ClassifyRequestIntent falló: " + ex.Message + ". Fallback a Modify.");
-                return RequestCategory.Modify;
+                Log.Warn("[GxBrain] ClassifyRequestIntent falló: " + ex.Message);
+                return null;
             }
         }
     }

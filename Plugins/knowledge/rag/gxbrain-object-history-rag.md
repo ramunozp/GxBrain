@@ -26,6 +26,8 @@ Trigger: "cuándo se cambió el procedimiento CalcularTotal"
 
 ## Formato de respuesta
 
+Para recuperar una versión con `get_object_version`, usa el campo `versionId` (EntityVersionId). `entryId` identifica la entrada del historial y no se pasa a `get_object_version`.
+
 ```json
 {
   "objectName": "Facturas",
@@ -36,7 +38,11 @@ Trigger: "cuándo se cambió el procedimiento CalcularTotal"
       "timestamp": "2026-06-03 22:15:00",
       "operation": "Update",
       "userId": "admin",
-      "entryId": 142
+      "source": "(sin fuente)",
+      "entryId": 142,
+      "versionId": 3,
+      "versionName": null,
+      "versionComment": null
     }
   ]
 }

@@ -4,10 +4,9 @@
 ## Triggers
 Activar cuando el usuario pide:
 - Crear un Rewriter / objeto de reescritura de URLs
-- Definir reglas de transformación de URL con regex
-- Crear redirecciones con expresiones regulares
-- URLs amigables con captura de parámetros dinámicos
-- Configurar reglas de reescritura avanzadas (no simples mapeos)
+- Mapear una URL amigable a un objeto web (ejemplo: `clientes/{&Id}` → `ClienteDetalle`)
+
+Rewriter es alias de URLRewrite: usa el caso de URLRewrite (`genexus-urlrewrite`).
 
 ## RAG de referencia
 `knowledge/rag/genexus-rewriter-rag.md`
@@ -15,20 +14,17 @@ Activar cuando el usuario pide:
 ## Secuencia de herramientas
 
 ### Caso: Crear nuevo Rewriter con reglas
-1. `check_object_exists` (objectName, objectType: Rewriter) — verificar que no exista Rewriter con ese nombre
-2. `create_object` — `objectName: <Nombre>`, `objectType: Rewriter`, `description`; si debe ir en una carpeta: `move_object_to_folder` (`targetFolder`)
-3. `set_part_content` — `objectName`, `objectType`, `partName`, `content` con el bloque de reglas (patrón y reemplazo de cada regla). Nota: `Rewriter` no figura en `KbObjectPartRegistry`; el tipo registrado más cercano es `URLRewrite` (solo `RulesPart`). Verificar con `get_available_parts` (objectType) el `partName` válido antes de escribir
+Usa `check_object_exists` y `create_object` con `objectType: URLRewrite` (no existe `create_object` para Rewriter), y luego `add_urlrewrite_rule` por cada regla (`friendlyName`, `targetObject`). Detalle en `genexus-urlrewrite`.
 
 ### Caso: Agregar regla a Rewriter existente
-1. `check_object_exists` — verificar que el Rewriter existe
-2. `get_available_parts` (objectType) → ver qué part tiene el tipo; leer las reglas actuales con `get_part_content` (objectName, objectType, partName) para detectar conflictos
-3. `set_part_content` (objectName, objectType, partName, content) — agregar nueva regla al bloque existente (sobrescribe el part: incluir las reglas leídas)
+1. `check_object_exists` (objectType="URLRewrite")
+2. Ninguna tool lee las reglas actuales: pide al usuario que las copie
+3. `add_urlrewrite_rule` → agregar la regla
 
 ### Caso: Leer reglas de un Rewriter
-1. `get_part_content` (objectName, objectType, partName) — obtener todas las reglas definidas (partName según `get_available_parts`)
+1. Ninguna tool lee las reglas de un URLRewrite: pide al usuario que las copie desde el IDE de GeneXus
 
 ## Restricciones críticas
-- Regex mal formada causa error en runtime — validar antes de guardar
 - Dos reglas que matchean la misma URL generan comportamiento indeterminado
 - Las reglas más específicas deben definirse antes que las genéricas
-- Diferencia con URLRewrite: Rewriter usa regex compleja; URLRewrite usa mapeo simple path→objeto
+- No se usan expresiones regulares en las reglas: el formato es `<fuente> => <destino>;`

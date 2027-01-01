@@ -2,7 +2,7 @@
 
 ## Uso
 
-Estos archivos JSON son ejemplos de como estructurar las acciones que el LLM debe generar en su respuesta. Son inyectados en el system prompt via `PromptBuilder.cs` para que el LLM tenga referencia visual del formato exacto.
+Estos archivos JSON son ejemplos de un formato de acciones anterior. El codigo actual no los lee. Los `type` (`CREATE_OBJECT`, `ADD_VARIABLE`, etc.) no son nombres de tools: las tools reales son `create_object`, `add_variable`, `add_sdt_variable`, `add_transaction_attribute`, etc. y se usan en un plan con `validate_plan` y `apply_plan`.
 
 ## Formato
 

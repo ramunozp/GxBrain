@@ -28,6 +28,28 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
         public override string RequiredPart => GxPart.Rules;
         public override IReadOnlyList<string> ApplicableTypes => KbObjectPartRegistry.TypesWithRules;
 
+        internal string CheckRequired(IReadOnlyDictionary<string, object> parameters)
+            => ValidateRequiredParameters(parameters);
+
+        // Agrega la regla en memoria, SIN guardar el objeto (lo hace el llamador).
+        internal PartChange Apply(Artech.Architecture.Common.Objects.KBObject obj, string type,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name = GetString(parameters, "objectName");
+            string rule = GetString(parameters, "rule");
+            var rulesPart = obj.Parts.Get<RulesPart>();
+            if (rulesPart == null)
+                return PartChange.Failed($"'{type}:{name}' no tiene RulesPart.");
+
+            string existing = rulesPart.Source ?? string.Empty;
+            rulesPart.Source = existing.TrimEnd() + "\n" + rule;
+            return new PartChange
+            {
+                Payload = new { rule, addedTo = $"{type}:{name}" },
+                Undo = () => rulesPart.Source = existing
+            };
+        }
+
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
@@ -48,7 +70,9 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (model == null)
                     return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
+                var perf = new PerfSteps(Log, Name, $"{type}:{name}");
                 var obj = FindObject(model, name, type);
+                perf.Lap("FindObject");
                 if (obj == null)
                 {
                     var typeHint = string.IsNullOrWhiteSpace(type) ? string.Empty : $" ({type})";
@@ -61,15 +85,18 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     if (lateValidation != null) return lateValidation;
                 }
 
-                var rulesPart = obj.Parts.Get<RulesPart>();
-                if (rulesPart == null)
-                    return ToolResult.Fail($"'{type}:{name}' no tiene RulesPart.");
-
-                string existing = rulesPart.Source ?? string.Empty;
-                rulesPart.Source = existing.TrimEnd() + "\n" + rule;
+                var change = Apply(obj, type, parameters);
+                perf.Lap("set-source");
+                if (change.Error != null)
+                    return ToolResult.Fail(change.Error);
                 obj.Save();
+                perf.Lap("obj.Save");
 
-                return ToolResult.Ok(new { rule, addedTo = $"{type}:{name}" });
+                var diff = ReadBackText.Missing("regla", rule, Reread(model, obj).Parts.Get<RulesPart>()?.Source);
+                if (diff != null)
+                    return ReadBackFailed($"las reglas de '{type}:{name}'", diff, () => { change.Undo(); obj.Save(); });
+
+                return ToolResult.Ok(change.Payload);
             }
             catch (Exception ex)
             {

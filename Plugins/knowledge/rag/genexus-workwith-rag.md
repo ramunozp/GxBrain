@@ -21,8 +21,17 @@ Nombres generados por el Work With nativo: `WW<Transaction>` (selección/lista),
 - Con las tools existentes: leer el objeto con `get_events_part` / `get_rules_part`, y editar solo fuera de los bloques generados. Para agregar un evento nuevo usar `add_event` (no borra los existentes); `set_part_content` con `EventsPart`/`RulesPart` reemplaza todo el contenido, así que debe reenviar íntegros los bloques generados.
 - El código propio va antes de `[Start]` o después de `[End]`.
 
-## Limitación actual de GxBrain
-GxBrain **no tiene tools** para leer ni modificar la configuración del patrón (instancia Work With / WorkWithPlus). No se puede inspeccionar qué genera ni cambiarlo; hay que pedírselo al usuario o limitarse al código del usuario en los objetos generados.
+## Leer el patrón con GxBrain
+| Necesidad | Tool |
+|---|---|
+| Qué objetos tienen el patrón | `list_pattern_instances` |
+| Columnas, filtros, órdenes y acciones de un objeto | `get_pattern_instance` (con `path` para acotar) |
+| Qué objetos generó y con qué rol | `get_generated_objects_for_instance` |
+| Si un objeto es generado y de dónde viene | `get_instance_for_generated_object` |
+| Configuración general (nombres, master pages, etiquetas) | `get_wwp_settings` |
+| Dónde se usa un atributo, variable o procedimiento | `find_wwp_usage` |
+
+`patternName` es `WorkWithPlus` por defecto; para el nativo, `patternName: "WorkWith"`. Todas son de **solo lectura**: GxBrain no modifica ni aplica el patrón. Para cambiar columnas, acciones o filtros, indicar al usuario qué cambiar en el editor del patrón.
 
 ## Fuente
-Nexa `object-work-with-web.md` / `model-work-with-web.md` (Work With nativo) y marcas WWP observadas en objetos reales. Detalles de configuración de WorkWithPlus: no verificados.
+Documentación oficial de GeneXus (Work With para Web) y marcas WWP observadas en objetos reales. La configuración de WorkWithPlus se lee con las tools de patrón; no la deduzcas del nombre de los objetos.

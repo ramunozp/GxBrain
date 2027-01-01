@@ -4,7 +4,10 @@ using System.Linq;
 using Artech.Genexus.Common;
 using Artech.Genexus.Common.Parts.ExternalObject;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Domains;
+using GxBrain.Nexus.Tools.Tools.Parts;
 using GxBrain.Nexus.Tools.Tools.Registry;
 using GxExternalObject = Artech.Genexus.Common.Objects.ExternalObject;
 
@@ -37,6 +40,35 @@ namespace GxBrain.Nexus.Tools.Tools.Exo
 
         public override IReadOnlyList<string> ApplicableTypes => _applicable;
         public override string RequiredPart => GxPart.EXOStructure;
+
+        private static int CountMethods(GxExternalObject exo, string methodName)
+            => exo.EXOStructure?.ExternalMethods.Cast<ExternalObjectMethod>()
+                   .Count(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase)) ?? 0;
+
+        // Deshacer: quita el método con ese nombre que la llamada agregó (el más nuevo).
+        protected override UndoState CaptureState(SessionContext session,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name       = GetString(parameters, "objectName");
+            string methodName = GetString(parameters, "methodName");
+            var model = GetCurrentModel();
+            var exo = model == null ? null : FindObject(model, name, "ExternalObject") as GxExternalObject;
+            if (exo == null) return null;
+            int before = CountMethods(exo, methodName);
+
+            return new UndoState(() =>
+            {
+                var current = FindObject(GetCurrentModel(), name, "ExternalObject") as GxExternalObject;
+                var structPart = current?.EXOStructure;
+                if (structPart == null) return ToolResult.Fail($"ExternalObject '{name}' no encontrado: no se repuso.");
+                var matching = structPart.ExternalMethods.Cast<ExternalObjectMethod>()
+                    .Where(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase)).ToList();
+                var extra = UndoSurplus.Newest(matching, UndoSurplus.Added(before, matching.Count));
+                foreach (var method in extra) structPart.ExternalMethods.Remove(method);
+                if (extra.Count > 0) current.Save();
+                return ToolResult.Ok(new { objectName = name, removedMethods = extra.Count });
+            });
+        }
 
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
@@ -99,6 +131,24 @@ namespace GxBrain.Nexus.Tools.Tools.Exo
                 structPart.ExternalMethods.Add(method);
                 exo.Save();
 
+                var saved = ((GxExternalObject)Reread(model, exo)).EXOStructure?.ExternalMethods
+                    .Cast<ExternalObjectMethod>()
+                    .FirstOrDefault(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase));
+                var diff = new ReadBackDiff().Note(saved == null ? "el método no quedó en el objeto" : null);
+                if (saved != null)
+                {
+                    diff.Note(new DataTypeSpec { Type = edbType, Length = length > 0 ? length : (int?)null }
+                        .Mismatch(saved.Type, saved.Length, 0, false));
+                    diff.Add("colección", isCollection, saved.IsCollection);
+                    if (!string.IsNullOrWhiteSpace(externalType)) diff.Add("externalType", externalType, saved.ExternalType);
+                }
+                if (diff.Result != null)
+                    return ReadBackFailed($"el método '{methodName}' de '{name}'", diff.Result, saved == null ? (Action)null : () =>
+                    {
+                        structPart.ExternalMethods.Remove(method);
+                        exo.Save();
+                    });
+
                 Log.Info($"Método externo '{methodName}' agregado a '{name}'. Tipo={edbType.Value}, Length={length}, Collection={isCollection}.");
                 return ToolResult.Ok(new
                 {
@@ -112,7 +162,7 @@ namespace GxBrain.Nexus.Tools.Tools.Exo
             catch (Exception ex)
             {
                 Log.Error($"Error en add_external_method '{methodName}' en '{name}'. Intentado: returnType='{returnType}' length={length} isCollection={isCollection} description='{desc}' externalType='{externalType}'.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"agregar el método '{methodName}' a '{name}'", ex));
             }
         }
 

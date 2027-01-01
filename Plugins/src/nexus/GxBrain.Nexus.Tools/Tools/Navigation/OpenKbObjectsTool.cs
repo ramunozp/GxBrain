@@ -41,7 +41,7 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                 if (model == null)
                     return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
-                var query = model.Objects.GetAll().AsEnumerable();
+                var query = model.Objects.GetAll().AsEnumerable().Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name));
 
                 if (!string.IsNullOrWhiteSpace(objectType))
                 {

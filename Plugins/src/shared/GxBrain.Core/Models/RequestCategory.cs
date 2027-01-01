@@ -4,7 +4,7 @@ namespace GxBrain.Core.Models
     /// Intención clasificada de un pedido de chat (vía LLM barato, ver
     /// GxBrainCoordinator.ClassifyRequestIntent) — usada por ContextService.BuildPromptContext para
     /// podar selectivamente MentionedRag/relaciones cuando no aportan valor al pedido concreto.
-    /// Verificado en log real (2026-07-20, KB U14_SantaRita_NetCore/DATA100): un pedido de "agrega
+    /// Verificado en log real (2026-07-20, una KB real): un pedido de "agrega
     /// comentarios al codigo de ProcessOP" (109 líneas) generó 86.7KB de dynamicContext por incluir
     /// relaciones y RAG por mención que el pedido no necesitaba — de ahí esta clasificación.
     /// </summary>

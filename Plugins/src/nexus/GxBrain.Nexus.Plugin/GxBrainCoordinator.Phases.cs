@@ -52,7 +52,11 @@ namespace GxBrain.Nexus.Plugin
                     Log.Warn("[GxBrain/Phase] HandleConfirmPhasePlan: payload vacío.");
                     return false;
                 }
+                WireReadOnlyToPhases();
                 _phaseOrch.StartPhases(phases);
+                ResetRevealTracking();
+                // No se vacía _createdInRequest: un mismo pedido puede confirmar varios planes de fases
+                // seguidos, y lo creado en uno sigue siendo nuevo para los siguientes (sin diff).
 
                 var planObjKeys = phases
                     .Where(p => p?.ObjectNames != null)
@@ -116,18 +120,17 @@ namespace GxBrain.Nexus.Plugin
 
         // Resumen de plan uniforme para el chat: nombre/tipo de objeto(s) + bullets por acción + el
         // código real (SourcePart/RulesPart) en bloques ```genexus, que el chat renderiza como
-        // <pre><code> con formato. Nunca texto crudo de la tool ni jerga interna del SDK.
-        private string BuildCleanPlanExplanation(System.Collections.Generic.List<ToolCallEntry> actions)
+        // <pre><code> con formato (fencedCode=false: sin cercas, para la terminal). Nunca texto crudo de la tool ni jerga interna del SDK.
+        // validatedWithDryRun: true solo si el plan pasó DryRun contra GeneXus; si no, la cabecera dice que está
+        // por validar (ver PlanExplanationText.Header). Quien no sepa si hubo DryRun pasa false.
+        private string BuildCleanPlanExplanation(System.Collections.Generic.List<ToolCallEntry> actions, bool validatedWithDryRun, bool readOnlyReview = false, bool fencedCode = true)
         {
             var objNames = GroupActionsByObject(actions).Keys
                 .Select(k => k.objName).Where(n => !string.IsNullOrEmpty(n)).Distinct().ToList();
             var objType = FirstObjectType(actions);
 
             var sb = new System.Text.StringBuilder();
-            sb.Append("Plan validado y corregido contra GeneXus");
-            if (objNames.Count > 0) sb.Append(" — ").Append(string.Join(", ", objNames));
-            if (!string.IsNullOrEmpty(objType)) sb.Append(" (").Append(objType).Append(")");
-            sb.AppendLine(".");
+            sb.AppendLine(GxBrain.Core.Tools.PlanExplanationText.Header(validatedWithDryRun, objNames, objType, readOnlyReview));
             foreach (var a in actions)
             {
                 sb.AppendLine("- " + DescribeAction(a));
@@ -135,9 +138,7 @@ namespace GxBrain.Nexus.Plugin
                     && a.Parameters != null && a.Parameters.TryGetValue("content", out var c)
                     && !string.IsNullOrWhiteSpace(c?.ToString()))
                 {
-                    sb.AppendLine("```genexus");
-                    sb.AppendLine(c.ToString().Trim());
-                    sb.AppendLine("```");
+                    GxBrain.Core.Formatting.GxBrainBlocks.AppendCode(sb, c.ToString(), fencedCode);
                 }
             }
             return sb.ToString().TrimEnd();
@@ -175,6 +176,10 @@ namespace GxBrain.Nexus.Plugin
             if (currentPhase?.ObjectNames == null || currentPhase.ObjectNames.Count != 1 || actions == null) return null;
 
             var expected = currentPhase.ObjectNames[0];
+            // El plan ya crea el objeto esperado: cualquier otro que cree es de otra fase, no un renombre.
+            if (actions.Exists(a => ActionTarget.CreatesObject(a)
+                && string.Equals(ActionTarget.NameOf(a), expected, StringComparison.OrdinalIgnoreCase)))
+                return null;
             var alreadyExists = CheckObjectsExistInKb(new System.Collections.Generic.List<string> { expected })
                 .TryGetValue(expected, out var exists) && exists;
             if (alreadyExists) return null;
@@ -206,16 +211,16 @@ namespace GxBrain.Nexus.Plugin
             // comparación era estricta por igualdad exacta, causa confirmada (junto con fix 1b) del
             // apagado prematuro de /autoaccept en fase intermedia (02_researcher_findings.md).
             var toleratedRename = ComputeToleratedPhaseRename(actions);
+            var owners = ActionTarget.AttributeOwnersInPlan(actions);
+            var groupUsers = GroupUsersForCurrentPhase(actions);
 
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
-                a.Parameters.TryGetValue("objectName", out var n);
-                var name = n?.ToString();
-                if (string.IsNullOrEmpty(name)) continue;
-                if (current.ObjectNames.Exists(on => string.Equals(on, name, StringComparison.OrdinalIgnoreCase))
-                    || (toleratedRename != null && string.Equals(toleratedRename, name, StringComparison.OrdinalIgnoreCase)))
-                    return true;
+                foreach (var name in ActionTarget.PhaseObjectsOf(a, owners, groupUsers))
+                    if (current.ObjectNames.Exists(on => string.Equals(on, name, StringComparison.OrdinalIgnoreCase))
+                        || (toleratedRename != null && string.Equals(toleratedRename, name, StringComparison.OrdinalIgnoreCase)))
+                        return true;
             }
 
             // fix 1c (instrumentación): detalle acción por acción — el log real mostró no-match aun
@@ -225,21 +230,20 @@ namespace GxBrain.Nexus.Plugin
                 ? "(sin acciones)"
                 : string.Join(" | ", actions.Select((a, i) =>
                 {
-                    object raw = null;
-                    a?.Parameters?.TryGetValue("objectName", out raw);
-                    var n2 = raw?.ToString();
-                    return $"accion[{i}] tool={a?.Tool ?? "(null)"} objectName={n2 ?? "(null)"}";
+                    return $"accion[{i}] tool={a?.Tool ?? "(null)"} objeto={ActionTarget.NameOf(a) ?? "(null)"}";
                 }));
             Log.Warn($"[GxBrain/Phase] Acciones aprobadas no coinciden con la fase actual ({current.Number}: {string.Join(",", current.ObjectNames)}), renombre tolerado='{toleratedRename ?? "(ninguno)"}'. Detalle: {detail}. No se avanza el orquestador.");
             return false;
         }
 
-        // Filtra 'actions' a solo las que corresponden a la fase activa (por objectName), sea cual sea
+        // Filtra 'actions' a solo las que corresponden a la fase activa (por ActionTarget.NameOf), sea cual sea
         // el camino que las trajo — Chat (ProcessPrompt) o Terminal (ValidatePlanForTerminal). Factorizado
         // para no duplicar el criterio de alcance en los dos lugares.
         private System.Collections.Generic.List<ToolCallEntry> FilterActionsToCurrentPhase(
             System.Collections.Generic.List<ToolCallEntry> actions, ref string explanation)
         {
+            // Con o sin fases: un grupo de subtipos se ejecuta antes que la Transaction que lo usa.
+            actions = PhasePlanner.OrderGroupsBeforeUse(actions);
             if (actions == null || _phaseOrch == null || !_phaseOrch.IsActive) return actions;
             var currentPhase = _phaseOrch.CurrentPhase;
             if (currentPhase?.ObjectNames == null || currentPhase.ObjectNames.Count == 0) return actions;
@@ -250,10 +254,14 @@ namespace GxBrain.Nexus.Plugin
             if (toleratedRename != null)
                 Log.Info($"[GxBrain/Phase] Fase {currentPhase.Number}: objeto esperado '{currentPhase.ObjectNames[0]}' renombrado por el modelo a '{toleratedRename}' (probable límite de longitud) — tolerado, no descartado.");
 
+            // Una acción sobre un atributo que el plan crea (p. ej. Autonumber de la clave) cuenta como de su transacción.
+            // Un SubType Group cuyos subtipos usa una transacción de la fase es parte de esa fase, aunque la fase no lo nombre.
+            var owners = ActionTarget.AttributeOwnersInPlan(actions);
+            var groupUsers = GroupUsersForCurrentPhase(actions);
             var inScope = actions.Where(a =>
-                a?.Parameters != null && a.Parameters.TryGetValue("objectName", out var n) && n != null &&
-                (currentPhase.ObjectNames.Exists(on => string.Equals(on, n.ToString(), StringComparison.OrdinalIgnoreCase))
-                 || (toleratedRename != null && string.Equals(toleratedRename, n.ToString(), StringComparison.OrdinalIgnoreCase)))
+                ActionTarget.PhaseObjectsOf(a, owners, groupUsers).Any(n =>
+                    currentPhase.ObjectNames.Exists(on => string.Equals(on, n, StringComparison.OrdinalIgnoreCase))
+                    || (toleratedRename != null && string.Equals(toleratedRename, n, StringComparison.OrdinalIgnoreCase)))
             ).ToList();
             if (inScope.Count < actions.Count)
             {
@@ -261,6 +269,25 @@ namespace GxBrain.Nexus.Plugin
                 explanation += $"\n\n(Se descartaron {actions.Count - inScope.Count} acción(es) que no correspondían a esta fase — solo se propone lo de {string.Join(", ", currentPhase.ObjectNames)}.)";
             }
             return inScope;
+        }
+
+        // Grupos que la fase actual arrastra por usar sus subtipos. No arrastra los que otra fase nombra ni los
+        // que ya usó una fase anterior: repetir su creación haría fallar el plan.
+        private System.Collections.Generic.Dictionary<string, System.Collections.Generic.HashSet<string>> GroupUsersForCurrentPhase(
+            System.Collections.Generic.List<ToolCallEntry> actions)
+        {
+            var users = ActionTarget.SubtypeGroupUsersInPlan(actions);
+            var current = _phaseOrch?.CurrentPhase;
+            var all = _phaseOrch?.AllPhases;
+            if (current == null || all == null) return users;
+            foreach (var group in users.Keys.ToList())
+            {
+                bool elsewhere = all.Any(p => p != null && p.Number != current.Number && p.ObjectNames != null
+                    && (p.ObjectNames.Exists(n => string.Equals(n, group, StringComparison.OrdinalIgnoreCase))
+                        || (p.Number < current.Number && p.ObjectNames.Exists(users[group].Contains))));
+                if (elsewhere) users.Remove(group);
+            }
+            return users;
         }
 
         // Lógica de avance de fase, centralizada — antes estaba triplicada (ApplyPlanCore, la rama
@@ -272,11 +299,15 @@ namespace GxBrain.Nexus.Plugin
             // Camino A (tarea terminada): no hay orquestador de fases, o ya no queda ninguna fase
             // activa — es un plan SIN fases, o el plan de fases ya cerró por otro camino. Aquí SÍ
             // corresponde apagar /autoaccept y barrer residuos: la TAREA COMPLETA terminó.
+            TrackForReveal(actions);
+            if (_phaseOrch != null && _phaseOrch.IsActive)
+                RevealCreatedInExplorer(finalDeTarea: false); // módulo visible mientras avanzan las fases
             if (_phaseOrch == null || !_phaseOrch.IsActive)
             {
                 _autoAcceptActive = false;
                 SweepResidualTempObjects();
                 DispatchDeferredAgentsFromCoordinator();
+                RevealCreatedInExplorer();
                 return;
             }
 
@@ -288,8 +319,18 @@ namespace GxBrain.Nexus.Plugin
             // terminado (confirmado dos veces en log real, ver 02_researcher_findings.md) — aquí NUNCA
             // se toca /autoaccept ni se barre nada: solo se corta (ActionsMatchCurrentPhase ya deja el
             // detalle diagnóstico vía Log.Warn), para que /autoaccept sobreviva a las fases siguientes.
-            if (!ActionsMatchCurrentPhase(actions))
+            if (actions == null || actions.Count == 0 || !ActionsMatchCurrentPhase(actions))
                 return;
+
+            // La fase avanza solo con TODOS sus objetos aplicados.
+            RecordPhaseApplied(actions);
+            var pending = PendingPhaseObjects();
+            if (pending.Count > 0)
+            {
+                Log.Info($"[GxBrain/Phase] Fase {_phaseOrch.CurrentPhase?.Number} incompleta, faltan: {string.Join(",", pending)}. No se avanza.");
+                if (_phaseOrch.Origin != "terminal") PostFirst(DescribePendingPhaseObjects());
+                return;
+            }
 
             // origin ANTES de MarkPhaseApplied/Abort — RollbackAllPhases/Abort limpian el origen.
             var isChatOrigin = _phaseOrch.Origin != "terminal";
@@ -326,6 +367,7 @@ namespace GxBrain.Nexus.Plugin
                 _autoAcceptActive = false;
                 SweepResidualTempObjects();
                 DispatchDeferredAgentsFromCoordinator();
+                RevealCreatedInExplorer();
                 if (isChatOrigin) PostFirst("✓ Todas las fases completadas exitosamente.");
             }
         }
@@ -346,106 +388,93 @@ namespace GxBrain.Nexus.Plugin
         // Pedido explícito del usuario (2026-07-19): debe barrer TODA la KB por prefijo, no solo lo
         // creado en el plan actual — 'search_kb_objects' ya usa model.Objects.GetAll() (toda la KB,
         // sin scope de sesión/plan); maxResults se deja muy alto para no truncar el resultado.
+        // Residuos que GeneXus no deja borrar (p.ej. atributos retenidos por índices del sistema):
+        // se recuerdan durante la vida del coordinator para no reintentarlos en cada tarea.
+        private readonly System.Collections.Generic.HashSet<string> _unremovableTempObjects =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         private void SweepResidualTempObjects()
         {
             if (_toolsWrapper == null) return;
+            // Solo lectura: el barrido borra temporales en la KB. Se corta aquí para todos sus llamadores.
+            if (IsAgentReadOnly()) return;
             try
             {
-                var found = _toolsWrapper.Invoke("search_kb_objects",
-                    new System.Collections.Generic.Dictionary<string, object>
-                    {
-                        { "nameFilter", DryRunTempPrefix },
-                        { "maxResults", 100000 }
-                    }, _session);
-                if (found?.Success != true || found.Data == null) return;
-
-                var jo = JObject.FromObject(found.Data);
-                var objects = jo["objects"] as JArray;
-                if (objects == null || objects.Count == 0) return;
-
-                foreach (var o in objects)
+                // Orden por tipo: índices, después el resto de objetos, tablas y al final atributos (no se
+                // pueden borrar mientras otro objeto los use). Se repite mientras una vuelta borre algo.
+                const int maxPasses = 5;
+                var failures = new System.Collections.Generic.List<string>();
+                bool deletedAny = true;
+                for (int pass = 0; pass < maxPasses && deletedAny; pass++)
                 {
-                    var name = o["name"]?.ToString();
-                    var type = o["objectType"]?.ToString();
-                    if (string.IsNullOrWhiteSpace(name)
-                        || name.IndexOf(DryRunTempPrefix, StringComparison.OrdinalIgnoreCase) < 0)
-                        continue; // 'search_kb_objects' filtra por substring — descarta falsos positivos
-                    try
+                    deletedAny = false;
+                    failures.Clear();
+
+                    var found = _toolsWrapper.Invoke("search_kb_objects",
+                        new System.Collections.Generic.Dictionary<string, object>
+                        {
+                            { "nameFilter", DryRunTempPrefix },
+                            { GxBrain.Core.Tools.InternalObjectNames.IncludeInternalParameter, true },
+                            { "maxResults", 100000 }
+                        }, _session);
+                    if (found?.Success != true || found.Data == null) break;
+
+                    var objects = JObject.FromObject(found.Data)["objects"] as JArray;
+                    if (objects == null || objects.Count == 0) break;
+
+                    var ordered = objects.OrderBy(o =>
                     {
-                        var del = _toolsWrapper.Invoke("delete_object",
-                            new System.Collections.Generic.Dictionary<string, object>
+                        var t = o["objectType"]?.ToString();
+                        if (string.Equals(t, "Index", StringComparison.OrdinalIgnoreCase)) return 0;
+                        if (string.Equals(t, "Table", StringComparison.OrdinalIgnoreCase)) return 2;
+                        if (string.Equals(t, "Attribute", StringComparison.OrdinalIgnoreCase)) return 3;
+                        return 1;
+                    });
+
+                    foreach (var o in ordered)
+                    {
+                        var name = o["name"]?.ToString();
+                        var type = o["objectType"]?.ToString();
+                        if (string.IsNullOrWhiteSpace(name)
+                            || name.IndexOf(DryRunTempPrefix, StringComparison.OrdinalIgnoreCase) < 0)
+                            continue; // 'search_kb_objects' filtra por substring — descarta falsos positivos
+                        var key = type + ":" + name;
+                        bool known; lock (_unremovableTempObjects) known = _unremovableTempObjects.Contains(key);
+                        if (known) continue; // ya se sabe que no se puede borrar
+                        try
+                        {
+                            var del = _toolsWrapper.Invoke("delete_object",
+                                new System.Collections.Generic.Dictionary<string, object>
+                                {
+                                    { "objectName", name },
+                                    { "objectType", type },
+                                    { "confirm", true },
+                                    { "skipRecycleBin", true }
+                                }, _session);
+                            if (del?.Success == true)
                             {
-                                { "objectName", name },
-                                { "objectType", type },
-                                { "confirm", true },
-                                { "skipRecycleBin", true }
-                            }, _session);
-                        if (del?.Success == true)
-                            Log.Warn($"[GxBrain] SweepResidualTempObjects: residuo '{name}' ({type}) encontrado y limpiado al cerrar la tarea.");
-                        else
-                            Log.Warn($"[GxBrain] SweepResidualTempObjects: no se pudo limpiar residuo '{name}' ({type}): {del?.Error}");
+                                deletedAny = true;
+                                Log.Warn($"[GxBrain] SweepResidualTempObjects: residuo '{name}' ({type}) encontrado y limpiado al cerrar la tarea.");
+                            }
+                            else
+                            {
+                                failures.Add($"'{name}' ({type}): {del?.Error}");
+                                // Rechazo definitivo de GeneXus: no se reintenta en las próximas tareas.
+                                if ((del?.Error ?? string.Empty).IndexOf("could not be deleted", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    { lock (_unremovableTempObjects) _unremovableTempObjects.Add(key); }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Warn($"[GxBrain] SweepResidualTempObjects: excepción borrando '{name}': {ex.Message}");
+                        }
                     }
-                    catch (Exception ex) { Log.Warn($"[GxBrain] SweepResidualTempObjects: excepción borrando '{name}': {ex.Message}"); }
                 }
+
+                foreach (var failure in failures)
+                    Log.Warn("[GxBrain] SweepResidualTempObjects: no se pudo limpiar residuo " + failure);
             }
             catch (Exception ex) { Log.Warn("[GxBrain] SweepResidualTempObjects falló: " + ex.Message); }
-        }
-
-        // Pedido explícito del usuario (2026-07-19): cierra el gap del mecanismo de "dependencias reales"
-        // (ver DryRunEngine.TryValidateAndCommitRealDependency) — cuando el DryRun de un plan comprometió
-        // un atributo nuevo sobre un objeto YA EXISTENTE contra la KB real (ANTES de que el usuario
-        // apruebe la tarjeta), y el usuario después RECHAZA el plan (o lo abandona con un prompt nuevo /
-        // "Nueva sesión" sin actuar), ese atributo quedaba real en la KB para siempre — nadie lo sabía
-        // limpiar. Se llama desde: cancelPlan (PanelWiring.cs), newSession (PanelWiring.cs) y el inicio
-        // de ProcessPrompt (Chat.cs) cuando queda un plan pendiente sin resolver. NO se llama al aprobar
-        // (HandleApprove/ClearPendingPlan) — ahí el commit es legítimo, se mantiene.
-        private void RollbackPendingRealDependencyCommits()
-        {
-            var pending = _pendingRealDependencyCommits;
-            if (pending == null || pending.Count == 0 || _toolsWrapper == null) return;
-            foreach (var kv in pending)
-            {
-                // IsRealDependencyEligible (DryRunEngine) solo comprometió esto para grupos cuyas acciones
-                // son add_transaction_attribute — el objeto es siempre Transaction o BC. Resolver el tipo
-                // real igual (no asumir "Transaction" a ciegas) por si algún día se extiende el mecanismo.
-                string objType = "Transaction";
-                try
-                {
-                    var chk = _toolsWrapper.Invoke("check_object_exists",
-                        new System.Collections.Generic.Dictionary<string, object> { { "objectName", kv.Key } }, _session);
-                    if (chk?.Success == true && chk.Data != null)
-                    {
-                        var resolved = JObject.FromObject(chk.Data)["objectType"]?.ToString();
-                        if (!string.IsNullOrWhiteSpace(resolved)) objType = resolved;
-                    }
-                }
-                catch (Exception ex) { Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: no se pudo resolver el tipo de '{kv.Key}', se asume Transaction: {ex.Message}"); }
-
-                foreach (var attrName in kv.Value)
-                {
-                    try
-                    {
-                        // Bug real, reproducido 2026-07-19: borrar el Attribute global directo (sin sacarlo
-                        // antes de la estructura de la Transaction) falla con "Object(s) could not be
-                        // deleted" — sigue "en uso". remove_transaction_attribute lo saca de la estructura
-                        // Y borra el global en un solo paso.
-                        var del = _toolsWrapper.Invoke("remove_transaction_attribute",
-                            new System.Collections.Generic.Dictionary<string, object>
-                            {
-                                { "objectName", kv.Key },
-                                { "objectType", objType },
-                                { "attributeName", attrName },
-                                { "deleteGlobal", true }
-                            }, _session);
-                        if (del?.Success == true)
-                            Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: atributo '{attrName}' de '{kv.Key}' revertido (plan rechazado/abandonado).");
-                        else
-                            Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: no se pudo revertir atributo '{attrName}' de '{kv.Key}': {del?.Error}");
-                    }
-                    catch (Exception ex) { Log.Warn($"[GxBrain] RollbackPendingRealDependencyCommits: excepción revirtiendo '{attrName}': {ex.Message}"); }
-                }
-            }
-            _pendingRealDependencyCommits = null;
         }
 
         // Arma, por objeto tocado, la lista de nombres REALES creados/modificados (atributos, niveles,
@@ -478,7 +507,7 @@ namespace GxBrain.Nexus.Plugin
 
                 foreach (var a in actions)
                 {
-                    var objName = P(a, "objectName");
+                    var objName = ActionTarget.NameOf(a);
                     if (string.IsNullOrWhiteSpace(objName)) continue;
                     if (!byObject.TryGetValue(objName, out var lines))
                         byObject[objName] = lines = new System.Collections.Generic.List<string>();

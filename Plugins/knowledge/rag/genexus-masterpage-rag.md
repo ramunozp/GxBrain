@@ -5,11 +5,12 @@
 Layout base para todas las páginas web de la aplicación. Define estructura visual compartida: header, menú, footer y uno o varios `ContentPlaceHolder` donde los WebPanel hijos insertan su contenido.
 
 ## Estructura típica
-```genexus
+Esquema conceptual, no código fuente: los eventos van dentro de un bloque `Event <nombre> ... EndEvent` (src0086 en GX16). Sintaxis de MasterPage no verificada.
+```text
 MasterPage LayoutPrincipal
-    // Event Start: inicializar menú, seguridad global
+    // Event Start: inicializar menú y datos globales
     Event Start
-        &UsuarioNombre = !&Session.Get('NombreUsuario')
+        // inicialización global
     EndEvent
 
     // WebForm contiene el layout visual:
@@ -27,12 +28,16 @@ WebPanel ListarClientes
 
 ## Reglas clave
 - Debe tener al menos un `ContentPlaceHolder`
-- El `Event Start` de la MasterPage se ejecuta antes que el del WebPanel hijo
+- Orden de ejecución del `Event Start` respecto del WebPanel hijo: no verificado
 - Los menús y elementos globales se inicializan en la MasterPage (no repetir en cada WebPanel)
 - Estilos y scripts globales van en la MasterPage, no en cada página
 
-## Parts SDK
+## Partes por MCP
 - `SourcePart`: código de lógica (poco común en MasterPage)
 - `RulesPart`: reglas de negocio globales
+- `EventsPart`: eventos, como `Start`
 - `VariablesPart`: variables compartidas del layout
+- `WebFormPart`: layout web (`<contentholder>` para los ContentPlaceHolder)
+
+Se crea con `create_masterpage` (plantilla XPZ), no con `create_object`.
 

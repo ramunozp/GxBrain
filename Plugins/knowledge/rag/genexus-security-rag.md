@@ -17,7 +17,7 @@ La propiedad **Integrated Security Level** define el nivel por defecto a nivel d
 - Fuente: material oficial de GeneXus Training sobre GAM ("Introduction to GAM", "Authorization with GAM"). Valor por defecto a nivel de versión: `Authentication` (según el mismo material).
 
 ## En un objeto API (anotaciones)
-Solo en la definición de servicios de un objeto `API` existen las anotaciones `[SecurityLevel(None|Authentication|Authorization)]` (por defecto `None`) y `[SecurityPermission("<permiso>")]` antes de la declaración del servicio (Nexa `object-api.md`). **No son sintaxis válida** sobre Procedures, WebPanels ni Transactions: ahí el nivel se configura como propiedad del objeto.
+Solo en la definición de servicios de un objeto `API` existen las anotaciones `[SecurityLevel(None|Authentication|Authorization)]` (por defecto `None`) y `[SecurityPermission("<permiso>")]` antes de la declaración del servicio (Fuente: documentación oficial de GeneXus.). **No son sintaxis válida** sobre Procedures, WebPanels ni Transactions: ahí el nivel se configura como propiedad del objeto.
 
 ## Reglas
 - Usar `None` solo en endpoints genuinamente públicos.

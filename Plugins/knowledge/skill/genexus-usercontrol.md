@@ -24,7 +24,7 @@ Leer antes de actuar: `knowledge/rag/genexus-usercontrol-rag.md`
 2. `create_object` (objectName, objectType: "UserControl", description)
 3. `get_object_context` → confirmar creación
 
-> **Nota:** El archivo `.control` (XML con propiedades/eventos/scripts) se crea y edita fuera de la KB, en el directorio del proyecto. No es editable vía MCP tools.
+> **Nota:** Por MCP, un UserControl no tiene partes de código: su plantilla (`#UserControlScreenTemplate`), sus propiedades, eventos y scripts (`#UserControlProperties`) se editan en el IDE de GeneXus. Las tools solo crean, consultan y listan el objeto.
 
 ### Caso: Listar UserControls disponibles en la KB
 1. `list_objects_by_type` (objectType: "UserControl") → listar todos los UCs en la KB
@@ -38,7 +38,7 @@ Leer antes de actuar: `knowledge/rag/genexus-usercontrol-rag.md`
 
 | Regla | Descripción |
 |-------|-------------|
-| R1 | El archivo `.control` no es editable vía MCP — solo la referencia en la KB |
+| R1 | La plantilla, propiedades y scripts del UC no se editan por MCP (no tiene partes de código) |
 | R2 | Siempre verificar existencia del UC con `check_object_exists` antes de referenciarlo |
-| R3 | Los scripts JS del UC se ubican fuera de la KB — no se pueden cargar/editar vía MCP |
-| R4 | UserControl solo aplica para WebPanel y WebComponent (no Panel nativo) |
+| R3 | Los scripts del UC viven en el objeto y se editan en el IDE |
+| R4 | Se usa en interfaces web: en el layout de un WebPanel se referencia con el elemento `<ucw>` |

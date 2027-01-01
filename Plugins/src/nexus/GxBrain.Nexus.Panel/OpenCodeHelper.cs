@@ -46,7 +46,7 @@ namespace GxBrain.Nexus.Panel
 
                     if (!completed)
                     {
-                        try { proc.Kill(); } catch { }
+                        try { proc.Kill(); } catch (Exception ex) { Log.Warn("[OpenCodeHelper] Kill tras timeout: " + ex.Message); }
                         throw new TimeoutException($"opencode {command} timeout después de {timeoutSeconds}s");
                     }
 

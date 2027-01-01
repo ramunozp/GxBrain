@@ -8,6 +8,37 @@ namespace GxBrain.Cortex.Test.Context
     public class SystemPromptBuilderTests
     {
         [Test]
+        public void Tono_EnTerminal_EsObligatorioYPreservaBloques()
+        {
+            var term = SystemPromptBuilder.Build(new SystemPromptOptions { JsonActions = false, Tone = "Habla como un ogro." });
+            var chat = SystemPromptBuilder.Build(new SystemPromptOptions { JsonActions = true, Tone = "Habla como un ogro." });
+            StringAssert.Contains("TONO OBLIGATORIO", term);
+            StringAssert.Contains("GXBRAIN EN ACCIÓN", term);
+            StringAssert.Contains("bloques \"pensando\"", term);
+            StringAssert.Contains("explicaciones de tus propios bloques", term);
+            StringAssert.DoesNotContain("TONO OBLIGATORIO", chat);
+            StringAssert.Contains("solo estilo en explanation", chat);
+            StringAssert.DoesNotContain("TONO", SystemPromptBuilder.Build(new SystemPromptOptions { JsonActions = false, Tone = "" }));
+        }
+
+        // Cliente externo: manda el idioma de la conversación, no el configurado en el panel.
+        [TestCase("es")]
+        [TestCase("en")]
+        [TestCase("pt")]
+        public void Idioma_ClienteExterno_SigueAlUsuario(string language)
+        {
+            var term = SystemPromptBuilder.Build(new SystemPromptOptions { JsonActions = false, Language = language, FollowUserLanguage = true });
+            StringAssert.Contains("usa el idioma en que te habla el usuario", term);
+            StringAssert.Contains("NUNCA traduzcas los NOMBRES", term);
+            StringAssert.DoesNotContain("IDIOMA DE RESPUESTA", term);
+            StringAssert.DoesNotContain("RESPONSE LANGUAGE", term);
+            StringAssert.DoesNotContain("IDIOMA DE RESPOSTA", term);
+
+            var chat = SystemPromptBuilder.Build(new SystemPromptOptions { Language = "es" });
+            StringAssert.Contains("COMPLETAMENTE EN ESPAÑOL", chat);
+        }
+
+        [Test]
         public void Build_IncludesTone_JsonRule_AndToolCounts()
         {
             var opts = new SystemPromptOptions

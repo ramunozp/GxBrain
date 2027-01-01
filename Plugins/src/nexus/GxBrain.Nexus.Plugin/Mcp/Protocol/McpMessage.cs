@@ -74,6 +74,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Protocol
         [JsonProperty("protocolVersion")] public string          ProtocolVersion { get; set; } = "2024-11-05";
         [JsonProperty("serverInfo")]      public McpServerInfo   ServerInfo      { get; set; }
         [JsonProperty("capabilities")]    public McpCapabilities Capabilities    { get; set; }
+        [JsonProperty("instructions", NullValueHandling = NullValueHandling.Ignore)] public string Instructions { get; set; }
     }
 
     public class McpServerInfo

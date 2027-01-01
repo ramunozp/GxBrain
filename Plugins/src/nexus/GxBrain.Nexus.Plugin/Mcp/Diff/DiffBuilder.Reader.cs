@@ -92,8 +92,8 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
             var sb = new StringBuilder();
             foreach (var a in attrs)
             {
-                var pk = a["isPK"]?.Value<bool>() == true ? " *" : string.Empty;
-                sb.AppendLine($"{a["name"]} ({a["dataType"]}){pk}");
+                var pk = (a["isPrimaryKey"] ?? a["isPK"])?.Value<bool>() == true ? " *" : string.Empty;
+                sb.AppendLine($"{a["name"]} ({a["type"] ?? a["dataType"]}){pk}");
             }
             return sb.ToString().TrimEnd();
         }
@@ -118,7 +118,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
             }
         }
 
-        private string ReadGenericTool(string tool, string objName, string objType, string wrapperKey, string itemKey, SessionContext session)
+        private string ReadGenericTool(string tool, string objName, string objType, string wrapperKey, string itemKey, SessionContext session, string levelIndex = null)
         {
             try
             {
@@ -128,6 +128,8 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                 };
                 if (tool == "table_manage_index")
                     pars["action"] = "list";
+                if (!string.IsNullOrWhiteSpace(levelIndex))
+                    pars["levelIndex"] = levelIndex;
                 var result = _tools.Invoke(tool, pars, session);
                 if (!result.Success || result.Data == null) return string.Empty;
                 var jObj  = JObject.Parse(JsonConvert.SerializeObject(result.Data));
@@ -155,7 +157,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Diff
                 }, session);
                 if (!result.Success || result.Data == null) return null;
                 var jObj = JObject.Parse(JsonConvert.SerializeObject(result.Data));
-                return jObj[propName]?.ToString();
+                return PropertyValueLookup.Find(jObj, propName);
             }
             catch (Exception ex)
             {

@@ -5,6 +5,7 @@ using Artech.Architecture.Common.Objects;
 using Artech.Architecture.Common.Services;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Logging;
+using GxBrain.Nexus.Tools.Extensions;
 using GxBrain.Nexus.Tools.Tools.Registry;
 
 namespace GxBrain.Nexus.Tools.Tools.Xpz
@@ -93,17 +94,17 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
                 Log.Warn("SetExcludeParts: exporter no es un ExporterContext válido.");
         }
 
-        internal static void Export(object exporter)
+        internal static bool Export(object exporter)
         {
             if (exporter is ExporterContext ctx)
             {
                 var objectsToExport = ctx.ExcludeParts.Count > 0
                     ? BuildObjectsWithExcludedParts(ctx.Objects, ctx.ExcludeParts)
                     : ctx.Objects;
-                ExportObjects(ctx.Kb.DesignModel, objectsToExport, ctx.FilePath, ctx.OnlyStructures);
+                return ExportObjects(ctx.Kb.DesignModel, objectsToExport, ctx.FilePath, ctx.OnlyStructures);
             }
-            else
-                Log.Warn("Export: exporter no es un ExporterContext válido.");
+            Log.Warn("Export: exporter no es un ExporterContext válido.");
+            return false;
         }
 
         // ── Exportación con Parts excluidas (copia en memoria, objeto original intacto) ─────
@@ -128,7 +129,7 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
             foreach (var obj in objects)
             {
                 var applicable = excludeParts
-                    .Where(p => ExcludablePartNames.Contains(p) && KbObjectPartRegistry.HasPart(obj.TypeName, p))
+                    .Where(p => ExcludablePartNames.Contains(p) && KbObjectPartRegistry.HasPart(obj.GetTypeName(), p))
                     .ToList();
 
                 if (applicable.Count == 0)
@@ -205,10 +206,17 @@ namespace GxBrain.Nexus.Tools.Tools.Xpz
 
             try
             {
+#if GX16
+                // ExportOptions no tiene OnlyStructuresForTransactions en GX16; las tools rechazan antes onlyStructure.
+                if (onlyStructures)
+                    throw new NotSupportedException(Gx16.Gx16Support.OnlyStructureUnavailable);
+                var options = new ExportOptions();
+#else
                 var options = new ExportOptions
                 {
                     OnlyStructuresForTransactions = onlyStructures
                 };
+#endif
 
                 var objectList = objects.ToList();
                 Log.Info($"Exportando {objectList.Count} objetos a '{outputFilePath}'.");

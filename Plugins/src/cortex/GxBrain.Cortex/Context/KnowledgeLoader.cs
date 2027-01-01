@@ -265,8 +265,15 @@ namespace GxBrain.Cortex.Context
         public string GetUniversalRag(string prompt = null) =>
             BuildUniversal(p => p.rag, _universalRag, prompt);
 
-        public string GetUniversalSkills(string prompt = null) =>
-            BuildUniversal(p => p.skill, _universalSkill, prompt);
+        public string GetUniversalSkills(string prompt = null)
+        {
+            var skills = BuildUniversal(p => p.skill, _universalSkill, prompt);
+#if GX16
+            // Siempre, con o sin prompt: el LLM debe saber qué objetos no existen en GeneXus 16.
+            skills = GxVersionKnowledge.Gx16Notice + (string.IsNullOrEmpty(skills) ? string.Empty : "\n" + skills);
+#endif
+            return skills;
+        }
 
         // 'prompt' null → comportamiento histórico: todos los pares universales + el custom, sin
         // filtrar (Sentinel y los tests existentes dependen de esto). 'prompt' no vacío → cada par
@@ -603,6 +610,8 @@ namespace GxBrain.Cortex.Context
         private string ReadFile(string folder, string fileName)
         {
             if (!HasKnowledge || string.IsNullOrWhiteSpace(fileName)) return null;
+            // Build GX16: los documentos de objetos que no existen en GeneXus 16 no se entregan (ver GxVersionKnowledge).
+            if (GxVersionKnowledge.IsExcluded(fileName)) return null;
 
             var path = Path.Combine(_knowledgePath, folder, fileName);
             if (!File.Exists(path))

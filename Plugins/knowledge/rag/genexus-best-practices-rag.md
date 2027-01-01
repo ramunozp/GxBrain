@@ -15,7 +15,7 @@
 - **Convención PK**: `<TransactionName>Id*` — AUTOMÁTICA e INMUTABLE. NUNCA la agregues ni la remuevas.
 
 ## NUNCA referenciar un objeto sin confirmar que existe
-El "Mapa de la KB" solo da conteos por tipo, no nombres. Antes de `Call(X,...)` o `Prompt(X,...)`, usar `check_object_exists`. Si no existe y el flujo lo necesita, incluir `create_object` en el plan.
+El "Mapa de la KB" solo da conteos por tipo, no nombres. Antes de `X(...)` (llamada a un Procedure) o `Prompt(X,...)`, usar `check_object_exists`. Si no existe y el flujo lo necesita, incluir `create_object` en el plan.
 
 ## Funciones numéricas reales
 - Existentes: Abs, Round, Trunc, Mod, Max, Min.
@@ -25,3 +25,9 @@ El "Mapa de la KB" solo da conteos por tipo, no nombres. Antes de `Call(X,...)` 
 - Aleatorio: `Random()` sin parámetros, rango [0,1] (NO existe `Rand`).
 - Numérico→texto: `Trim(Str(&numero))` (NO existe `.ToString()`).
 - Texto→numérico: `Val(&texto)`.
+- Unir textos: `Concat(a, b[, separador])` también es válido.
+
+## Operadores y funciones de fecha (verificados)
+- `+=` y `-=` existen. `*=`, `/=` y `^=` no son válidos: escribir `&x = &x * 2`.
+- Sumar meses: `AddMth` (NO `AddMonths`). Sumar años: `AddYr` (NO `AddYears`). Diferencia: `TDiff`, en segundos (NO `DateDiff`).
+- Orden descendente en `Order`: paréntesis, `Order (Campo)` (NO `Desc`).

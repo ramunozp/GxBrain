@@ -36,8 +36,9 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                     return ToolResult.Fail("No hay KB activa en el IDE de GeneXus.");
 
                 var usage = new List<object>();
+                var unreadable = new List<string>();
 
-                foreach (var obj in model.Objects.GetAll())
+                foreach (var obj in model.Objects.GetAll().Where(o => !GxBrain.Core.Tools.InternalObjectNames.IsInternal(o.Name)))
                 {
                     if (!(obj is Artech.Genexus.Common.Objects.Transaction trn)) continue;
 
@@ -67,14 +68,20 @@ namespace GxBrain.Nexus.Tools.Tools.Navigation
                             }
                         }
                     }
-                    catch { /* skip transactions with inaccessible structure */ }
+                    catch (Exception ex)
+                    {
+                        Log.Warn($"find_attribute_usage: no se pudo leer la estructura de '{trn.Name}': {ex.Message}");
+                        unreadable.Add(trn.Name);
+                    }
                     NextTransaction:;
                 }
 
                 return ToolResult.Ok(new
                 {
                     attributeName = attrName,
-                    foundAt = usage
+                    foundAt = usage,
+                    // Si no es null, el resultado puede estar incompleto.
+                    unreadableTransactions = unreadable.Count == 0 ? null : unreadable
                 });
             }
             catch (Exception ex)

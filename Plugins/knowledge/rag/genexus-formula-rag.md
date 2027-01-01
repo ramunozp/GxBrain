@@ -23,8 +23,8 @@ Las **fórmulas** calculan valores declarativamente sobre atributos (agregacione
 
 ## Reglas
 - Solo existen las fórmulas listadas; **nunca** usar `Exists` en una expresión o cláusula.
-- `Average` (no `Avg`). La sintaxis `Sum(Venta.Monto, ...)` con prefijo de tabla, `Group` y `return ... group` de versiones anteriores no estaba verificada y se retiró.
+- `Average` (no `Avg`). No hay prefijo de tabla (`Venta.Monto`) ni cláusula `group` para las fórmulas.
 - La condición se expresa sobre atributos reales de la KB.
 
 ## Fuente
-Nexa `common-formulas.md`.
+Referencia de fórmulas de GeneXus 18.

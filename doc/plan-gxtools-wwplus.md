@@ -242,7 +242,7 @@ Implementado en `Tools\Patterns\`: `list_pattern_instances`, `get_pattern_instan
 - Que `GeneratedObjects` liste `WWP_ParameterWW` y que el rol deducido por plantilla (`Selection`) sea correcto.
 
 ### 8.x Corrección del rol por settings (2026-12-21, build 1841)
-- Causa: la definición usa prefijo (`WW{Parent.Name}`), pero la KB perueba2 nombra con sufijo (`WWP_ParameterWW`, `...WWGetFilterData`, `...WWDS`), configurable en los settings del patrón.
+- Causa: la definición usa prefijo (`WW{Parent.Name}`), pero la KB de prueba nombra con sufijo (`WWP_ParameterWW`, `...WWGetFilterData`, `...WWDS`), configurable en los settings del patrón.
 - Esquema (`WorkWithPlusSettings.xml`, ElementType `Objects`, atributos con marcador `<Object>`): `View`, `ExtraView`, `Selection`, `ExtraSelection`, `AssociationSelection`, `Association`, `Prompt`, `PromptMultiple`, `Export`, `ExportReport`, `ExportCSV`, `ImportExcel`, `ImportCSV`, `DataSelector`, `TitleFilterServiceProc`, `LoadDVCombo`, `CalculateGroupTotalizers`, `LoadDynamicSectionData`.
 - `PatternAccess.GetSettingsTemplates` (solo lectura, loguea Dirty) -> `PatternSettingsNaming.FromSettingsXml` -> `PatternRoleMatcher.Resolve` (settings, luego definición, luego null). Mapeo atributo->rol en `PatternSettingsNaming` (p.ej. `DataSelector`->`GridDataSelector`, `TitleFilterServiceProc`->`GridTitleFilterProc`). Sin settings legibles: sigue con la definición.
 - Pendiente en vivo: verificar que `WWP_ParameterWW`=Selection, `WWP_ParameterWWGetFilterData`=GridTitleFilterProc, `WWP_ParameterWWDS`=GridDataSelector (logs `[Patterns][Rol]`).
@@ -253,3 +253,9 @@ Implementado en `Tools\Patterns\`: `list_pattern_instances`, `get_pattern_instan
 - Cortex: `ContextService.BuildPatternContext` -> `PatternContextFormatter` (tope 8192 chars) -> `ContextAssemblyInput.PatternContext` -> sección `## Patrón del objeto (WW+/patrones)` en el bloque fresco y sección `patternContext` del envelope. No pasa por `KnowledgeBudget` (tope propio). Sin patrón o error del SDK: sin bloque, Warn, el contexto se arma igual.
 - Tests: `PatternContextTests` (6) con fake; Cortex 77/77.
 - Verificar en vivo (log): `[Patterns][Contexto] 'WWP_ParameterWW': bloque generado agregado (N chars, patrón=WorkWithPlus, instancia=...)` y `[Patterns][Contexto] 'WWP_Parameter': bloque padre agregado (...)`; fallo: `[Patterns][Contexto] '<obj>': no se pudo leer el patrón, se omite el bloque: ...`.
+
+### 8.z Fases 3, 4 y 6 (2026-12-28, sin build oficial ni prueba en vivo)
+- Fase 3: `get_wwp_settings`. Falta `get_pattern_element_schema`: necesita el esquema instalado con WW+.
+- Fase 4: `find_wwp_usage`. `list_installed_patterns` no se hizo: `get_pattern_definition` ya devuelve `installedPatterns`.
+- Fase 6: conocimiento WorkWith reescrito. `DetectPatterns` sin cambios: depende de la pregunta 5 de §7.
+- Verificar en vivo: secciones reales de los settings, `Dirty` sin cambios, y tiempo de `find_wwp_usage` en una KB grande.

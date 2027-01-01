@@ -4,36 +4,65 @@
 ## ¿Qué es un DataSelector?
 Un DataSelector encapsula criterios de filtro y ordenamiento reutilizables en una definición declarativa. Se puede aplicar a `For Each`, `DataProvider` y otros objetos de consulta.
 
-### Ejemplo de definición
+### Estructura
 ```
 DataSelector ClientesActivos
 {
-    Filters
-        where ClienteActivo = true
-    Order
-        order ClienteNombre
+    #Parameters
+    #End
+
+    #Conditions
+        ClienteActivo = true;
+    #End
+
+    #Orders
+        ClienteNombre;
+    #End
+
+    #DefinedBy
+    #End
+
+    #Properties
+    #End
+}
+```
+Este texto describe el objeto completo; no se escribe como código. Las condiciones se agregan una a una con `add_dataselector_condition` (y `definedByAttribute` para la tabla base).
+
+- `#Parameters`: entradas que empiezan con `&` y tienen `DataType`; omitir si no hay parámetros dinámicos.
+- `#Conditions`: una condición por línea, terminada en `;`; las líneas se combinan con AND.
+- `#Orders`: atributos separados por coma, terminados en `;`; entre paréntesis = descendente.
+- `#DefinedBy`: atributos que definen la tabla base; debe quedar vacío si la tabla base es inequívoca.
+- Todo atributo usado debe existir en una Transaction.
+
+### Ejemplo con parámetros
+```
+DataSelector VentasEnRango
+{
+    #Parameters
+        &FechaDesde [ DataType = 'DateTime' ]
+        &FechaHasta [ DataType = 'DateTime' ]
+    #End
+
+    #Conditions
+        VentaFecha >= &FechaDesde;
+        VentaFecha <= &FechaHasta;
+    #End
+
+    #Orders
+    #End
+
+    #DefinedBy
+    #End
 }
 ```
 
-### Uso desde un For Each
-```
-// Sin DataSelector:
-For Each Cliente
-    where ClienteActivo = true
-    order ClienteNombre
-    ...
-EndFor
+### Uso
+- `For Each Cliente Using ClientesActivos() ... EndFor`
+- DataProvider: `Cliente Using ClientesActivos() { ... }`
+- Agregados: `Average(CustomerAge, SelectPremiumCustomers(), 0)`
 
-// Con DataSelector:
-For Each Cliente
-    [DataSelector(ClientesActivos)]
-    ...
-EndFor
-```
-
-- **Definición única**: Los criterios de selección se definen una sola vez
-- **Uso múltiple**: Se aplican desde cualquier For Each o DataProvider
-- **Mantenimiento centralizado**: Un cambio en el DataSelector afecta a todos sus usos
+- **Definición única**: los criterios se escriben una vez y se reutilizan con `Using`.
+- **Mantenimiento centralizado**: un cambio en el DataSelector afecta a todos sus usos.
 
 ## DataSelector como Patrón de Diseño
 
@@ -43,34 +72,6 @@ El DataSelector sigue el patrón Specification:
 - Define una especificación reutilizable (condiciones de filtrado)
 - Puede combinarse con otras especificaciones
 - Se aplica a una consulta para restringir resultados
-
-### DataSelector vs Query Object
-
-| Aspecto | DataSelector | Query Object |
-|---------|-------------|--------------|
-| Definición | Declarativa (en el objeto) | Generalmente código |
-| Reutilización | Alta (objeto GeneXus) | Media |
-| Composición | Simple (AND de condiciones) | Flexible |
-| Testing | Difícil (integrado) | Fácil (aislado) |
-
-## Funcionamiento Interno
-
-Cuando se usa un DataSelector en un For Each:
-
-1. GeneXus resuelve el DataSelector en tiempo de compilación
-2. Las condiciones del DataSelector se agregan al Where del For Each
-3. Si hay condiciones adicionales en el For Each, se combinan con AND
-4. El ordenamiento del DataSelector se aplica (a menos que se sobreescriba)
-
-## DataSelector vs Procedure de Filtrado
-
-| Aspecto | DataSelector | Procedure |
-|---------|-------------|-----------|
-| Propósito | Filtrar datos en consultas | Lógica de negocio |
-| Sintaxis | Declarativa (condiciones) | Imperativa (código) |
-| Performance | Optimizado por GeneXus | Manual |
-| Flexibilidad | Limitada a filtros | Completa |
-| Reutilización | Como objeto GeneXus | Como llamado |
 
 ## Buenas Prácticas
 
@@ -85,3 +86,6 @@ Cuando se usa un DataSelector en un For Each:
 - Consultas altamente dinámicas
 - Lógica de filtrado compleja con if/else
 - Cuando el rendimiento requiere optimización manual específica
+
+## Fuente
+Referencia de GeneXus 18, objeto DataSelector.

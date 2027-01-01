@@ -53,7 +53,11 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
                     publisher = def.Publisher,
                     version = def.Version?.ToString(),
                     description = def.Description,
+#if GX16
+                    settingsName = (string)null,
+#else
                     settingsName = def.SettingsName,
+#endif
                     parentTypes = def.ParentTypes?.Select(t => t.Name).ToList(),
                     objectCount = objects.Count,
                     objects,

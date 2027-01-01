@@ -18,4 +18,4 @@ Un `Business Process Diagram` (BPD) modela un flujo de negocio con notación **B
 - Los BPD pueden incluirse en un Deployment Unit.
 
 ## Fuente
-Nexa `object-business-process.md` (el formato de serialización JSON del diagrama está allí; no se replica).
+Fuente: documentación oficial de GeneXus. (el formato de serialización JSON del diagrama está allí; no se replica).

@@ -26,16 +26,18 @@ Leer antes de actuar: `knowledge/rag/genexus-formula-rag.md`
 2. `add_variable` (objectName, variableName, dataType, length, decimals, description, columnTitle) por cada variable faltante (tipo Numeric con decimales apropiados)
 3. Luego proceder con `set_part_content`
 
-### Caso: DataProvider con Group y agregaciones
+### Caso: Agregación dentro de un elemento de DataProvider
 1. `check_object_exists` (objectName, objectType: "DataProvider")
 2. `get_source_part` (objectName, objectType: "DataProvider") → leer código actual del DataProvider
-3. Construir bloque `return Entidad group Entidad.Campo { Campo = Sum(...) }`
+3. Asignar la fórmula al elemento del grupo, por ejemplo `TotalVentas = Sum(OrderAmount, OrderStatus = OrderStatusType.Complete, 0)`
 4. `set_part_content` (objectName, objectType: "DataProvider", partName: "SourcePart", content)
 
+El DataProvider no tiene cláusula `group`: la agregación va en la fórmula, no en un bloque `group`.
+
 ## Restricciones críticas
-- `Sum()` solo sobre campos numéricos — no sobre VARCHAR o Date
-- `Group` SIEMPRE con función de agregación (Sum/Count/Avg/Max/Min)
-- Máximo 1 nivel de anidación — `Sum(Max(...))` NO está permitido
-- Filtro implícito por PK en `For Each`: usar `Unique` para romperlo si se necesita agregación total
-- Filtros `Where` en fórmulas: preferir atributos indexados para performance
-- `Average()` sobre enteros puede perder precisión — usar Numeric con decimales
+- Fórmulas válidas: `Average`, `Count`, `Sum` (agregación) y `Find`, `Max`, `Min` (búsqueda). `Avg` no existe.
+- Sintaxis: `Función(<atributo>, <condición>, <valor por defecto>)`; `Max` y `Min` aceptan un cuarto argumento con el atributo de salida.
+- `Exists` nunca se usa en una expresión ni en una cláusula.
+- Para contar existencia: `Count(<atributo>, <condición>, 0) > 0`.
+
+Fuente: referencia de fórmulas de GeneXus 18.

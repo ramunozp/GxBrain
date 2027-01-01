@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 
 namespace GxBrain.Nexus.Tools.Tools.UiTools
 {
@@ -27,6 +29,31 @@ namespace GxBrain.Nexus.Tools.Tools.UiTools
             Required("targetObject",  "string", "Objeto web destino (ej: GxTest_WebPanel)")
         );
 
+#if !GX16
+        protected override UndoState CaptureState(SessionContext session,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name = GetString(parameters, "objectName");
+            var model = GetCurrentModel();
+            var part = (model == null ? null : FindObject(model, name, "URLRewrite"))?.Parts.Get<UrlRewriteSourcePart>();
+            if (part == null) return null;
+            var old = part.Source;
+
+            return new UndoState(() =>
+            {
+                var obj = FindObject(GetCurrentModel(), name, "URLRewrite");
+                var current = obj?.Parts.Get<UrlRewriteSourcePart>();
+                if (current == null) return ToolResult.Fail($"URLRewrite '{name}' no encontrado: no se repuso.");
+                if (current.Source != old)
+                {
+                    current.Source = old;
+                    obj.Save();
+                }
+                return ToolResult.Ok(new { objectName = name, restored = true });
+            });
+        }
+#endif
+
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
@@ -34,6 +61,9 @@ namespace GxBrain.Nexus.Tools.Tools.UiTools
             string friendly = GetString(parameters, "friendlyName");
             string target   = GetString(parameters, "targetObject");
 
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.UrlRewriteUnavailable);
+#else
             Log.Info($"[Sesión {session.SessionId}] add_urlrewrite_rule '{name}': {friendly} => {target}");
             try
             {
@@ -55,6 +85,10 @@ namespace GxBrain.Nexus.Tools.Tools.UiTools
                     ? rule
                     : existing.TrimEnd() + "\r\n" + rule;
                 obj.Save();
+                var diff = ReadBackText.Missing("regla", rule, Reread(model, obj).Parts.Get<UrlRewriteSourcePart>()?.Source);
+                if (diff != null)
+                    return ReadBackFailed($"las reglas de URLRewrite '{name}'", diff,
+                        () => { part.Source = existing; obj.Save(); });
 
                 Log.Info($"Regla agregada a URLRewrite '{name}': {rule}");
                 return ToolResult.Ok(new { objectName = name, rule });
@@ -64,6 +98,7 @@ namespace GxBrain.Nexus.Tools.Tools.UiTools
                 Log.Error($"Error en add_urlrewrite_rule '{name}'. Regla intentada: '{friendly} => {target};'", ex);
                 return ToolResult.Fail(BuildSaveError($"guardar regla en URLRewrite '{name}'", ex));
             }
+#endif
         }
     }
 }

@@ -4,6 +4,7 @@ using Artech.Genexus.Common.CustomTypes;
 using Artech.Genexus.Common.Objects;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 using GxBrain.Nexus.Tools.Tools.UiTools;
 
 namespace GxBrain.Nexus.Tools.Tools.Design
@@ -60,7 +61,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 {
                     wp = WebPanel.Create(model);
                     wp.Name = homeName;
-                    wp.Description = "Home/Dashboard generada por GxBrain";
+                    wp.Description = Import.ImporterMarkers.HomeDescription;
                     created = true;
                 }
 
@@ -69,20 +70,39 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 // 'MasterPage' (WebPanelReference). OJO: 'idMASTER_PAGE' es del MODELO, NO del objeto
                 // (setearla en el objeto no hace nada → quedaba con el master Unanimo default).
                 string applied = "";
+                var previousTheme = created ? null : wp.GetPropertyValue("Theme");
+                var previousMaster = created ? null : wp.GetPropertyValue("MasterPage");
+                ThemeWebReference theme = null;
+                WebPanelReference masterReference = null;
                 var dso = FindObject(model, dsoName, "DesignSystem");
-                if (dso != null) { wp.SetPropertyValue("Theme", new ThemeWebReference(dso)); applied += $"DSO={dsoName} "; }
+                if (dso != null) { wp.SetPropertyValue("Theme", theme = new ThemeWebReference(dso)); applied += $"DSO={dsoName} "; }
                 else Log.Warn($"create_home: DSO '{dsoName}' no encontrado; no se aplicó Theme.");
                 var master = FindObject(model, masterName, null) as WebPanel;
-                if (master != null) { wp.SetPropertyValue("MasterPage", new WebPanelReference(master)); applied += $"Master={masterName}"; }
+                if (master != null) { wp.SetPropertyValue("MasterPage", masterReference = new WebPanelReference(master)); applied += $"Master={masterName}"; }
                 else Log.Warn($"create_home: master '{masterName}' no encontrado; no se aplicó MasterPage.");
                 wp.Save();
+
+                // La Home recién creada se borra; en la existente se reponen DSO y master.
+                Action revert = () =>
+                {
+                    if (created) { wp.Delete(); return; }
+                    if (previousTheme != null) wp.SetPropertyValue("Theme", previousTheme);
+                    if (previousMaster != null) wp.SetPropertyValue("MasterPage", previousMaster);
+                    wp.Save();
+                };
+                var saved = Reread(model, wp);
+                var diff = new ReadBackDiff().Add("nombre", homeName, saved.Name);
+                if (theme != null) diff.Add("DSO", theme, saved.GetPropertyValue("Theme"));
+                if (masterReference != null) diff.Add("master page", masterReference, saved.GetPropertyValue("MasterPage"));
+                if (diff.Result != null)
+                    return ReadBackFailed($"la Home '{homeName}'", diff.Result, revert);
 
                 // Setear el contenido (GxMultiForm con cards/tabla del DSO).
                 var content = DesignSystemSource.BuildDashboardContent(title, cards, tableRows);
                 var setRes = new SetWebFormContentTool().Execute(session, new Dictionary<string, object>
                     { { "objectName", homeName }, { "objectType", "WebPanel" }, { "content", content } });
                 if (!setRes.Success)
-                    return ToolResult.Fail($"Home creada pero falló el contenido: {setRes.Error}");
+                    return ReadBackFailed($"el contenido de la Home '{homeName}'", setRes.Error, revert);
 
                 Log.Info($"create_home OK: '{homeName}' ({(created ? "creada" : "actualizada")}). {applied}");
                 return ToolResult.Ok(new
@@ -99,7 +119,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             catch (Exception ex)
             {
                 Log.Error($"Error en create_home '{homeName}'. Intentado: dsoName='{dsoName}' masterName='{masterName}' title='{title}' cards='{cards}' tableRows='{tableRows}'.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"crear la Home '{homeName}'", ex));
             }
         }
     }

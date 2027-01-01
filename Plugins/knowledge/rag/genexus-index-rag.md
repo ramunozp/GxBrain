@@ -13,8 +13,9 @@ Los **índices** aceleran el acceso a datos y garantizan unicidad e integridad r
 - Crear solo índices de usuario justificados por una consulta real; evitar redundantes (costo en escrituras).
 - No repetir atributos en un mismo índice; usar solo atributos de la tabla.
 - Relación 1:1 por FK: índice de usuario `Unique` sobre los atributos FK.
-- No hay prefijo `idx_` ni sintaxis `Index <nombre> (<atributos>)` dentro de la Transaction; esa forma de versiones anteriores no tenía fuente.
-- Herramienta: `table_manage_index`. Ver `genexus-table-rag.md`.
+- No hay prefijo `idx_` ni sintaxis `Index <nombre> (<atributos>)` dentro de la Transaction; esa forma no tiene fuente oficial.
+- Herramienta: `table_manage_index` con `action`: `list` (lista los índices), `create` (crea un índice de usuario; `columns` separadas por coma, `isUnique` opcional) y `drop` (borra un índice de usuario). No hay acción `delete`. Ver `genexus-table-rag.md`.
+- Los índices `I` (automáticos) no se crean, modifican ni borran con estas acciones.
 
 ## Fuente
-Nexa `object-table.md` (sección INDEX).
+Documentación oficial de GeneXus, objeto Table.

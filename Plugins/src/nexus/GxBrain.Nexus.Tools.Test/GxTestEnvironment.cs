@@ -17,9 +17,14 @@ namespace GxBrain.Nexus.Tools.Test
 
         static GxTestEnvironment()
         {
+#if GX16
+            // Build GX16 (Run-Tests.ps1 -Gx 16): las DLL de Artech se cargan de la instalación de GeneXus 16.
+            GxDir = Environment.GetEnvironmentVariable("GX16_PROGRAM_DIR") ?? @"C:\GeneXus\16";
+#else
             GxDir = Environment.GetEnvironmentVariable("GX_PROGRAM_DIR")
                  ?? Environment.GetEnvironmentVariable("GeneXusDir")
                  ?? @"C:\GeneXus\18";
+#endif
             IsAvailable = Directory.Exists(GxDir);
             if (IsAvailable)
                 AppDomain.CurrentDomain.AssemblyResolve += ResolveArtech;

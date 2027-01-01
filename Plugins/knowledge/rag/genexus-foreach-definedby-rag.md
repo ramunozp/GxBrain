@@ -2,24 +2,22 @@
 
 > **Sintaxis básica del `For Each`:** la estructura completa (tabla base, `order`, `where`, `EndFor`) está documentada en `genexus-procedure-rag.md`. Este RAG cubre exclusivamente la cláusula `defined by`.
 
-`defined by` es una cláusula VÁLIDA y real de GeneXus. Fuerza a que el recorrido lea una tabla
-puntual, indicándola a través de uno o más atributos que permiten identificarla sin ambigüedad.
-Además de `For Each`, aplica también al comando `New` y a los grupos de `Data Provider` — no es
-exclusiva de `For Each`, aunque es donde más se usa.
+`defined by` fuerza a que el recorrido lea una tabla puntual, indicándola a través de uno o más atributos que
+permiten identificarla sin ambigüedad. GeneXus 16 lo acepta en `For Each`, al final de las cláusulas.
 
 ## Sintaxis
 
 `defined by` va como cláusula propia, en su propia línea, y **al final** de las cláusulas del
 `For Each` — después de `Where`/`Order` si los hay, nunca pegado en la misma línea que
-`For Each <Tabla>` ni antes de `Where`/`Order`. La sintaxis oficial es `defined by <Att1,...,AttN>`
+`For Each <Tabla>` ni antes de `Where`/`Order`. Sintaxis: `defined by <Att1,...,AttN>`
 — acepta una **lista** de atributos, no solo uno:
 
 ```genexus
 For Each AsignacionViaje
-    Where AsignacionViajeId = &pAsignacionViajeId
     Order AsignacionViajeId
+    Where AsignacionViajeId = &pAsignacionViajeId
     defined by AsignacionViajeId
-    ...
+    // código
 EndFor
 ```
 
@@ -27,10 +25,10 @@ Ejemplo con más de un atributo en la misma cláusula (separados por coma):
 
 ```genexus
 For Each Venta
-    Where FechaVenta >= &pFechaDesde
     Order FechaVenta
+    Where FechaVenta >= &pFechaDesde
     defined by VendedorId, SucursalId
-    ...
+    // código
 EndFor
 ```
 
@@ -40,10 +38,10 @@ Error real reproducido (2026-07-21, GeneXus real, no interpretación): escribir
 GeneXus no acepta `defined by` combinado en la cabecera del `For Each`, solo como cláusula aparte
 al final.
 
-## Requisito del atributo (corregido — verificado contra documentación oficial de GeneXus)
+## Requisito del atributo
 
 El o los atributos indicados en `defined by` NO necesitan ser clave ni pertenecer a un índice
-único de la tabla — ese requisito es incorrecto, no lo exige la documentación oficial. El
+único de la tabla (la documentación de `For each` revisada no exige eso). El
 requisito real es de **membresía sin ambigüedad**: el/los atributo(s) deben pertenecer a la tabla
 extendida de la tabla que se quiere forzar como base, y no debe ser posible que ninguno de ellos
 pertenezca también a otra tabla candidata — así GeneXus puede descartar el resto de las tablas
@@ -57,38 +55,20 @@ ambigüedad qué tabla recorrer (varias tablas extendidas mínimas contienen eso
 quiere forzar una tabla base distinta de la que GeneXus elegiría por defecto), `defined by
 <Att1,...,AttN>` fuerza la lectura de la tabla a la que pertenecen esos atributos sin ambigüedad.
 
-## BaseTrn (GeneXus Evo3 en adelante)
+## Nivel de transacción: `For each <Transaccion>.<Nivel>`
 
-Desde GeneXus Evo3 existe una forma más explícita y legible de nombrar la tabla, indicando
-directamente la transacción/nivel a recorrer:
+La referencia oficial documenta apuntar a un sublevel con punto, sin cláusula extra:
 
 ```genexus
-For Each <Transaccion.Nivel>
-    Where <condición>
-    ...
+For each Purchase.PurchaseItem
+    Where ProductId = &pProductId
+    // código
 EndFor
 ```
 
-Esto NO es excluyente con `defined by` — se pueden combinar en el mismo `For Each` (nombrar la
-tabla vía `BaseTrn` Y ADEMÁS forzar la ambigüedad con `defined by`, siempre que `defined by` quede
-como última cláusula, en su propia línea, ver "Sintaxis" arriba). Cuando alcanza con nombrar la
-tabla (sin necesidad de forzar atributos puntuales), `BaseTrn` tiene una ventaja y una desventaja
-sobre agregar `defined by` de más, comparadas contra `defined by` (corregido — dato tomado de un
-experimento de la comunidad, no de documentación oficial de GeneXus, verificar si se necesita
-precisión mayor):
-
-**ATENCIÓN: el nombre que va después de `For Each` SIEMPRE es el de la Transaction (`<Transaction>` o `<Transaction>.<Nivel>`), NUNCA el nombre físico de tabla en BD.** Las tools como `find_attribute_usage` y `get_transaction_levels` devuelven campos como `table` o `associatedTable` que contienen el nombre físico de la tabla (ej. `InvoiceLine`, `AsignacionViajeEntregas`) — esos valores NO son válidos para `For Each` y GeneXus los rechazará con el error `'<tableName>' is not a transaction or transaction level`. Usa siempre el nombre de Transaction y, para subniveles, la notación con punto separando Transaction y LevelName.
-- Ventaja: la intención del código es explícita (no depende de que existan atributos puntuales que
-  ancorren la tabla sin ambigüedad).
-- Desventaja real de `BaseTrn`, no de `defined by`: al nombrar la transacción directamente, el
-  objeto transacción queda referenciado en el código de forma que algunas herramientas de análisis
-  (ej. KBDoctor) lo interpretan como si hubiera un `Call` a esa transacción, cuando no lo hay —
-  complica el análisis de dependencias. `defined by` no tiene este problema porque no referencia el
-  objeto transacción, solo atributos.
-- Mejora de performance reportada (~20%) en navegación, y reducción de tiempo de build (~4% en un
-  caso de KB grande) al usar `BaseTrn` en vez de `defined by` — dato de un experimento informal de
-  un desarrollador de la comunidad (un solo caso medido), no un número garantizado por
-  documentación oficial de GeneXus.
+Cuando basta con nombrar el nivel, usa esta forma en vez de `defined by`. El nombre que va después de `For each`
+es el de la Transaction (o `Transaction.Nivel`), **nunca** el nombre físico de la tabla en BD. Obtén el nombre del nivel
+con `get_transaction_levels`.
 
 ## Al proponer o corregir código con este patrón
 
@@ -103,4 +83,44 @@ precisión mayor):
   mismo For Each, no sirve para desambiguar y hay que elegir otro atributo (o combinar varios, ver
   ejemplo con lista de atributos arriba).
 - Si se agrega código nuevo y no hay un atributo claro que ancle la tabla sin ambigüedad, preferir
-  `BaseTrn` (`For Each <Transaccion.Nivel>`) en vez de `defined by`.
+  `For each <Transaccion>.<Nivel>` en vez de `defined by`.
+
+## Cláusulas de For Each
+
+**Orden obligatorio:** `Order` → `Where` → `Defined by`. Un `Order` después de `Where`, o un `Defined by` antes de `Where`, es error de sintaxis (`src0059`).
+
+Forma general: `For each <Transacción> [Skip] [Count] [Order] [Unique] [Where] ... [When duplicate] ... [When none] ... EndFor`.
+
+**Orden descendente:** se indica con paréntesis, no con `Desc`.
+```genexus
+For each Entity
+    Order (Amount)                // Z a A
+    // código
+EndFor
+```
+
+**Condición con activación:** `Where <cond> when <constraint>`.
+```genexus
+For each Product
+    Where ProductCategory = &SelectedCategory when NOT &SelectedCategory.IsEmpty()
+    // código
+EndFor
+```
+
+**Existencia de un registro:** `When none` se ejecuta una vez si ningún registro cumple la condición.
+```genexus
+For each Cliente
+    Where ClienteId = &pClienteId
+    &existe = True
+When none
+    &existe = False
+EndFor
+```
+
+**Duplicados:** `When duplicate` se ejecuta solo ante conflicto de clave candidata.
+
+**Contar y sumar:** con un acumulador dentro del bucle, `&n += 1` y `&total += Amount`. Las fórmulas `Count(<att>, <cond>, <default>)` y `Sum(...)` son de atributo (ver `genexus-formula-rag.md`), no de `For each`.
+
+**Corte de control:** `N + 1` `For each` anidados para N cortes (referencia, sección "Control break").
+
+**No existe:** un bloque `When <condición>` dentro del cuerpo. `when` solo sirve como condición de activación en `Where` u `Order`, y `When none` / `When duplicate` como bloques.

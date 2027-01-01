@@ -20,7 +20,17 @@ namespace GxBrain.Core.Localization
 
             return new Dictionary<string, string>
             {
-                ["sessionBtn"] = Pick("↺", "↺", "↺"), // solo ícono: el tooltip dice "Nueva sesión"
+                ["sessionBtn"] = Pick("+", "+", "+"), // solo ícono: el tooltip dice "Nueva sesión"
+                ["newSession"] = Pick("Nueva sesión", "New session", "Nova sessão"),
+                ["newSessionAsk"] = Pick("¿Empezar una nueva sesión?", "Start a new session?", "Iniciar uma nova sessão?"),
+                ["newSessionDesc"] = Pick(
+                    "Se limpia el chat y se descarta el plan pendiente. Si hay fases en curso, se revierten.",
+                    "The chat is cleared and the pending plan is discarded. Phases in progress are rolled back.",
+                    "O chat é limpo e o plano pendente é descartado. Fases em andamento são revertidas."),
+                ["settings"] = Pick("Configuración", "Settings", "Configurações"),
+                ["chatModel"] = Pick("Modelo del chat", "Chat model", "Modelo do chat"),
+                ["reasoningLevel"] = Pick("Nivel de razonamiento", "Reasoning level", "Nível de raciocínio"),
+                ["messageBox"] = Pick("Mensaje para GxBrain", "Message to GxBrain", "Mensagem para o GxBrain"),
                 ["loadingModels"] = Pick("Cargando modelos...", "Loading models...", "Carregando modelos..."),
                 ["configTitle"] = Pick("⚙ Configuración", "⚙ Settings", "⚙ Configurações"),
                 ["save"] = Pick("Guardar", "Save", "Salvar"),

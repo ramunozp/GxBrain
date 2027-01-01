@@ -8,7 +8,18 @@
     <RootNamespace>GxBrain.Nexus.Connect</RootNamespace>
     <PlatformTarget>x86</PlatformTarget>
     <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);GXBRAIN_CONNECT</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Mismo armado de opencode.json que usa el plugin -->
+    <Compile Include="..\GxBrain.Nexus.Plugin\Mcp\OpenCodeMcpConfig.cs" Link="OpenCodeMcpConfig.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ZipArchive para "update install" -->
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />

@@ -142,6 +142,17 @@ namespace GxBrain.Nexus.Plugin.ToolTester
 
                 var dsPart = envModel.Parts.Get<Artech.Genexus.Common.ModelParts.DataStoresPart>();
                 var ds     = dsPart?.GetDataStore(GxTestObjects.DataStoreName);
+#if GX16
+                if (ds?.DataStoreCategory == null) return;
+
+                if (ds.DataStoreCategory.IsDefault)
+                {
+                    Log.Warn($"Cleanup datastore '{GxTestObjects.DataStoreName}': es el Default, no se borra.");
+                    return;
+                }
+
+                ds.DataStoreCategory.Delete();
+#else
                 if (ds?.Category == null) return;
 
                 if (ds.Category.IsDefault)
@@ -151,6 +162,7 @@ namespace GxBrain.Nexus.Plugin.ToolTester
                 }
 
                 ds.Category.Delete();
+#endif
                 Log.Info($"Cleanup datastore '{GxTestObjects.DataStoreName}' → OK");
                 OnLog?.Invoke($"[{DateTime.Now:HH:mm:ss}]   Eliminado: DataStore:{GxTestObjects.DataStoreName}");
             }
@@ -171,7 +183,7 @@ namespace GxBrain.Nexus.Plugin.ToolTester
             if (tool == null) { OnLog?.Invoke("cleanup_design no registrada."); return; }
             try
             {
-                var res = tool.Execute(_session, new Dictionary<string, object> { { "includeMaster", includeMaster } });
+                var res = tool.Execute(_session, new Dictionary<string, object> { { "includeMaster", includeMaster }, { "confirm", true } });
                 OnLog?.Invoke(res.Success ? $"   → cleanup_design: {res.Data}" : $"   → cleanup_design ERROR: {res.Error}");
             }
             catch (Exception ex) { OnLog?.Invoke($"cleanup_design excepción: {ex.Message}"); Log.Error("CleanupImported", ex); }

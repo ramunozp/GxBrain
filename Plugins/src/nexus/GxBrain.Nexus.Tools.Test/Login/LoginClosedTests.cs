@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -56,7 +56,7 @@ namespace GxBrain.Nexus.Tools.Test.Login
         {
             var server = new McpHttpServer(new SchemaTools(), null, loginService: login);
             var m = typeof(McpHttpServer).GetMethod("BuildToolList", BindingFlags.Instance | BindingFlags.NonPublic);
-            return ((McpToolListResult)m.Invoke(server, null)).Tools.Select(t => t.Name).ToList();
+            return ((McpToolListResult)m.Invoke(server, new object[] { "chat" })).Tools.Select(t => t.Name).ToList();
         }
 
         [Test]
@@ -68,10 +68,10 @@ namespace GxBrain.Nexus.Tools.Test.Login
         }
 
         [Test]
-        public void ToolsList_SinSesion_SoloLogin()
+        public void ToolsList_SinSesion_PublicaTodas()
         {
-            Assert.That(ListTools(new FakeLogin()), Is.EquivalentTo(new[] { LoginToolNames.Login }));
-            Assert.That(ListTools(null), Is.EquivalentTo(new[] { LoginToolNames.Login }));
+            Assert.That(ListTools(new FakeLogin()), Is.EquivalentTo(new[] { "get_kb_info", LoginToolNames.Login }));
+            Assert.That(ListTools(null), Is.EquivalentTo(new[] { "get_kb_info", LoginToolNames.Login }));
             Assert.That(ListTools(new FakeLogin { LoggedIn = true }), Does.Contain("get_kb_info"));
         }
 
@@ -178,7 +178,12 @@ namespace GxBrain.Nexus.Tools.Test.Login
 
             Set(coordinator, "_login", new FakeLogin { LoggedIn = true });
             Invoke(coordinator, "TriggerAgents", AgentTrigger.OnOpen, "Cliente", "Transaction");
+#if GX16
+            // GX16: los agentes autónomos no corren nunca (no hay motor LLM interno), ni con sesión.
+            Assert.That(loader.Calls, Is.EqualTo(0));
+#else
             Assert.That(loader.Calls, Is.EqualTo(1));
+#endif
         }
 
         private static void Set(object target, string field, object value) =>

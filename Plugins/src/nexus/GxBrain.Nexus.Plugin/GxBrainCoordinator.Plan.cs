@@ -1,3 +1,4 @@
+using GxBrain.Nexus.Plugin.ReadOnlyGuide;
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -21,6 +22,7 @@ using GxBrain.Core.Tools;
 using GxBrain.Memory.SqlServer;
 using GxBrain.Nexus.Plugin.Mcp.Execution;
 using GxBrain.Nexus.Plugin.Mcp.Diff;
+using GxBrain.Core.Validation;
 using GxBrain.Sentinel;
 using GxBrain.Sentinel.Execution;
 using Artech.Architecture.UI.Framework.Services;
@@ -60,10 +62,12 @@ namespace GxBrain.Nexus.Plugin
                 // directo, sin fases.
                 if (!isAgentCall && (_phaseOrch == null || !_phaseOrch.IsActive))
                 {
-                    var byObject = GroupActionsByObject(actions);
-                    if (byObject.Count >= 2)
+                    var byObject = GroupActionsByPhaseObject(actions);
+                    // Un grupo de subtipos comparte fase con la Transaction que lo usa: pueden quedar menos
+                    // fases que objetos, y con una sola se valida el plan entero.
+                    var autoPhases = byObject.Count >= 2 ? BuildPhasesFromActions(actions, _language) : null;
+                    if (autoPhases != null && autoPhases.Count >= 2)
                     {
-                        var autoPhases = BuildPhasesFromActions(actions, _language);
                         var autoPlanId = Guid.NewGuid().ToString("N");
                         // Mismo mecanismo que ProposePhasesForTerminal: si el modelo llamó validate_plan
                         // (en vez de propose_phases) desde el Chat, igual guardamos aquí el plan real para
@@ -78,7 +82,7 @@ namespace GxBrain.Nexus.Plugin
                         // Aquí GxBrain ya tiene las acciones reales de cada fase (las derivó de ellas), así
                         // que se puede mostrar el código formateado de cada una en el mismo momento en que
                         // se propone el plan — no hace falta esperar a que se confirme cada fase por separado.
-                        return FormatAutoPhasesText(autoPlanId, autoPhases, byObject, _language);
+                        return FormatAutoPhasesText(autoPlanId, autoPhases, byObject, InferredForeignKeyNote(actions), callerOrigin, _language);
                     }
                 }
 
@@ -90,12 +94,32 @@ namespace GxBrain.Nexus.Plugin
                 {
                     actions = FilterActionsToCurrentPhase(actions, ref scopeNote);
                     if (actions.Count == 0)
-                        return Msg.ActionsNotInCurrentPhase(_language, _phaseOrch?.CurrentPhaseIndex, _phaseOrch?.TotalPhases,
+                    {
+                        if (IsApplyInProgress) return Msg.ApplyInProgress(_language);
+                        var notInPhase = Msg.ActionsNotInCurrentPhase(_language, _phaseOrch?.CurrentPhaseIndex, _phaseOrch?.TotalPhases,
                             string.Join(", ", _phaseOrch?.CurrentPhase?.ObjectNames ?? new System.Collections.Generic.List<string>()));
+                        var missingNote = DescribePendingPhaseObjects();
+                        return missingNote.Length == 0 ? notInPhase : notInPhase + "\n" + missingNote;
+                    }
+                }
+
+                var missingTarget = FindMissingMoveTarget(actions);
+                if (missingTarget != null) return Msg.PlanRejected(_language, missingTarget);
+
+                // Solo lectura: el DryRun escribe temporales en la KB, así que no se corre. Se revisa leyendo la KB.
+                if (!isAgentCall && IsAgentReadOnly())
+                {
+                    // Un plan nuevo reemplaza al anterior sobre los mismos objetos (igual que la validación normal).
+                    InvalidateSupersededPlans(actions);
+                    return TakePhaseNoticePrefix() + ValidateReadOnlyPlan(actions, callerOrigin, scopeNote);
                 }
 
                 sw.Restart();
-                var vc        = ValidateAndCorrect(actions, "");
+                // Corrector interno solo si conduce el chat o un agente; un cliente externo (terminal)
+                // recibe los errores del DryRun para corregir él mismo (ver CorrectionPolicy).
+                var vc        = ValidateAndCorrect(actions, "",
+                    allowInternalCorrection: CorrectionPolicy.AllowsInternalCorrection(callerOrigin, isAgentCall),
+                    perfOp: "validate_plan");
                 var corrected = vc.Item1;
                 var expl      = vc.Item2;
                 Log.Info($"[GxBrain/Perf] ValidatePlanForTerminal: ValidateAndCorrect → {sw.ElapsedMilliseconds}ms (acciones corregidas={corrected.Count})");
@@ -103,11 +127,7 @@ namespace GxBrain.Nexus.Plugin
                 if (corrected.Count == 0)
                     return Msg.PlanRejected(_language, expl);
 
-                // Dependencias reales (ver DryRunEngine) que ESTA validación comprometió contra la KB real
-                // antes de mostrar el plan por Terminal — guardadas para poder revertirlas si el plan
-                // nunca se aprueba (ver RollbackPendingRealDependencyCommits).
-                _pendingRealDependencyCommits = _lastValidateAndCorrectDryRun?.RealDependencyCommits;
-
+                sw.Restart();
                 // Descartar cualquier plan pendiente de un intento anterior de ESTA MISMA edición — el
                 // modelo suele iterar varias veces (validate_plan repetido) hasta llegar a la versión que
                 // realmente quiere dar. Bug real, reproducido: el modelo iteró 9 veces la modificación de
@@ -120,9 +140,15 @@ namespace GxBrain.Nexus.Plugin
                 if (!isAgentCall)
                 {
                     _validatedPlans[planId] = corrected;
+                    // El contador se lee ya terminado el DryRun (limpieza incluida):
+                    // lo que escribió esta misma validación no la invalida.
+                    if (_lastValidateAndCorrectDryRun != null)
+                        _planFreshness[planId] = new ValidatedPlanFreshness(_kbWrites.Current, DateTime.UtcNow);
+                    _mcpServer?.RegisterValidatedPlan(planId);
                     if (string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase))
                         _chatPlanIds[planId] = 0;
                 }
+                LogPerf("validate_plan", "cache", sw);
 
                 if (isAgentCall)
                 {
@@ -131,7 +157,9 @@ namespace GxBrain.Nexus.Plugin
                         tool       = a.Tool,
                         parameters = (object)a.Parameters
                     }));
-                    return "Acciones validadas y corregidas (agente automático).\n" +
+                    var agentFkNote = InferredForeignKeyNote(corrected);
+                    return (agentFkNote.Length > 0 ? agentFkNote + "\n\n" : "") +
+                           "Acciones validadas y corregidas (agente automático).\n" +
                            "planId: " + planId + "\n\n" +
                            "Incluye este JSON EXACTO en tu respuesta final, sin modificarlo:\n" +
                            "{\"actions\":" + agentActionsJson + ",\"explanation\":\"...descripción breve de los cambios...\"}\n\n" +
@@ -139,20 +167,40 @@ namespace GxBrain.Nexus.Plugin
                 }
 
                 sw.Restart();
+                bool fromChat = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase);
                 var sb = new System.Text.StringBuilder();
                 sb.AppendLine("=== PARA EL USUARIO (mostrar tal cual) ===");
-                sb.AppendLine("planId: " + planId);
-                if (!string.IsNullOrWhiteSpace(scopeNote)) { sb.AppendLine(); sb.AppendLine(scopeNote.Trim()); }
-                if (!string.IsNullOrWhiteSpace(expl)) { sb.AppendLine(); sb.AppendLine(expl); }
+                // Formato GxBrain (GxBrainBlocks): lo que hizo GxBrain, el plan y la pregunta, cada uno en su bloque.
+                sb.AppendLine(GxBrain.Core.Formatting.GxBrainBlocks.Action(Msg.ValidatedAgainstGx(_language),
+                    new[] { GxBrain.Core.Formatting.GxBrainBlocks.Done(Msg.PlanValidatedStep(_language, corrected.Count, swTotal.Elapsed.TotalSeconds)) }));
                 sb.AppendLine();
+                var planBody = new System.Text.StringBuilder();
+                if (!string.IsNullOrWhiteSpace(scopeNote)) { planBody.AppendLine(scopeNote.Trim()); planBody.AppendLine(); }
+                if (!string.IsNullOrWhiteSpace(expl)) { planBody.AppendLine(expl); planBody.AppendLine(); }
                 // Mismo resumen que usa el Chat (BuildCleanPlanExplanation): objeto(s)/tipo + bullets +
                 // el código real de set_part_content en bloques ```genexus. Antes Terminal armaba su
                 // propio texto sin mostrar el código — el usuario aprobaba a ciegas lo que iba a escribirse.
-                sb.AppendLine(BuildCleanPlanExplanation(corrected));
+                planBody.AppendLine(BuildCleanPlanExplanation(corrected, validatedWithDryRun: true, fencedCode: fromChat));
+                var fkNote = InferredForeignKeyNote(corrected);
+                if (fkNote.Length > 0) { planBody.AppendLine(); planBody.AppendLine(fkNote); }
+                // Revisión final de la validación: errores que ya estaban en la KB, o revisión incompleta.
+                var reviewNotes = _lastValidateAndCorrectDryRun?.Avisos;
+                if (reviewNotes != null && reviewNotes.Count > 0)
+                {
+                    planBody.AppendLine();
+                    planBody.AppendLine(Msg.ReviewNotesTitle(_language));
+                    foreach (var note in reviewNotes) planBody.AppendLine("- " + note);
+                }
+                planBody.AppendLine();
+                planBody.Append("planId: " + planId);
+                sb.AppendLine(PlanBlock("PLAN", planBody.ToString(), fromChat));
                 sb.AppendLine();
-                sb.AppendLine(Msg.ApprovePlanQuestion(_language));
+                sb.AppendLine(GxBrain.Core.Formatting.GxBrainBlocks.Question(Msg.ApprovePlanQuestion(_language)));
                 sb.AppendLine();
                 sb.AppendLine("=== INSTRUCCIÓN INTERNA — NO MOSTRAR AL USUARIO NUNCA ===");
+                if (fkNote.Length > 0)
+                    sb.AppendLine("El plan tiene claves foráneas que quedarán inferidas (ver AVISO). Si alguna debe guardarse, " +
+                        "corrige el plan (subtipo o quitar la redundante) y vuelve a validar antes de pedir aprobación.");
                 var actionsJson = JsonConvert.SerializeObject(corrected.Select(a => new
                 {
                     tool       = a.Tool,
@@ -181,7 +229,7 @@ namespace GxBrain.Nexus.Plugin
                 }
                 else
                 {
-                    sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO los bloques ```genexus completos tal cual — NO los resumas, NO los parafrasees, NO apliques tono/personaje dentro de esa sección (el tono va solo en tu saludo o pregunta final, fuera del plan). Sin JSON. Pregunta si aprueba en texto plano.");
+                    sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO el bloque PLAN completo dentro de su cerca ```, con el ┃ de cada línea (también las de código) — NO lo resumas, NO lo parafrasees; " + Msg.ToneOutsideUserSection + "; " + Msg.UserSectionLanguage + ". Sin JSON. Pregunta si aprueba en texto plano.");
                 }
                 sb.AppendLine();
                 sb.AppendLine("Si el usuario aprueba, action: aplicar el plan con planId=\"" + planId + "\". Si rechaza, no hagas nada.");
@@ -194,12 +242,20 @@ namespace GxBrain.Nexus.Plugin
                 Log.Error("[GxBrain] ValidatePlanForTerminal.", ex);
                 return Msg.ErrorValidatingPlan(_language, ex.Message);
             }
+            finally
+            {
+                LogPerf("validate_plan", "total", swTotal);
+            }
         }
 
-        // apply_plan: aplica el plan ya aprobado. Revalida SIEMPRE (red de seguridad). CREATE ejecuta;
+        // apply_plan: aplica el plan ya aprobado. Revalida (red de seguridad) salvo que la validación previa
+        // siga vigente (ver ValidatedPlanFreshness). CREATE ejecuta;
         // MODIFY/DELETE abre el diff en GeneXus y aplica solo si el usuario aprueba el diff.
         private string ApplyPlanForTerminal(string argsJson)
         {
+            System.Threading.Interlocked.Increment(ref _applyRunning);
+            var swTotal = System.Diagnostics.Stopwatch.StartNew();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 EnsureSettings();
@@ -207,22 +263,86 @@ namespace GxBrain.Nexus.Plugin
 
                 string planId = null;
                 try { planId = (string)JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson)["planId"]; }
-                catch { /* sin planId */ }
+                catch (Exception ex) { Log.Warn("[GxBrain] Argumentos sin planId legible: " + ex.Message); }
+                // confirmed (solo con solo lectura): el usuario confirmó lo que la revisión no pudo comprobar.
+                bool confirmed = false;
+                try { confirmed = (bool?)JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson)["confirmed"] ?? false; }
+                catch (Exception ex) { Log.Warn("[GxBrain] Argumentos sin 'confirmed' legible: " + ex.Message); }
 
                 System.Collections.Generic.List<ToolCallEntry> actions;
+                bool fromCache = false;
                 if (!string.IsNullOrWhiteSpace(planId) && _validatedPlans.TryGetValue(planId, out var stored))
+                {
                     actions = stored;
+                    fromCache = true;
+                }
                 else
                     actions = ExtractActionsFromArgs(argsJson);
 
                 if (actions == null || actions.Count == 0)
                     return Msg.NoPlanToApply(_language);
 
-                // Red de seguridad: nada llega a la KB sin pasar de nuevo por DryRun + Sentinel.
-                var vc = ValidateAndCorrect(actions, "");
-                actions = vc.Item1;
-                if (actions.Count == 0)
-                    return Msg.PlanFailedRevalidation(_language, vc.Item2);
+                // Plan ya aplicado: se responde sin revalidar. Si además toca un objeto inexistente sin
+                // crearlo, se sigue el flujo normal para que informe ese problema.
+                if (PlanAlreadyApplied(actions, out var appliedBefore) && !FindObjectMissingCreate(actions, out _))
+                    return Msg.PlanAlreadyAppliedBefore(_language, appliedBefore);
+                LogPerf("apply_plan", "lookup", sw);
+
+                // Solo lectura: se corta antes de revalidar o ejecutar, sin tocar el plan validado. El turno del
+                // chat sigue su camino (muestra la tarjeta; el rechazo llega al aprobarla).
+                if (IsAgentReadOnly() && !_chatTurnActive)
+                {
+                    Log.Info("[GxBrain] apply_plan con solo lectura: se guía o se revisa leyendo la KB.");
+                    // La guía se copia a mano: cercas sin lenguaje en la terminal.
+                    return TakePhaseNoticePrefix() + GxBrain.Core.Formatting.GxBrainBlocks.PlainCodeFences(ReadOnlyApplyText(planId, actions, confirmed));
+                }
+
+                // Plan guiado (se entregó la guía con solo lectura) y ahora sin solo lectura: lo que ya está en la KB
+                // no se vuelve a crear, y el plan se valida de nuevo aunque tuviera validación previa.
+                bool guidedPlan = IsGuidedPlan(planId);
+                if (guidedPlan)
+                {
+                    var guidedOriginal = actions;
+                    actions = DropAlreadyInKb(planId, actions, out int alreadyInKb);
+                    if (actions.Count == 0)
+                        return CompleteGuidedPlanFromKb(planId, guidedOriginal, alreadyInKb);
+                    // Lo que ya estaba en la KB cuenta como aplicado para la fase (RecordPhaseApplied es un conjunto:
+                    // no duplica); así la fase no se queda esperando objetos que el usuario hizo a mano.
+                    if (alreadyInKb > 0 && _phaseOrch != null && _phaseOrch.IsActive)
+                        RecordPhaseApplied(guidedOriginal.Where(o => !actions.Any(k => ReferenceEquals(k, o))).ToList());
+                }
+
+                sw.Restart();
+                string revalidateReason;
+                if (guidedPlan)
+                    revalidateReason = "el plan se revisó con solo lectura";
+                else if (!fromCache || !_planFreshness.TryGetValue(planId, out var freshness))
+                    revalidateReason = "no hay una validación previa registrada para este plan";
+                else if (!IsSessionAllowed())
+                    revalidateReason = "no hay sesión iniciada";
+                else
+                    revalidateReason = freshness.StaleReason(_kbWrites.Current, DateTime.UtcNow);
+
+                if (revalidateReason == null)
+                {
+                    Log.Info("[Perf] apply_plan revalidation=skipped");
+                }
+                else
+                {
+                    // Red de seguridad: nada llega a la KB sin pasar de nuevo por el DryRun. El corrector interno
+                    // (Sentinel) solo se usa si el plan era del chat; un plan de un cliente externo revalida sin
+                    // Sentinel (si el DryRun falla, se devuelve el error — el agente externo corrige).
+                    Log.Info("[Perf] apply_plan revalidation=required reason=" + revalidateReason);
+                    bool isChatPlan = !string.IsNullOrWhiteSpace(planId) && _chatPlanIds.ContainsKey(planId);
+                    var vc = ValidateAndCorrect(actions, "",
+                        allowInternalCorrection: CorrectionPolicy.AllowsInternalCorrection(
+                            isChatPlan ? CorrectionPolicy.ChatOrigin : "terminal", forAgent: false),
+                        perfOp: "apply_plan");
+                    actions = vc.Item1;
+                    if (actions.Count == 0)
+                        return Msg.PlanFailedRevalidation(_language, vc.Item2);
+                }
+                LogPerf("apply_plan", revalidateReason == null ? "skip" : "revalidate", sw);
 
                 // El DryRun de ValidateAndCorrect prueba contra un objeto temporal propio (GxBTemp_) —
                 // "ejecutable" no prueba que ESTE plan, tal cual viene, vaya a funcionar contra el objeto
@@ -230,8 +350,8 @@ namespace GxBrain.Nexus.Plugin
                 // inválido (bug real reproducido con P_FacturaLinea: terminó mostrando un diff "antes
                 // vacío" sobre un objeto inexistente y fallando al aplicar). Cortar aquí, antes de decidir
                 // nada más.
-                if (PhaseActionsMissingCreate(actions))
-                    return Msg.PlanMissingCreateForObject(_language);
+                if (FindObjectMissingCreate(actions, out var missingObject))
+                    return Msg.PlanMissingCreateForObject(_language, missingObject);
 
                 // Bug real, reproducido (P_FacturaLinea, P_CotizacionCompleta): este camino (apply_plan
                 // llamado directo por el modelo vía MCP) nunca chequeaba "plan ya aplicado" — a
@@ -266,15 +386,25 @@ namespace GxBrain.Nexus.Plugin
                     return Msg.NotAppliedYetShowPlan(_language, accion, planId);
                 }
 
+                long writesBefore = _kbWrites.Current;
                 var result = ApplyPlanCore(actions, isCreate);
+                bool applied = WasApplied(result);
 
-                if (!string.IsNullOrWhiteSpace(planId)) _validatedPlans.TryRemove(planId, out _);
+                // El plan se descarta solo si se llegó a escribir (ver ValidatedPlanRetention).
+                if (!string.IsNullOrWhiteSpace(planId)
+                    && ValidatedPlanRetention.ShouldDiscard(writesBefore, _kbWrites.Current, result.Success, applied))
+                {
+                    _validatedPlans.TryRemove(planId, out _);
+                    _planFreshness.TryRemove(planId, out _);
+                }
 
                 if (!result.Success) return Msg.NotAppliedError(_language, result.Error ?? Msg.UnknownError(_language));
                 var okText = ResultMessage(result) ?? Msg.PlanApplied(_language);
                 // Registrarlo como aplicado: sin esto, el chequeo PlanAlreadyApplied de arriba nunca
                 // detecta un reenvío posterior de este mismo plan (este camino nunca lo marcaba).
-                MarkPlanApplied(actions, okText);
+                // Un diff rechazado no cuenta como aplicado.
+                if (applied) MarkPlanApplied(actions, okText);
+                if (applied) ForgetGuidedPlan(planId);
                 var phaseState = DescribePhaseState();
                 return string.IsNullOrEmpty(phaseState) ? okText : okText + "\n\n" + phaseState;
             }
@@ -282,6 +412,12 @@ namespace GxBrain.Nexus.Plugin
             {
                 Log.Error("[GxBrain] ApplyPlanForTerminal.", ex);
                 return Msg.ErrorApplyingPlan(_language, ex.Message);
+            }
+            finally
+            {
+                System.Threading.Interlocked.Decrement(ref _applyRunning);
+                SyncReadOnlyAfterOperation();
+                LogPerf("apply_plan", "total", swTotal);
             }
         }
 
@@ -294,6 +430,8 @@ namespace GxBrain.Nexus.Plugin
             var sb = new System.Text.StringBuilder();
             sb.AppendLine(Msg.PhaseStateHeader(_language, _phaseOrch.Origin));
             sb.AppendLine(Msg.PhaseStateLine(_language, _phaseOrch.CurrentPhaseIndex, _phaseOrch.TotalPhases, phase?.Description));
+            var missingNote = DescribePendingPhaseObjects();
+            if (missingNote.Length > 0) sb.AppendLine(missingNote);
             if (phase?.ObjectNames != null && phase.ObjectNames.Count > 0)
                 sb.AppendLine(Msg.PhaseObjectsLabel(_language) + string.Join(", ", phase.ObjectNames));
             if (!string.IsNullOrWhiteSpace(phase?.Scope))
@@ -312,14 +450,14 @@ namespace GxBrain.Nexus.Plugin
         {
             try
             {
-                if (_phaseOrch != null && _phaseOrch.IsActive)
+                if (_phaseOrch != null && _phaseOrch.IsActive && !CanReplacePhasePlan())
                 {
                     return Msg.PhasePlanAlreadyRunning(_language, _phaseOrch.Origin ?? "?", _phaseOrch.CurrentPhaseIndex, _phaseOrch.TotalPhases);
                 }
 
                 string phasesJson = null;
                 try { phasesJson = (string)JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson)["phases"]; }
-                catch { /* formato inválido, se maneja abajo */ }
+                catch (Exception ex) { Log.Warn("[GxBrain] Argumentos de fases inválidos: " + ex.Message); }
 
                 if (string.IsNullOrWhiteSpace(phasesJson))
                     return Msg.NoPhasesReceived(_language);
@@ -345,7 +483,8 @@ namespace GxBrain.Nexus.Plugin
                 if (string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase))
                     _pendingChatPhasePlan = phases;
 
-                return FormatProposedPhasesText(planId, phases, auto: false, _language);
+                return FormatProposedPhasesText(planId, phases, auto: false,
+                    fromChat: string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase), _language);
             }
             catch (Exception ex)
             {
@@ -357,26 +496,25 @@ namespace GxBrain.Nexus.Plugin
         // Texto de "PARA EL USUARIO / INSTRUCCIÓN INTERNA" para un plan de fases recién propuesto —
         // compartido entre propose_phases (fases que el modelo arma él mismo) y la auto-detección de
         // validate_plan (fases que GxBrain arma solo, agrupando por objeto, sin LLM de por medio).
-        private static string FormatProposedPhasesText(string planId, System.Collections.Generic.List<PhaseDefinition> phases, bool auto, string language = "es")
+        private static string FormatProposedPhasesText(string planId, System.Collections.Generic.List<PhaseDefinition> phases, bool auto, bool fromChat, string language = "es")
         {
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("=== PARA EL USUARIO (mostrar tal cual) ===");
-            if (auto)
-                sb.AppendLine(Msg.PhasesAutoDivided(language, phases.Count));
-            else
-                sb.AppendLine(Msg.PhasesPlanOf(language, phases.Count));
+            var body = new System.Text.StringBuilder();
             foreach (var p in phases.OrderBy(p => p.Number))
             {
-                sb.AppendLine($"{p.Number}. {p.Description}" +
+                body.AppendLine($"{p.Number}. {p.Description}" +
                     (p.ObjectNames != null && p.ObjectNames.Count > 0 ? $" [{string.Join(", ", p.ObjectNames)}]" : ""));
             }
+            body.AppendLine();
+            body.Append("planId: " + planId);
+            sb.AppendLine(PlanBlock(
+                auto ? Msg.PhasesAutoDivided(language, CountObjects(phases), phases.Count) : Msg.PhasesPlanOf(language, phases.Count), body.ToString(), fromChat));
             sb.AppendLine();
-            sb.AppendLine("planId: " + planId);
-            sb.AppendLine();
-            sb.AppendLine(Msg.ApprovePhasePlanQuestion(language));
+            sb.AppendLine(GxBrain.Core.Formatting.GxBrainBlocks.Question(Msg.ApprovePhasePlanQuestion(language)));
             sb.AppendLine();
             sb.AppendLine("=== INSTRUCCIÓN INTERNA — NO MOSTRAR AL USUARIO NUNCA ===");
-            sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, sin resumir ni parafrasear, sin aplicar tono/personaje dentro de ella. " +
+            sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, sin resumir ni parafrasear; " + Msg.ToneOutsideUserSection + (fromChat ? "" : "; " + Msg.UserSectionLanguage) + ". " +
                            "Si el usuario aprueba, llama confirm_phases con planId=\"" + planId + "\". " +
                            "Tras confirmar, trabaja SOLO los objetos de la fase 1 (validate_plan/apply_plan como siempre — " +
                            "si se vuelve a mandar el plan completo, GxBrain filtra solo por los objetos de la fase actual); " +
@@ -392,27 +530,33 @@ namespace GxBrain.Nexus.Plugin
         // mostrar qué código se va a escribir.
         private string FormatAutoPhasesText(string planId, System.Collections.Generic.List<PhaseDefinition> phases,
             System.Collections.Generic.Dictionary<(string objType, string objName), System.Collections.Generic.List<ToolCallEntry>> byObject,
-            string language = "es")
+            string fkNote, string callerOrigin, string language = "es")
         {
+            bool fromChat = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("=== PARA EL USUARIO (mostrar tal cual) ===");
-            sb.AppendLine(Msg.PhasesAutoDivided(language, phases.Count));
-            sb.AppendLine();
+            var body = new System.Text.StringBuilder();
             foreach (var p in phases.OrderBy(p => p.Number))
             {
-                sb.AppendLine($"── Fase {p.Number}: {p.Description} ──");
-                var objName = p.ObjectNames != null && p.ObjectNames.Count > 0 ? p.ObjectNames[0] : null;
-                var group = byObject.FirstOrDefault(kv => string.Equals(kv.Key.objName, objName, StringComparison.OrdinalIgnoreCase)).Value;
-                if (group != null && group.Count > 0)
-                    sb.AppendLine(BuildCleanPlanExplanation(group));
-                sb.AppendLine();
+                body.AppendLine($"── Fase {p.Number}: {p.Description} ──");
+                var group = PhasePlanner.OrderGroupsBeforeUse(byObject
+                    .Where(kv => p.ObjectNames.Exists(n => string.Equals(kv.Key.objName, n, StringComparison.OrdinalIgnoreCase)))
+                    .SelectMany(kv => kv.Value).ToList());
+                if (group.Count > 0)
+                    body.AppendLine(BuildCleanPlanExplanation(group, validatedWithDryRun: false, fencedCode: fromChat));
+                body.AppendLine();
             }
-            sb.AppendLine("planId: " + planId);
+            if (fkNote.Length > 0) { body.AppendLine(fkNote); body.AppendLine(); }
+            body.Append("planId: " + planId);
+            sb.AppendLine(PlanBlock(Msg.PhasesAutoDivided(language, CountObjects(phases), phases.Count), body.ToString(), fromChat));
             sb.AppendLine();
-            sb.AppendLine(Msg.ApprovePhasePlanQuestion(language));
+            sb.AppendLine(GxBrain.Core.Formatting.GxBrainBlocks.Question(Msg.ApprovePhasePlanQuestion(language)));
             sb.AppendLine();
             sb.AppendLine("=== INSTRUCCIÓN INTERNA — NO MOSTRAR AL USUARIO NUNCA ===");
-            sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, INCLUYENDO todos los bloques ```genexus completos de cada fase tal cual — NO los resumas, NO los reemplaces por una tabla ni una descripción corta, NO apliques tono/personaje dentro de esa sección (el tono va solo en tu saludo o pregunta final, fuera del plan y del código). " +
+            sb.AppendLine("Copia TEXTUALMENTE la sección 'PARA EL USUARIO' de arriba, carácter por carácter, " +
+                           (fromChat ? "INCLUYENDO todos los bloques ```genexus completos de cada fase tal cual"
+                                     : "INCLUYENDO el bloque PLAN completo dentro de su cerca ```, con el ┃ de cada línea (también las de código)") +
+                           " — NO los resumas, NO los reemplaces por una tabla ni una descripción corta, " + Msg.ToneOutsideUserSection + (fromChat ? "" : "; " + Msg.UserSectionLanguage) + ". " +
                            "Si el usuario aprueba, llama confirm_phases con planId=\"" + planId + "\". " +
                            "Tras confirmar, trabaja SOLO los objetos de la fase 1 (validate_plan/apply_plan como siempre — " +
                            "si se vuelve a mandar el plan completo, GxBrain filtra solo por los objetos de la fase actual); " +
@@ -421,30 +565,67 @@ namespace GxBrain.Nexus.Plugin
             return sb.ToString();
         }
 
-        // Agrupa 'actions' por objeto (mismo criterio que GroupActionsByObject) y arma una PhaseDefinition
-        // por objeto, en el orden en que aparecen. Equivalente determinístico, sin LLM, del criterio "2+
+        // El chat interpreta las cercas genexus del cuerpo; la terminal recibe el bloque entero en una sola cerca.
+        private static string PlanBlock(string title, string body, bool fromChat)
+            => fromChat
+                ? GxBrain.Core.Formatting.GxBrainBlocks.Answer(title, body)
+                : GxBrain.Core.Formatting.GxBrainBlocks.AnswerForTerminal(title, body);
+
+        // Objetos distintos que abarcan las fases.
+        private static int CountObjects(System.Collections.Generic.List<PhaseDefinition> phases)
+            => phases.SelectMany(p => p.ObjectNames ?? Enumerable.Empty<string>())
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+        // Agrupa 'actions' por objeto (mismo criterio que GroupActionsByObject) y arma las PhaseDefinition
+        // ordenadas por dependencias (ver PhasePlanner). Equivalente determinístico, sin LLM, del criterio "2+
         // objetos" que PhaseDetector.ShouldUsePhases aplica en el Chat sobre el texto del prompt — aquí se
         // aplica sobre las acciones del plan, porque en Terminal no hay un prompt de texto que interceptar.
         private static System.Collections.Generic.List<PhaseDefinition> BuildPhasesFromActions(
             System.Collections.Generic.List<ToolCallEntry> actions, string language = "es")
         {
-            var groups = GroupActionsByObject(actions);
+            var groups = GroupActionsByPhaseObject(actions)
+                .Where(kv => !string.IsNullOrEmpty(kv.Key.objName))
+                .Select(kv => (kv.Key.objType, kv.Key.objName, kv.Value)).ToList();
             var phases = new System.Collections.Generic.List<PhaseDefinition>();
-            int n = 1;
-            foreach (var kv in groups)
+            foreach (var unit in PhasePlanner.Build(groups))
             {
-                var objName = kv.Key.objName;
-                var objType = kv.Key.objType;
-                if (string.IsNullOrEmpty(objName)) continue;
+                var names = unit.Objects.Select(o => o.Name).ToList();
+                var types = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var o in unit.Objects)
+                    if (!string.IsNullOrEmpty(o.Type) && !types.ContainsKey(o.Name)) types[o.Name] = o.Type;
+                var joined = string.Join(", ", names);
                 phases.Add(new PhaseDefinition
                 {
-                    Number      = n++,
-                    Description = Msg.ApplyChangesOf(language, objName, objType),
-                    ObjectNames = new System.Collections.Generic.List<string> { objName },
-                    Scope       = Msg.OnlyObject(language, objName)
+                    Number      = phases.Count + 1,
+                    Description = Msg.ApplyChangesOf(language, joined, unit.Objects.Count == 1 ? unit.Objects[0].Type : ""),
+                    ObjectNames = names,
+                    ObjectTypes = types,
+                    Scope       = Msg.OnlyObject(language, joined)
                 });
             }
             return phases;
+        }
+
+        // Igual que GroupActionsByObject, pero las acciones sobre un atributo que el plan crea (p. ej.
+        // Autonumber en la clave de una Transaction nueva) quedan en el grupo de su transacción: no son un
+        // objeto aparte ni otra fase. Sin esto, cada transacción con su clave autonumérica se partía en dos.
+        private static System.Collections.Generic.Dictionary<(string objType, string objName), System.Collections.Generic.List<ToolCallEntry>> GroupActionsByPhaseObject(
+            System.Collections.Generic.List<ToolCallEntry> actions)
+        {
+            var groups = GroupActionsByObject(actions);
+            var owners = ActionTarget.AttributeOwnersInPlan(actions);
+            foreach (var key in groups.Keys.ToList())
+            {
+                if (!string.Equals(key.objType, ActionTarget.AttributeType, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!owners.TryGetValue(key.objName ?? "", out var owner) || owner == null) continue;
+                var target = groups.Keys.FirstOrDefault(k =>
+                    !string.Equals(k.objType, ActionTarget.AttributeType, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(k.objName, owner, StringComparison.OrdinalIgnoreCase));
+                if (target.objName == null) continue;
+                groups[target].AddRange(groups[key]);
+                groups.Remove(key);
+            }
+            return groups;
         }
 
         // Backstop determinístico para DecomposeIntoPhases: el modelo recibe la instrucción "máximo
@@ -504,20 +685,32 @@ namespace GxBrain.Nexus.Plugin
             {
                 string planId = null;
                 try { planId = (string)JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson)["planId"]; }
-                catch { /* sin planId */ }
+                catch (Exception ex) { Log.Warn("[GxBrain] Argumentos sin planId legible: " + ex.Message); }
 
                 if (string.IsNullOrWhiteSpace(planId) || !_proposedPhasePlans.TryRemove(planId, out var phases))
                     return Msg.PlanIdNotFound(_language);
 
                 if (_phaseOrch == null) return Msg.PhaseOrchestratorNotInitialized(_language);
                 if (_phaseOrch.IsActive)
-                    return Msg.PhasePlanAlreadyRunningSimple(_language);
+                {
+                    if (!CanReplacePhasePlan())
+                        return Msg.PhasePlanAlreadyRunningSimple(_language);
+                    // La fase en curso no aplicó nada: se descarta ese plan (lo ya aplicado se conserva).
+                    Log.Info("[GxBrain/Phase] Se reemplaza el plan de fases en curso, sin cambios en su fase actual.");
+                    var replaced = _phaseOrch.AllPhases; // capturar ANTES de Abort()
+                    _phaseOrch.Abort();
+                    ReleaseAgentsForAllPhases(replaced);
+                }
 
                 // Sin header (config vieja / cliente MCP que no lo manda): "terminal" — mismo
                 // comportamiento conservador que había antes de identificar el origen real.
                 var origin = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase)
                     ? "chat" : "terminal";
+                WireReadOnlyToPhases();
                 _phaseOrch.StartPhases(phases, origin: origin);
+                ResetRevealTracking();
+                // No se vacía _createdInRequest: un mismo pedido puede confirmar varios planes de fases
+                // seguidos, y lo creado en uno sigue siendo nuevo para los siguientes (sin diff).
 
                 var planObjKeys = phases
                     .Where(p => p?.ObjectNames != null)
@@ -573,11 +766,21 @@ namespace GxBrain.Nexus.Plugin
                 // Capturar ANTES de RollbackAllPhases (que vacía el estado interno): fix 2026-07-24, este
                 // punto no liberaba NINGÚN agente pospuesto — quedaban encolados para siempre tras
                 // cancelar el plan desde Terminal.
+                // Con solo lectura, si GxBrain aplicó algo que se pueda deshacer, no se deshace nada: el plan y ese
+                // estado se conservan. Si no aplicó nada, el plan se cancela (lo hecho a mano queda en la KB).
+                bool readOnly = IsAgentReadOnly();
+                if (readOnly && _phaseOrch.UndoableOperations > 0)
+                    return Mcp.Execution.ReadOnlyTexts.AbortBlocked(_language, _phaseOrch.AppliedSummaries);
                 var allPhasesSnapshot = _phaseOrch.AllPhases;
-                var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper);
+                var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper, out var pending);
+                _createdInRequest.Clear();
                 ReleaseAgentsForAllPhases(allPhasesSnapshot);
                 DispatchDeferredAgentsFromCoordinator();
-                return Msg.PhasesReverted(_language, reverted);
+                if (readOnly && pending.Count == 0)
+                    return Mcp.Execution.ReadOnlyTexts.PhasesCancelledByHand(_language);
+                return pending.Count == 0
+                    ? Msg.PhasesReverted(_language, reverted)
+                    : Msg.PhasesRevertedPartial(_language, reverted, string.Join("; ", pending));
             }
             catch (Exception ex)
             {
@@ -610,6 +813,10 @@ namespace GxBrain.Nexus.Plugin
                            string.Join("\n", denied.Select(v => "- " + (v.action?.Tool ?? "(sin tool)") + ": " + v.decision.Reason)) +
                            "\nCorrige el plan: solo tools de la lista permitida y solo sobre el objeto " + ctx.ObjectType + ":" + ctx.ObjectName + ".";
                 }
+                // Solo lectura: validar escribe temporales en la KB.
+                if (IsAgentReadOnly())
+                    return Msg.ReadOnlyModeActive(_language) + " El plan no se valida ni se aplica ahora. " +
+                           "Incluye sus acciones tal cual en 'actions' de tu respuesta final: quedan como propuesta pendiente.";
                 return ValidatePlanCore(argsJson, callerOrigin, forAgent: true);
             }
             catch (Exception ex)

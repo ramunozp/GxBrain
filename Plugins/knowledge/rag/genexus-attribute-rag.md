@@ -25,18 +25,16 @@ GeneXus abstrae la correspondencia entre atributos y columnas de base de datos:
 
 ### Por Origen
 
-1. **Atributos Base**: Definidos explícitamente por el desarrollador
+1. **Atributos Base**: Definidos explícitamente por el desarrollador, con tipo de dato
    ```geneexus
-   Attribute ClienteNombre (100)
+   Transaction Cliente
+   {
+       ClienteId*      [ DataType = 'Numeric(10.0)', Autonumber = 'True' ]
+       ClienteNombre!  [ DataType = 'VarChar(100)' ]
+   }
    ```
 
-2. **Atributos Derivados**: Calculados a partir de otros atributos
-   ```geneexus
-   Attribute Edad (Numeric)  // Calculado desde FechaNacimiento
-   ```
-
-3. **Atributos de Sistema**: Creados automáticamente por GeneXus
-   - GxId, GxTimestamp, GxUser
+2. **Atributos Derivados (fórmula)**: Calculados a partir de otros atributos; no se guardan salvo con `Redundant`. Ver «Fórmula de atributo» más abajo.
 
 ### Por Uso
 
@@ -62,7 +60,7 @@ La distinción entre atributos y variables es fundamental en GeneXus:
 ## Llaves primarias (PK) y foráneas (FK)
 
 ### PK — Primary Key
-En una Transaction, la PK se marca con `*` en el atributo:
+En la estructura de una Transaction, la clave se marca con `*` (una o más, al inicio del nivel). Toda Transaction necesita al menos una clave.
 ```
 Transaction Cliente
     ClienteId *           // ← PK
@@ -70,30 +68,53 @@ Transaction Cliente
     ClienteActivo
 ```
 
-Atributos compuestos (PK de múltiples columnas):
+Con las tools de GxBrain, `create_object` crea sola la clave `<Transaction>Id` (marcada como clave). No agregues otra clave: para ajustar tipo o descripción de la clave existente, usa `add_transaction_attribute` con `isPrimaryKey: true` sobre el mismo nombre.
+
+La clave compuesta (varias `*`) existe en GeneXus, pero conviene evitarla cuando sea posible, y no uses una FK como parte de la clave compuesta:
 ```
-Transaction Entrega
-    EntrId *              // PK compuesta
-    EmpresaTenantId *     // PK compuesta
-    EntrDireccion
+Transaction Inscripcion
+    AlumnoId *            // PK compuesta
+    CursoId *             // PK compuesta
+    InscripcionFecha
 ```
+
+`Autonumber = 'True'` solo aplica a la clave de primer nivel de tipo `Numeric(X.0)`. En subniveles la numeración se hace con la regla `Serial`.
 
 ### FK — Foreign Key
 GeneXus infiere la FK por **convención de nombres**: si un atributo se llama igual que la PK de otra Transaction, automáticamente es FK:
 ```
 Transaction Venta
     VentaId *
-    ClienteId             // FK → Transaction Cliente (porque ClienteId es PK de Cliente)
+    ClienteId []          // FK → Transaction Cliente (porque ClienteId es PK de Cliente)
     VentaFecha
     VentaTotal
 ```
+Con `[]` la FK hereda el tipo de la PK referenciada; no se le pone `DataType`.
 
 ### Nullable
-Por defecto, los atributos de Transaction **no son nullable** (NOT NULL en BD). Para permitir nulos, usar la regla `NullAllowed`:
+Un atributo se declara nullable con `?` en la estructura. Sin `?` no admite nulos (NOT NULL en BD). La clave (PK) nunca es nullable.
 ```
-Rules
-    NullAllowed(VentaTotal);  // VentaTotal ahora acepta NULL en BD
+Transaction Usuario
+    UsuarioId*
+    UsuarioNombre!
+    UsuarioTelefono?      // admite NULL en BD
 ```
+Con las tools: `add_transaction_attribute` con `isNullable: true` (por defecto `false`).
+
+### Fórmula de atributo
+Un atributo con `Formula` es virtual: se calcula al leerlo, es de solo lectura y no se guarda en BD salvo que tenga `Redundant = 'True'`. No se le puede asignar valor ni usar una regla `Assign` sobre el mismo atributo.
+```
+Transaction Factura
+    FacturaId*              [ DataType = 'Numeric(10.0)' ]
+    FacturaPrecio           [ DataType = 'Numeric(10.2)' ]
+    FacturaImpuesto         [ DataType = 'Numeric(3.2)' ]
+    FacturaTotal
+    [
+        DataType = 'Numeric(10.2)',
+        Formula = 'FacturaPrecio * (1 + FacturaImpuesto / 100)'
+    ]
+```
+Con las tools: `update_object_property` con `propertyName: "Formula"`.
 
 ## Integración con el Stack de BD
 

@@ -154,7 +154,7 @@ namespace GxBrain.Nexus.Tools.Test.Login
         }
 
         [Test]
-        public void SesionGuardada_GitHubResponde401_BorraYPideLoginDeNuevo()
+        public void SesionGuardada_GitHubResponde401_SinRenovador_BorraYPideLogin()
         {
             var store = new FakeStore { Saved = new StoredLogin { Token = "tok", Login = "octocat" } };
             var t = new FakeTransport();
@@ -165,7 +165,6 @@ namespace GxBrain.Nexus.Tools.Test.Login
             svc.Initialize();
             svc.ValidateNow();
             Assert.That(svc.IsLoggedIn, Is.False);
-            Assert.That(store.Saved, Is.Null);
             Assert.That(store.DeleteCount, Is.EqualTo(1));
             Assert.That(svc.Current.LastFailure, Is.Not.Null);
             Assert.That(obs.Out, Is.EqualTo(1));

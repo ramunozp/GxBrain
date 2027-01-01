@@ -217,7 +217,7 @@ C:\GeneXus\18U14\Packages\GxBrain\
 
 ### 2.2 Smoke test — Plan sin comentarios (regresion)
 
-1. Abrir GeneXus con la KB de prueba (`D:\Trabajo\Fuentes\GX\18\U14\perueba2`)
+1. Abrir GeneXus con la KB de prueba
 2. En el chat de GxBrain, enviar:
    ```
    modifica P_Utilidad para que redondee el precio final a 2 decimales

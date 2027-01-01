@@ -57,7 +57,12 @@ namespace GxBrain.Cortex.Test.Context
             var loader = new KnowledgeLoader("C:\\no\\existe\\path");
             Assert.That(loader.HasKnowledge, Is.False);
             Assert.That(loader.GetUniversalRag(), Is.Null);
+#if GX16
+            // GX16: el aviso de versión se entrega siempre, aunque no haya conocimiento cargado.
+            Assert.That(loader.GetUniversalSkills(), Is.EqualTo(GxVersionKnowledge.Gx16Notice));
+#else
             Assert.That(loader.GetUniversalSkills(), Is.Null);
+#endif
         }
 
         [Test]

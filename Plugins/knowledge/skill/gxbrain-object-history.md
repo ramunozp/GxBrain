@@ -42,4 +42,4 @@ Si `historyCount` es 0: informar al usuario que no se encontraron cambios regist
 | R1 | Nunca confundir historial de KB (cambios de objeto) con historial de sesión (chat) |
 | R2 | Si el usuario pregunta por "historial de conversación": usar `get_recent_history`, no esta tool |
 | R3 | Si historyCount=0: informar, no inventar entradas |
-| R4 | El campo `entryId` del historial es el `versionId` a usar en `get_object_version` |
+| R4 | Para `get_object_version` usa el campo `versionId` de la entrada. `entryId` es el identificador de la entrada del historial y no sirve para esa tool |

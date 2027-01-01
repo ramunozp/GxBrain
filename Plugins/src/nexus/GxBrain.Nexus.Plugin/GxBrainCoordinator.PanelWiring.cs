@@ -153,10 +153,6 @@ namespace GxBrain.Nexus.Plugin
                         case "cancelPlan":
                             // El usuario descartó el plan (botón ✗ Cancelar) — deja de estar pendiente,
                             // así un pedido nuevo no queda bloqueado esperando una tarjeta que ya no importa.
-                            // Antes de limpiar: si esta validación había comprometido alguna dependencia
-                            // real contra la KB (ver DryRunEngine), revertirla — un plan rechazado no debe
-                            // dejar nada real a medias (pedido explícito del usuario, 2026-07-19).
-                            RollbackPendingRealDependencyCommits();
                             // Punto de resolución de plan (D2/C7): el usuario canceló — capturar los
                             // objetos afectados ANTES de limpiar, para poder re-despachar cualquier
                             // agente pospuesto que esperaba a este plan puntual.
@@ -296,10 +292,25 @@ namespace GxBrain.Nexus.Plugin
                             var newSessionAllPhases = _phaseOrch?.AllPhases;
                             if (_phaseOrch != null && _phaseOrch.IsActive)
                             {
-                                var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper);
-                                Log.Warn($"[GxBrain] Nueva sesión pedida con fase activa — abortada. Revertidas {reverted} fase(s).");
+                                // En segundo plano: el rollback espera a la acción en curso y este es el
+                                // hilo de UI. Los agentes pospuestos se liberan recién cuando termina.
+                                var abortedPhases = newSessionAllPhases;
+                                newSessionAllPhases = null;
+                                System.Threading.Tasks.Task.Run(() =>
+                                {
+                                    try
+                                    {
+                                        var reverted = _phaseOrch.RollbackAllPhases(_session, _toolsWrapper, out var pending);
+                                        _createdInRequest.Clear(); // igual que abort_phases: lo revertido ya no es "creado en este pedido"
+                                        Log.Warn($"[GxBrain] Nueva sesión pedida con fase activa — abortada. Revertidas {reverted} operación(es), {pending.Count} sin deshacer.");
+                                        if (pending.Count > 0)
+                                            PostFirst(Msg.PhasesRevertedPartial(_language, reverted, string.Join("; ", pending)));
+                                        ReleaseAgentsForAllPhases(abortedPhases);
+                                        DispatchDeferredAgentsFromCoordinator();
+                                    }
+                                    catch (Exception ex) { Log.Error("[GxBrain] Nueva sesión: rollback de fases.", ex); }
+                                });
                             }
-                            RollbackPendingRealDependencyCommits();
                             // Punto de resolución de plan (D2/C7): "Nueva sesión" abandona cualquier plan
                             // pendiente y cualquier fase activa — capturar objetos ANTES de limpiar.
                             var newSessionPending = GetPendingPlan();
@@ -473,6 +484,7 @@ namespace GxBrain.Nexus.Plugin
                     var customKnowledgePath = Path.Combine(baseDir, "web", "GxBrain");
                     var patternReader = new UiPatternInfoReader(new KbPatternInfoReader(), ui);
                     _ctxSvc = new ContextService(reader, store, this, content, knowledgePath, customKnowledgePath, patternReader); // 'this' = IContextProgress
+                    _ctxSvc.PlatformDescriber = GxBrain.Nexus.Tools.Context.PlatformContext.DescribeCurrentKb; // plataforma de la KB para "panel"
 
                     var result = _ctxSvc.Build(_language);
                     _summary = BuildSummary(result, _language);
@@ -588,8 +600,8 @@ namespace GxBrain.Nexus.Plugin
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
-                var name = a.Parameters.TryGetValue("objectName", out var n) ? n?.ToString() ?? "" : "";
-                var type = a.Parameters.TryGetValue("objectType", out var t) ? t?.ToString() ?? "" : "";
+                var name = ActionTarget.NameOf(a) ?? "";
+                var type = ActionTarget.TypeOf(a) ?? "";
                 var key = name + "|" + type;
                 if (!groups.ContainsKey(key))
                     groups[key] = new System.Collections.Generic.List<ToolCallEntry>();
@@ -678,7 +690,9 @@ namespace GxBrain.Nexus.Plugin
                     else if (tool == "add_transaction_attribute")
                     {
                         var at = a.Parameters.TryGetValue("attributeName", out var ato) ? ato?.ToString() : "?";
-                        bullets.Add("Atributo " + at + " agregado");
+                        var auto = a.Parameters.TryGetValue("autonumber", out var au)
+                            && string.Equals(au?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+                        bullets.Add("Atributo " + at + " agregado" + (auto ? " (autonumérico)" : ""));
                     }
                     else if (tool == "add_transaction_level")
                     {
@@ -693,7 +707,7 @@ namespace GxBrain.Nexus.Plugin
                     else if (tool == "update_object_property")
                     {
                         var pn = a.Parameters.TryGetValue("propertyName", out var pno) ? pno?.ToString() : "?";
-                        bullets.Add("Propiedad " + pn + " actualizada");
+                        bullets.Add("Propiedad " + GxBrain.Core.Guided.GuidedPropertyNames.Display(pn) + " actualizada");
                     }
                     else if (tool == "set_webform_content")
                     {

@@ -40,7 +40,10 @@ namespace GxBrain.Nexus.Tools.Login
             return info;
         }
 
-        /// <summary>Respuesta de /login/oauth/access_token durante el polling.</summary>
+        /// <summary>
+        /// Respuesta de /login/oauth/access_token: sirve para el polling del device flow y para la renovación
+        /// con refresh_token (mismo formato; error 'bad_refresh_token' si el refresh ya no sirve).
+        /// </summary>
         public static DevicePollResult ParsePoll(string body)
         {
             JObject j;
@@ -49,7 +52,13 @@ namespace GxBrain.Nexus.Tools.Login
 
             var token = (string)j["access_token"];
             if (!string.IsNullOrEmpty(token))
-                return new DevicePollResult { Kind = DevicePollKind.Success, AccessToken = token };
+                return new DevicePollResult
+                {
+                    Kind = DevicePollKind.Success,
+                    AccessToken = token,
+                    RefreshToken = (string)j["refresh_token"],
+                    AccessExpiresInSeconds = ToInt(j["expires_in"], 0)
+                };
 
             var code = (string)j["error"] ?? "unknown";
             var desc = (string)j["error_description"];

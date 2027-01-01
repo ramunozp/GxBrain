@@ -4,6 +4,7 @@ using Artech.Genexus.Common.Objects;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 
 namespace GxBrain.Nexus.Tools.Tools.Design
 {
@@ -34,6 +35,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.DesignSystemUnavailable);
+#else
             string name       = GetString(parameters, "name");
             string source     = GetString(parameters, "source", "");
             string tokensJson  = GetString(parameters, "tokensJson");
@@ -56,7 +60,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                     ds = DesignSystem.Create(model);
                     ds.Name = name;
                 }
-                ds.Description = $"DSO importado: {source}";
+                ds.Description = $"{Import.ImporterMarkers.DsoDescriptionPrefix} {source}";
 
                 var stylesPart = ds.Parts.Get<DesignStylesPart>();
                 var tokensPart = ds.Parts.Get<DesignTokensPart>();
@@ -67,6 +71,15 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 stylesPart.Source = DesignSystemSource.BuildStyles(name, null, tokens.IconCssUrl, tokens.FontImportUrl);
 
                 ds.Save();
+
+                var saved = Reread(model, ds);
+                var diff = new ReadBackDiff()
+                    .Note(ReadBackText.Missing("tokens", tokensPart.Source, saved.Parts.Get<DesignTokensPart>()?.Source))
+                    .Note(ReadBackText.Missing("estilos", stylesPart.Source, saved.Parts.Get<DesignStylesPart>()?.Source))
+                    .Result;
+                if (diff != null)
+                    // En un DSO existente no se guardó el contenido previo: solo se borra el recién creado.
+                    return ReadBackFailed($"el DSO '{name}'", diff, updated ? (Action)null : () => ds.Delete());
 
                 // Manifiesto + doc (descubrible por el LLM)
                 var manifest = DesignManifest.Build(name, source, "UnanimoWeb", tokens);
@@ -82,8 +95,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
             catch (Exception ex)
             {
                 Log.Error($"Error en create_design (DSO) '{name}'. Intentado: source='{source}' tokensJson:\n{AttemptPreview(tokensJson)}", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"crear el DSO '{name}'", ex));
             }
+#endif
         }
     }
 }

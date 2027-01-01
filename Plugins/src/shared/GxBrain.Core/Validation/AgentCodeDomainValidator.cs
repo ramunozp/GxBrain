@@ -21,9 +21,9 @@ namespace GxBrain.Core.Validation
         private static readonly Regex EventOpenRegex = new Regex(
             @"^\s*Event\s+'?([A-Za-z_][\w\.]*)'?\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Límite de palabra real (no matchea 'NewValue', 'Renewal', etc.) — comando 'New'/'EndNew'.
+        // Solo el comando New/EndNew al inicio de la sentencia: "&x = new()" y ".New()" son GeneXus válido.
         private static readonly Regex NewCommandRegex = new Regex(
-            @"(?<![\w])(New|EndNew)(?![\w])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^\s*(New(?!\s*[\(=\.])|EndNew)(?!\w)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex ForEachOpenRegex = new Regex(
             @"(?<![\w])For\s+Each(?![\w])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -61,7 +61,8 @@ namespace GxBrain.Core.Validation
         /// la lista de violaciones de dominio encontradas (vacía si no hay ninguna). No toca la KB
         /// ni el SDK — análisis de texto puro.
         /// </summary>
-        public static IReadOnlyList<string> Validate(string activeContent, string objectType, string partName)
+        public static IReadOnlyList<string> Validate(string activeContent, string objectType, string partName,
+            ICollection<string> warnings = null)
         {
             var violations = new List<string>();
             if (string.IsNullOrWhiteSpace(activeContent)) return violations;
@@ -76,20 +77,18 @@ namespace GxBrain.Core.Validation
             {
                 ValidateNewInTransaction(activeLines, violations);
                 ValidateForEachInTransaction(activeLines, violations);
-                ValidateEventNames(activeLines, violations);
+                ValidateEventNames(activeLines, violations, warnings);
             }
 
             return violations;
         }
 
-        // Solo líneas ACTIVAS (ignora cualquier línea que ya sea un comentario '//') — el propósito
-        // de este validador es evaluar el código COMO SI se descomentara, nunca lo que ya está
-        // inerte.
+        // Solo código ACTIVO (sin comentarios de línea ni de bloque) — el propósito de este validador es
+        // evaluar el código COMO SI se descomentara, nunca lo que ya está inerte.
         private static List<string> GetActiveLines(string content)
         {
-            return content.Replace("\r\n", "\n").Split('\n')
-                .Where(l => !l.TrimStart().StartsWith("//"))
-                .ToList();
+            return GeneXusCodeSanitizer.Clean(content.Replace("\r\n", "\n"), blankStrings: false)
+                .Split('\n').ToList();
         }
 
         // R1: dos o más bloques 'Event NombreX' con el mismo nombre en código activo — aplica a
@@ -114,7 +113,7 @@ namespace GxBrain.Core.Validation
         {
             foreach (var line in activeLines)
             {
-                var codeOnly = StripStringLiterals(line);
+                var codeOnly = GeneXusCodeSanitizer.Clean(line);
                 if (NewCommandRegex.IsMatch(codeOnly))
                 {
                     violations.Add(
@@ -140,7 +139,7 @@ namespace GxBrain.Core.Validation
         {
             foreach (var line in activeLines)
             {
-                var codeOnly = StripStringLiterals(line);
+                var codeOnly = GeneXusCodeSanitizer.Clean(line);
                 if (!ForEachOpenRegex.IsMatch(codeOnly)) continue;
                 if (WhereOrOrderRegex.IsMatch(codeOnly))
                 {
@@ -165,7 +164,8 @@ namespace GxBrain.Core.Validation
         // (blocklist) da el mensaje más específico cuando el nombre es justamente un evento de
         // disparo de Rule mal escrito como Event (el bug original); R4b (whitelist) cubre cualquier
         // otro nombre de sistema fabricado.
-        private static void ValidateEventNames(List<string> activeLines, List<string> violations)
+        private static void ValidateEventNames(List<string> activeLines, List<string> violations,
+            ICollection<string> warnings)
         {
             foreach (var line in activeLines)
             {
@@ -194,21 +194,13 @@ namespace GxBrain.Core.Validation
 
                 if (!TransactionSystemEvents.Contains(normalized))
                 {
-                    violations.Add(
+                    // Aviso, no rechazo: la lista de eventos es propia y puede estar incompleta.
+                    warnings?.Add(
                         $"El evento '{raw}' no es un evento valido de Transaction. Eventos del sistema " +
                         "validos: Start, After Trn, Exit, TrackContext, OnMessage, Insert, Update, Delete. " +
                         $"Si querias declarar un evento propio, escribe su nombre entre comillas: Event '{raw}'.");
                 }
             }
-        }
-
-        // Elimina el contenido entre comillas simples (literales de GeneXus) para no marcar
-        // 'New'/'For Each' cuando aparecen dentro de un string (ej. Msg('Please choose New')). No
-        // maneja comillas escapadas ('' dentro de un literal) de forma perfecta — heurística
-        // aceptable, el parser real es la fuente autoritativa.
-        private static string StripStringLiterals(string line)
-        {
-            return Regex.Replace(line, "'[^']*'", "''");
         }
     }
 }

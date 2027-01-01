@@ -21,7 +21,7 @@ using GxBrain.Nexus.Plugin.Commands;
 namespace GxBrain.Nexus.Plugin
 {
     [System.Runtime.InteropServices.Guid("4D3DBF74-0B2F-451C-9170-EDBB82D37D3D")]
-    public class GxBrainPackage : AbstractPackageUI
+    public partial class GxBrainPackage : AbstractPackageUI
     {
         static GxBrainPackage()
         {
@@ -107,12 +107,14 @@ namespace GxBrain.Nexus.Plugin
             }
             catch (Exception ex) { log.Warn("[Initialize] FormClosing subscription error: " + ex.Message); }
 
+#if !GX16
             AddCommandTarget(new GxBrainCommandManager(EnsureCoordinator,
                 isOpen => SavePanelLayout(null, null, null, null, isOpen),
                 (w, h) => SavePanelLayout(w, h, null, null, null),
                 (d) => SavePanelLayout(null, null, d, null, null),
                 panel => { _currentIePanel = panel; SavePanelLayout(null, null, null, null, true); },
                 () => ParseDockLocation(LoadPanelSettings().DockLocation)));
+#endif
 
             // Auto-restore: mostrar panel automáticamente cuando cambia la KB activa
             UIServices.KB.CurrentKBChanged += OnCurrentKBChanged;
@@ -351,10 +353,12 @@ namespace GxBrain.Nexus.Plugin
 
         public override IToolWindow CreateToolWindow(Guid toolWindowId)
         {
+#if !GX16
             if (toolWindowId == GxBrainIePanel.PanelGuid)
             {
                 return CreateAndWireIePanel();
             }
+#endif
 
             return base.CreateToolWindow(toolWindowId);
         }
@@ -447,18 +451,18 @@ namespace GxBrain.Nexus.Plugin
             var log = GxLogger.For<GxBrainPackage>();
             if (_mainForm != null)
             {
-                try { _mainForm.FormClosed -= OnMainFormClosed; } catch { }
+                try { _mainForm.FormClosed -= OnMainFormClosed; } catch (Exception ex) { log.Warn("[Close] FormClosed: " + ex.Message); }
                 _mainForm = null;
             }
             if (_closeFilter != null)
             {
-                try { System.Windows.Forms.Application.RemoveMessageFilter(_closeFilter); } catch { }
+                try { System.Windows.Forms.Application.RemoveMessageFilter(_closeFilter); } catch (Exception ex) { log.Warn("[Close] RemoveMessageFilter: " + ex.Message); }
                 _closeFilter = null;
             }
             log.Info("[GxBrainPackage] Close — llamando ShutdownCoordinator.");
-            try { UIServices.KB.CurrentKBChanged -= OnCurrentKBChanged; } catch { }
-            try { UIServices.KB.KBCreated -= OnKBCreated; } catch { }
-            try { UIServices.KB.CurrentModelChanged -= OnCurrentModelChanged; } catch { }
+            try { UIServices.KB.CurrentKBChanged -= OnCurrentKBChanged; } catch (Exception ex) { log.Warn("[Close] CurrentKBChanged: " + ex.Message); }
+            try { UIServices.KB.KBCreated -= OnKBCreated; } catch (Exception ex) { log.Warn("[Close] KBCreated: " + ex.Message); }
+            try { UIServices.KB.CurrentModelChanged -= OnCurrentModelChanged; } catch (Exception ex) { log.Warn("[Close] CurrentModelChanged: " + ex.Message); }
             try { ShutdownCoordinator(); } catch (Exception ex) { log.Warn("[Close] ShutdownCoordinator error: " + ex.Message); }
             log.Info("[GxBrainPackage] Close — ANTES de base.Close() (CEF cleanup inminente).");
             NLog.LogManager.Flush();
@@ -524,6 +528,10 @@ namespace GxBrain.Nexus.Plugin
 
         private void TryAutoOpenPanelOnUi(bool forceReset = false)
         {
+#if GX16
+            // GX16: solo conexión por MCP; el panel no se abre.
+            GxLogger.For<GxBrainPackage>().Debug("[TryAutoOpenPanelOnUi] Panel deshabilitado en GeneXus 16.");
+#else
             var log = GxLogger.For<GxBrainPackage>();
             log.Info("[TryAutoOpenPanelOnUi] ENTRY forceReset=" + forceReset);
             try
@@ -572,6 +580,7 @@ namespace GxBrain.Nexus.Plugin
                 }
             }
             catch (Exception ex) { log.Warn("[TryAutoOpenPanelOnUi] " + ex.Message); }
+#endif
         }
 
         private static void SetIeEmulationMode()

@@ -5,9 +5,12 @@ using Artech.Architecture.Common.Objects;
 using Artech.Common.Diagnostics;
 using Artech.Genexus.Common.Objects;
 using Artech.Genexus.Common.Parts;
+#if !GX16
 using ApiObj = Artech.Genexus.Common.Objects.API;
+#endif
 using GxBrain.Core.CodeHunks;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
 using Newtonsoft.Json.Linq;
@@ -58,6 +61,35 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 "(no hay nada que reemplazar/eliminar). Con la part con contenido existente, el " +
                 "anchor exacto sigue siendo obligatorio en todos los casos, sin excepción.")
         );
+
+        // Escribe en la part: el estado previo es el contenido completo de la part antes del cambio.
+        protected override UndoState CaptureState(SessionContext session,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name = GetString(parameters, "objectName");
+            string type = GetString(parameters, "objectType");
+            string part = GetString(parameters, "partName");
+
+            var model = GetCurrentModel();
+            var obj = model == null ? null : FindObject(model, name, type);
+            if (obj == null) return null;
+            var typeName = string.IsNullOrWhiteSpace(type) ? obj.TypeDescriptor?.Name ?? obj.Type.ToString() : type;
+            if (ResolvePart(obj, part, typeName, name, out var previous, out _) != null) return null;
+
+            return new UndoState(() =>
+            {
+                var current = FindObject(GetCurrentModel(), name, typeName);
+                if (current == null) return ToolResult.Fail($"Objeto '{name}' no encontrado: no se repuso '{part}'.");
+                var error = ResolvePart(current, part, typeName, name, out var now, out var writeBack);
+                if (error != null) return error;
+                if (string.Equals(now, previous, StringComparison.Ordinal))
+                    return ToolResult.Ok(new { objectName = name, partName = part, restored = false });
+
+                writeBack(previous ?? string.Empty);
+                current.Save();
+                return ToolResult.Ok(new { objectName = name, partName = part, restored = true });
+            });
+        }
 
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
@@ -133,6 +165,12 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
 
                 writeBack(newContent);
                 obj.Save();
+                var readError = ResolvePart(Reread(model, obj), part, type, name, out var savedContent, out _);
+                if (readError != null) return readError;
+                var diff = ReadBackText.Missing(part, newContent, savedContent);
+                if (diff != null)
+                    return ReadBackFailed($"la propuesta en '{type}:{name}' ({part})", diff,
+                        () => { writeBack(currentContent ?? string.Empty); obj.Save(); });
                 return ToolResult.Ok(new { objectName = name, partName = part, hunksApplied = hunks.Count - duplicateCount, duplicates = duplicateCount });
             }
             catch (Exception ex)

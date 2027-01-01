@@ -14,7 +14,8 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
 
         public override string Description =>
             "Obtiene los niveles (jerarquía) de una Transaction. " +
-            "Retorna cada nivel con nombre de tabla y cantidad de atributos.";
+            "Retorna cada nivel con nombre de tabla y cantidad de atributos. attributeCount incluye los inferidos " +
+            "(no son columnas); inferredAttributeCount dice cuántos (null si el nivel no tiene tabla).";
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName", "string", "Nombre de la Transaction"),
@@ -47,7 +48,10 @@ namespace GxBrain.Nexus.Tools.Tools.Transaction
                         levelIndex      = idx,
                         levelName       = lvl.Name,
                         associatedTable = lvl.AssociatedTable?.Name,
-                        attributeCount  = lvl.Structure.GetAttributes().Count()
+                        attributeCount  = lvl.Attributes.Count,
+                        inferredAttributeCount = lvl.AssociatedTable == null
+                            ? (int?)null
+                            : lvl.Attributes.Count(a => a.IsInferred)
                     })
                     .ToList();
 

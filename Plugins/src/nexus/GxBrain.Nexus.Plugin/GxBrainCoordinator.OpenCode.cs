@@ -55,16 +55,23 @@ namespace GxBrain.Nexus.Plugin
             // Login con GitHub (una sola vez por usuario de Windows, independiente de la KB): el servicio carga la
             // credencial guardada y la valida con GitHub en segundo plano; tools MCP y panel comparten esta instancia.
             EnsureLoginService();
-            _toolsWrapper = new GxToolsWrapper(new ToolRegistry(_recycleBin, _memory, _login));
+            // Solo lectura: el envoltorio rechaza toda tool fuera de ReadOnlyToolPolicy (única regla de la KB).
+            _toolsWrapper = new GxToolsWrapper(WithRollbackProbe(new ToolRegistry(_recycleBin, _memory, _login)), _kbWrites, () => IsAgentReadOnly());
             // _phaseRollback: MISMO RollbackManager que usa PhaseOrchestrator — antes ExecutionEngine
             // armaba uno propio y local, desconectado del que arma "deshacer todas las fases" (bug real,
             // catastrófico: "se revirtieron N fases" no revertía nada). Ver comentario en ExecutionEngine.cs.
-            _execEngine   = new ExecutionEngine(_toolsWrapper, _phaseRollback, () => IsSessionAllowed());
+            // El hilo de UI no espera el candado de escritura indefinidamente (aprobar un diff ejecuta ahí).
+            _execEngine   = new ExecutionEngine(_toolsWrapper, _phaseRollback, () => IsSessionAllowed(),
+                () => System.Threading.Thread.CurrentThread.ManagedThreadId == GxBrainPackage.UiThreadId);
+            // Cada escritura (chat, terminal o agente) deja abierto su módulo/carpeta mientras avanza.
+            _execEngine.ActionApplied = RevealWhileExecuting;
             _dryRun       = new DryRunEngine(_toolsWrapper)
             {
                 // Límite de nombres de la KB activa (leído del modelo en cada llamada) para que los
                 // temporales del DryRun nunca superen SignificantXNameLength.
-                NameLimitProvider = Nexus.Tools.Tools.Base.KbToolBase.GetKbNameLimit
+                NameLimitProvider = Nexus.Tools.Tools.Base.KbToolBase.GetKbNameLimit,
+                // Interruptor validacionConDeshacer (apagado por defecto): probar y deshacer.
+                AlternativeValidator = ValidateWithRollback
             };
             _diffBuilder  = new DiffBuilder(_toolsWrapper);
             _phaseOrch    = new PhaseOrchestrator(_phaseRollback);
@@ -82,6 +89,11 @@ namespace GxBrain.Nexus.Plugin
                 // Servidor compartido = solo chat/terminal: sin contexto de agente (agentContext = null). Los agentes
                 // autónomos usan SIEMPRE su servidor dedicado por corrida (RunAgentCore), que sí lleva política (issue #5).
                 // Ya no se infiere "es agente" por _chatTurnActive: el chat nunca es agente.
+                server.SetSettingsHandler(CreateTerminalSettingsHandler()); // GET/POST /settings para GxBrain.Connect
+                server.SetToneReminder(() => GxBrain.Core.Tones.ToneReminder.For(_toneId, _language));
+                server.SetNewRequestHandler(OnContextNewRequest);
+                server.SetContextNoticeProvider(TakeReadOnlyNotice);
+                server.SetUpdateService(_updates); // GET/POST /update y aviso de versión nueva
                 server.Start(_session, mcpPort);
                 _mcpServer = server; // solo si Start no tiró (bind OK)
             }
@@ -93,8 +105,11 @@ namespace GxBrain.Nexus.Plugin
             {
                 if (_llmClient == null)
                 {
+#if !GX16
                     // Crear el serve del Sentinel PRIMERO: el SentinelSvc lo necesita y debe
                     // recibir un cliente LLM no-nulo. La creación es lazy (solo arranca al usarse).
+                    // GX16: no se arma — no hay chat interno, el único conductor es el cliente externo,
+                    // que corrige por su cuenta (ver CorrectionPolicy). _sentinel queda null.
                     if (_sentinelLlmClient == null)
                     {
                         int sentinelServePort = ResolvePreferredPort(ComputeSentinelServePort(gxBrainDir));
@@ -105,8 +120,16 @@ namespace GxBrain.Nexus.Plugin
                         _sentinelLlmClient = client;
                         _sentinelServeRunner = runner;
                     }
+#endif
 
                     EnsureOpencodeConfig(gxBrainDir, chatConfigDir, mcpPort);
+#if GX16
+                    // GX16: sin chat interno. El único conductor es el cliente externo (Claude Code, opencode
+                    // TUI u otro), que razona con su propio modelo: no se arma ningún motor opencode (ni se
+                    // ejecuta opencode) — puede no estar instalado. _llmClient queda null y los caminos que lo
+                    // usan lo toleran. EnsureOpencodeConfig solo escribe archivos (opencode.json para el TUI).
+                    Log.Info("[GxBrain] GX16: sin motor LLM interno; el modelo es el del cliente externo.");
+#else
                     int servePort = ResolvePreferredPort(ComputeServePort(gxBrainDir));
                     _serveRunner = new Mcp.Runner.OpenCodeServeRunner(login: _login);
                     _serveRunner.SetPort(servePort);
@@ -116,6 +139,9 @@ namespace GxBrain.Nexus.Plugin
                     // y un KbMemoryAccessor (objeto en foco + relaciones de 1er nivel, acotado) — con un accessor
                     // (no la instancia directa) porque _ctxSvc todavía puede ser null aquí y se resuelve recién al
                     // usarse, tomando siempre el ContextService vigente.
+#if !GX16
+                    // GX16: no se arma el Sentinel (no hay motor opencode interno). _sentinel queda null y
+                    // ValidateAndCorrect lo tolera: con cliente externo se devuelven los errores del DryRun.
                     if (_dryRun != null)
                         // customPath = gxBrainDir ({environment}/web/GxBrain): conocimiento custom del usuario
                         // en rag/ y skill/, se suma al rag/skill base del plugin (KnowledgeLoader.LoadCustomKnowledge).
@@ -123,7 +149,9 @@ namespace GxBrain.Nexus.Plugin
                         // usuario deja su conocimiento custom, sin relación con el CWD del proceso opencode.
                         _sentinel = new SentinelSvc(_sentinelLlmClient, _dryRun, new KnowledgeLoader(ComputeKnowledgePath(), gxBrainDir),
                             new KbMemoryAccessor(() => _ctxSvc));
+#endif
                     Log.Info($"[GxBrain] Motor LLM listo (serve puerto {servePort}, CWD {chatConfigDir}). Arranca al primer prompt.");
+#endif
                 }
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM): " + ex.Message); }
@@ -133,6 +161,8 @@ namespace GxBrain.Nexus.Plugin
             // MISMO hash de KB. Apunta a la MISMA carpeta de config (mismo opencode.json, mismo MCP
             // 5100+hash) que el runner del Chat — solo difiere el --port. El chat conserva su proceso
             // y su cliente actuales sin cambios; este es exclusivo del camino de RunAgentCore.
+#if !GX16
+            // GX16: sin motor de agentes (ver arriba): los agentes autónomos no corren (TriggerAgents).
             try
             {
                 if (_agentLlmClient == null)
@@ -151,6 +181,7 @@ namespace GxBrain.Nexus.Plugin
                 }
             }
             catch (Exception ex) { Log.Warn("[GxBrain] StartHttpServer (LLM agentes): " + ex.Message); }
+#endif
         }
 
         // Puerto del opencode serve: 4100-4999 con el MISMO hash que el MCP (alineados por KB).
@@ -653,7 +684,7 @@ namespace GxBrain.Nexus.Plugin
                     : Path.GetFileName(_session.KbPath.TrimEnd('\\', '/'));
 
                 var toneLine = !string.IsNullOrWhiteSpace(_tone)
-                    ? "- Tono de la respuesta: " + _tone + "\n"
+                    ? "- Tono de la respuesta: " + _tone + (GxBrain.Core.Tones.ToneReminder.For(_toneId, "es") != null ? " " + GxBrain.Core.Localization.Msg.ToneScope("es") : "") + "\n"
                     : "";
 
                 var summaryBlock = !string.IsNullOrEmpty(_summary)
@@ -661,9 +692,9 @@ namespace GxBrain.Nexus.Plugin
                     : "";
 
                 var common = new System.Text.StringBuilder();
-                common.AppendLine("# Asistente GeneXus 18 — GxBrain");
+                common.AppendLine($"# Asistente GeneXus {GxBrain.Nexus.Tools.Infrastructure.GeneXusVersion.Major} — GxBrain");
                 common.AppendLine();
-                common.AppendLine($"Eres un asistente experto en GeneXus 18 trabajando sobre la Knowledge Base \"{kbName}\".");
+                common.AppendLine($"Eres un asistente experto en GeneXus {GxBrain.Nexus.Tools.Infrastructure.GeneXusVersion.Major} trabajando sobre la Knowledge Base \"{kbName}\".");
                 common.AppendLine();
                 common.AppendLine("Tienes herramientas MCP del server `gxbrain` (prefijo `gxbrain_`). ÚSALAS para inspeccionar y modificar la KB — nunca inventes datos ni código de la KB.");
                 common.AppendLine();
@@ -732,6 +763,14 @@ namespace GxBrain.Nexus.Plugin
         // jsonActions era true PARA TODOS; aquí solo lo es para quien se identificó como Chat).
         private ContextEnvelope BuildEnvelopeFor(string prompt, string tone, string callerOrigin)
         {
+            return BuildEnvelopeFor(prompt, tone, callerOrigin, likeChat: true);
+        }
+
+        // likeChat: un origen que no es "chat" (Claude Code u otro cliente externo, Terminal) recibe lo
+        // mismo que el chat interno (categoría, historial según el prompt, límites de KB). Los agentes
+        // de KB pasan false.
+        private ContextEnvelope BuildEnvelopeFor(string prompt, string tone, string callerOrigin, bool likeChat)
+        {
             bool jsonActions = string.Equals(callerOrigin, "chat", StringComparison.OrdinalIgnoreCase);
             // Mismo Paso 0 que ProcessPrompt aplica en Chat (GxBrainLaws.Nivel0) — sin esto, un intento de
             // jailbreak/override de leyes se bloqueaba en Chat pero pasaba libre en Terminal, porque aquí
@@ -743,6 +782,11 @@ namespace GxBrain.Nexus.Plugin
             }
             FlushPendingBatch();
 
+            var external = likeChat && !jsonActions;
+            // Sin categoría de intención: clasificarla exigía un LLM interno (opencode) por detrás del
+            // cliente externo, que es quien razona. Sin categoría no se poda el contexto (va completo).
+            RequestCategory? requestCategory = null;
+
             // Mismo fix que Chat.cs: refrescar contra la KB real antes de detectar el objeto en
             // foco (Terminal es otro camino iniciado por el usuario, sujeto al mismo bug de
             // contexto stale).
@@ -751,7 +795,8 @@ namespace GxBrain.Nexus.Plugin
 
             var t = string.IsNullOrEmpty(tone) ? _tone : tone;
             _messageCount++;
-            return _ctxSvc?.BuildPromptContext(prompt, t, _readTools, _writeTools, jsonActions: jsonActions, recentHistory: BuildRecentHistoryBlock(), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language);
+            var env = _ctxSvc?.BuildPromptContext(prompt, t, _readTools, _writeTools, jsonActions: jsonActions, recentHistory: BuildRecentHistoryBlock(external ? prompt : null), messageCount: _messageCount, phaseObjectTypes: GetActivePhaseObjectTypes(), language: _language, requestCategory: requestCategory, followUserLanguage: external);
+            return external ? WithKbLimits(env) : env;
         }
 
         // Puerto determinista 5100-5999 derivado del path de la KB (convención del plan).

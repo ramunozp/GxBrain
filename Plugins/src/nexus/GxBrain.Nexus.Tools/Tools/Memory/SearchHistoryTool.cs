@@ -38,10 +38,12 @@ namespace GxBrain.Nexus.Tools.Tools.Memory
             Log.Info($"[Sesión {session.SessionId}] search_history query='{query}' max={maxResults}.");
             try
             {
-                var entries = _memory.SearchHistory(session.SessionId, query, maxResults).ToList();
+                // Una de más para saber si hay otras sin tener que contar todo el historial.
+                var entries = ListCut.TakeProbing(
+                    n => _memory.SearchHistory(session.SessionId, query, n), maxResults, out bool truncated);
                 Log.Info($"[Sesión {session.SessionId}] search_history retornó {entries.Count} resultado(s).");
 
-                return ToolResult.Ok(new
+                return ToolResult.Ok(ListCut.DescribeUnknownTotal(new
                 {
                     count = entries.Count,
                     results = entries.Select(e => new
@@ -52,7 +54,7 @@ namespace GxBrain.Nexus.Tools.Tools.Memory
                         objectType  = e.ObjectType,
                         createdAt   = e.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")
                     }).ToList()
-                });
+                }, truncated, ListCut.MoreMessage(entries.Count, "max_results")));
             }
             catch (Exception ex)
             {

@@ -7,6 +7,7 @@ using Artech.Genexus.Common.Objects;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Domains;
 using GxBrain.Nexus.Tools.Tools.Registry;
 
 namespace GxBrain.Nexus.Tools.Tools.Parts
@@ -34,7 +35,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Optional("dataType",         "string",  "Tipo de dato: VarChar, Numeric, Date, DateTime, Boolean, GUID"),
             Optional("length",           "integer", "Longitud total. Para Numeric(12,2) usar length=12", 0),
             Optional("decimals",         "integer", "Decimales (solo para Numeric). Para Numeric(12,2) usar decimals=2", 0),
-            Optional("basedOnDomain",    "string",  "Nombre de Domain en que se basa"),
+            Optional("basedOnDomain",    "string",  "Nombre de Domain en que se basa, con o sin módulo"),
             Optional("basedOnAttribute", "string",  "Nombre de Atributo en que se basa"),
             Required("description", "string", "Descripción de la variable, detallando qué almacena y su propósito. Máximo 256 caracteres — se rechaza (sin truncar) si se supera."),
             Required("columnTitle", "string",
@@ -119,14 +120,21 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     variable.Name = varName;
                     variable.Description = desc;
                     TrySetColumnTitle(variable, columnTitle);
-                    var attr = Artech.Genexus.Common.Objects.Attribute.GetAll(model)
-                        .FirstOrDefault(a => string.Equals(a.Name, attribName, StringComparison.OrdinalIgnoreCase));
+                    var attr = FindAttribute(model, attribName);
                     if (attr == null)
                         return ToolResult.Fail($"Atributo '{attribName}' no encontrado en la KB.");
                     variable.AttributeBasedOn = attr;
+                    variable.Description = desc; // el enlace la pisa con la del atributo
                     if (decimals > 0) variable.Decimals = decimals;
                     vp.Variables.Add(variable);
                     obj.Save();
+                    var failed = CheckSaved(model, obj, varName, new VariableReadBack
+                    {
+                        BasedOnAttribute = attr.Name,
+                        Decimals = decimals > 0 ? decimals : (int?)null,
+                        Description = desc
+                    }, $"la variable '&{varName}' de '{type}:{name}'");
+                    if (failed != null) return failed;
                     Log.Info($"add_variable '&{varName}' creada en '{type}:{name}'. Basada en atributo '{attribName}'.");
                     return ToolResult.Ok(new { variableName = $"&{varName}", basedOn = attribName, objectName = name, objectType = type });
                 }
@@ -136,14 +144,21 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     variable.Name = varName;
                     variable.Description = desc;
                     TrySetColumnTitle(variable, columnTitle);
-                    var domain = Domain.GetAll(model)
-                        .FirstOrDefault(d => string.Equals(d.Name, domainName, StringComparison.OrdinalIgnoreCase));
+                    var domain = AttributeProperties.FindDomain(model, domainName);
                     if (domain == null)
                         return ToolResult.Fail($"Domain '{domainName}' no encontrado en la KB.");
                     variable.DomainBasedOn = domain;
+                    variable.Description = desc; // el enlace puede pisarla
                     if (decimals > 0) variable.Decimals = decimals;
                     vp.Variables.Add(variable);
                     obj.Save();
+                    var failed = CheckSaved(model, obj, varName, new VariableReadBack
+                    {
+                        BasedOnDomain = domain.Name,
+                        Decimals = decimals > 0 ? decimals : (int?)null,
+                        Description = desc
+                    }, $"la variable '&{varName}' de '{type}:{name}'");
+                    if (failed != null) return failed;
                     Log.Info($"add_variable '&{varName}' creada en '{type}:{name}'. Basada en domain '{domainName}'.");
                     return ToolResult.Ok(new { variableName = $"&{varName}", basedOn = domainName, objectName = name, objectType = type });
                 }
@@ -151,7 +166,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 {
                     var edbType = MapDataType(dataType);
                     if (edbType == null)
-                        return ToolResult.Fail($"Tipo de dato desconocido: '{dataType}'. Use: VarChar, Numeric, Date, DateTime, Boolean, GUID. Para SDT usar add_sdt_variable.");
+                        return ToolResult.Fail($"Tipo de dato desconocido: '{dataType}'. Use: VarChar, Numeric, Date, DateTime, Boolean, GUID. Para un SDT o una Transaction como Business Component usar add_sdt_variable.");
 
                     var variable = new Variable(vp);
                     variable.Name = varName;
@@ -164,6 +179,14 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                         variable.Decimals = decimals;
                     vp.Variables.Add(variable);
                     obj.Save();
+                    var failed = CheckSaved(model, obj, varName, new VariableReadBack
+                    {
+                        Type = edbType,
+                        Length = length > 0 ? length : (int?)null,
+                        Decimals = decimals > 0 ? decimals : (int?)null,
+                        Description = desc
+                    }, $"la variable '&{varName}' de '{type}:{name}'");
+                    if (failed != null) return failed;
                     Log.Info($"add_variable '&{varName}' creada en '{type}:{name}'. Tipo={edbType}, Length={length}.");
                     return ToolResult.Ok(new { variableName = $"&{varName}", dataType = edbType.ToString(), length = length, objectName = name, objectType = type });
                 }
@@ -174,6 +197,25 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 return ToolResult.Fail(BuildSaveError($"guardar variable '&{varName}' en '{type}:{name}'", ex));
             }
         }
+
+        // Relee la variable agregada; si no quedó como se pidió, la quita.
+        private ToolResult CheckSaved(KBModel model, KBObject obj, string varName, VariableReadBack expected, string what)
+        {
+            var saved = Find(Reread(model, obj).Parts.Get<VariablesPart>(), varName);
+            var diff = expected.Mismatch(saved == null ? null : VariableReadBack.From(saved));
+            if (diff == null) return null;
+            return ReadBackFailed(what, diff, saved == null ? (Action)null : () =>
+            {
+                var target = Reread(model, obj);
+                var vars = target.Parts.Get<VariablesPart>();
+                vars.Variables.Remove(Find(vars, varName));
+                target.Save();
+            });
+        }
+
+        private static Variable Find(VariablesPart vp, string varName)
+            => vp?.Variables.Cast<Variable>().ToList()
+                .FirstOrDefault(v => string.Equals(v.Name, varName, StringComparison.OrdinalIgnoreCase));
 
         private static eDBType? MapDataType(string dataType)
         {

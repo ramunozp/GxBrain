@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using GxBrain.Core.Localization;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -20,7 +21,7 @@ namespace GxBrain.Nexus.Plugin
             if (a?.Parameters != null)
             {
                 if (a.Parameters.TryGetValue("objectType", out var t) && t != null) on += t + ":";
-                if (a.Parameters.TryGetValue("objectName", out var n) && n != null) on += n.ToString();
+                on += ActionTarget.NameOf(a);
 
                 if (a.Parameters.TryGetValue("partName", out var p) && p != null)
                     extra = " (" + Msg.PartLabel(_language, p.ToString()) + ")";
@@ -40,8 +41,8 @@ namespace GxBrain.Nexus.Plugin
                 if (tool != null)
                     return tool.DescribeAction(a.Parameters);
             }
-            if (a.Parameters.TryGetValue("objectName", out var on) && on != null)
-                return Msg.ModifyObjectLabel(_language, on.ToString());
+            if (ActionTarget.NameOf(a) is string on)
+                return Msg.ModifyObjectLabel(_language, on);
             return Msg.GenericActionLabel(_language);
         }
 

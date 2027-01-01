@@ -147,6 +147,14 @@ namespace GxBrain.Nexus.Plugin
                 var tool   = ToolNameNormalizer.Normalize(name);
                 var action = new ToolCallEntry { Tool = tool, Parameters = args ?? new System.Collections.Generic.Dictionary<string, object>() };
 
+                // Solo lectura: una tool suelta de escritura se rechaza en el momento. Antes quedaba "batched=true" y
+                // al vaciar el lote la escritura se rechazaba sin que nadie lo viera. table_manage_index con action=list
+                // solo lee y sigue su camino.
+                bool isIndexList = string.Equals(tool, "table_manage_index", System.StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(GetParam(action, "action"), "list", System.StringComparison.OrdinalIgnoreCase);
+                var looseRejection = isIndexList ? null : Mcp.Execution.ReadOnlyGate.LooseWriteRejection(IsAgentReadOnly(), _language, tool);
+                if (looseRejection != null) return ToolResult.Fail(looseRejection);
+
                 // Política de escritura de agentes (issue #5, AgentWritePolicy = única fuente de verdad).
                 // agentCtx != null solo cuando la llamada llega por el servidor MCP DEDICADO de una corrida de
                 // agente (o por una acción final de agente): el contexto lleva el objeto que disparó al agente,
@@ -178,7 +186,7 @@ namespace GxBrain.Nexus.Plugin
                 // clasificaba como escritura y se acumulaba igual en el batch de abajo. Al aplicar,
                 // DiffBuilder no genera ningún diff para 'list' (no hay nada que comparar) y
                 // ShowDiffBlocking abría una ventana de diff VACÍA — bug real, reproducido en KB
-                // 'perueba2/NETSQLServer002' (2026-07-21). Ejecutar 'list' directo, como cualquier
+                // de prueba (2026-07-21). Ejecutar 'list' directo, como cualquier
                 // lectura, evita todo el pipeline de diff/aprobación para algo que no cambia nada.
                 if (string.Equals(tool, "table_manage_index", StringComparison.OrdinalIgnoreCase))
                 {
@@ -216,7 +224,7 @@ namespace GxBrain.Nexus.Plugin
                 // add_rule/set_part_content del MISMO objeto quedaban en el batch esperando un flush
                 // que podía no llegar nunca — el objeto quedaba creado en la KB, pero vacío. Ahora todo
                 // el grupo del objeto se acumula junto y se aplica atómicamente en FlushPendingBatch.
-                string objKey = (GetParam(action, "objectType") ?? "?") + ":" + (GetParam(action, "objectName") ?? "?");
+                string objKey = (ActionTarget.TypeOf(action) ?? "?") + ":" + (ActionTarget.NameOf(action) ?? "?");
                 _pendingBatch.AddOrUpdate(objKey,
                     k => new System.Collections.Generic.List<ToolCallEntry> { action },
                     (k, list) => { list.Add(action); return list; });
@@ -303,7 +311,7 @@ namespace GxBrain.Nexus.Plugin
                 // quedaba silencioso: este log decía "batch ejecutado" igual, sin que nadie —ni el log,
                 // ni el chat— se enterara de que en realidad no pasó nada. Bug real, reproducido con un
                 // delete_object que la KB seguía mostrando como existente después de "eliminado".
-                var groups = GroupActionsByObject(validated);
+                var groups = DeleteBatch.MergeGroups(GroupActionsByObject(validated));
                 var failures = new List<string>();
                 foreach (var kv in groups)
                 {
@@ -313,7 +321,7 @@ namespace GxBrain.Nexus.Plugin
                     var r = ApplyPlanCore(objActions, groupIsCreate);
                     bool applied = false;
                     try { applied = r?.Data != null && (bool)(JObject.FromObject(r.Data)["applied"] ?? false); }
-                    catch { /* Data sin forma esperada — se asume no aplicado */ }
+                    catch (Exception ex) { Log.Warn($"[GxBrain] Resultado de '{objName}' sin la forma esperada, se asume no aplicado: {ex.Message}"); }
                     if (!r.Success || !applied)
                     {
                         var reason = !r.Success ? (r.Error ?? "error") : "rechazado/no aplicado";
@@ -490,7 +498,14 @@ namespace GxBrain.Nexus.Plugin
                 if (_execEngine == null)
                     return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, "ExecutionEngine no disponible");
 
-                var exec = _execEngine.Execute(_session, validated);
+                var exec = ExecuteAgentPlan(validated);
+                if (!exec.Success && IsAgentReadOnly())
+                {
+                    // Solo lectura activado mientras se validaba: la propuesta queda como plan pendiente.
+                    var parts = objKey.Split(new[] { ':' }, 2);
+                    var planId = StoreAgentProposal("agente", parts[0], parts[parts.Length - 1], validated);
+                    return AgentFlushResult.AllWith(actions, AgentActionOutcome.Failed, Msg.ReadOnlyKeepsPlan(_language, planId));
+                }
                 if (!exec.Success)
                 {
                     Log.Warn($"[GxBrain] FlushPendingBatchForObject('{objKey}'): ejecución falló: {exec.Error}");
@@ -530,15 +545,14 @@ namespace GxBrain.Nexus.Plugin
         {
             var targetObjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var a in newActions)
-                if (a?.Parameters != null && a.Parameters.TryGetValue("objectName", out var on) && on != null)
-                    targetObjects.Add(on.ToString());
+                if (ActionTarget.NameOf(a) is string target)
+                    targetObjects.Add(target);
             if (targetObjects.Count == 0) return;
 
             foreach (var kv in _validatedPlans)
             {
                 bool overlaps = kv.Value.Any(a =>
-                    a?.Parameters != null && a.Parameters.TryGetValue("objectName", out var on) && on != null
-                    && targetObjects.Contains(on.ToString()));
+                    ActionTarget.NameOf(a) is string on && targetObjects.Contains(on));
                 if (overlaps && _validatedPlans.TryRemove(kv.Key, out _))
                     Log.Info($"[GxBrain] Plan '{kv.Key}' descartado — superado por una versión más nueva de la misma edición ({string.Join(",", targetObjects)}).");
             }

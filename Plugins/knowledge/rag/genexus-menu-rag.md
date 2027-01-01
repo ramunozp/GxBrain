@@ -25,4 +25,4 @@ EndEvent
 `add_menu_option` agrega una opción a un menú.
 
 ## Fuente
-Nexa `object-menu.md`. La seguridad por opción ("permisos por rol") de versiones anteriores no tenía fuente.
+Documentación oficial de GeneXus (objeto Menu).

@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.props" />
+  <!-- Solo compilación: los tests de la parte pura usan enums del SDK. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\..\GxBrain.Artech.props" />
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
@@ -12,6 +14,20 @@
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WebBrowser para probar el render del panel -->
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Plan real usado por los tests de fases -->
+    <EmbeddedResource Include="Fixtures\plan-crm-fases.json" LogicalName="plan-crm-fases.json" />
+    <EmbeddedResource Include="Fixtures\plan-crm-ensayo10.json" LogicalName="plan-crm-ensayo10.json" />
+    <EmbeddedResource Include="Fixtures\plan-crm-atributos.json" LogicalName="plan-crm-atributos.json" />
+    <EmbeddedResource Include="Fixtures\plan-oportunidad-getoldvalue.json" LogicalName="plan-oportunidad-getoldvalue.json" />
+    <EmbeddedResource Include="Fixtures\plan-crm-bae9a774.json" LogicalName="plan-crm-bae9a774.json" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- NUnit 3.x: soporte estable para net48 con dotnet test y .NET SDK 9.x -->
@@ -30,6 +46,7 @@
     <ProjectReference Include="..\GxBrain.Nexus.Tools\GxBrain.Nexus.Tools.csproj" />
     <!-- Para testear el pipeline de escritura (DryRunEngine, SentinelSvc) que vive en Nexus.Plugin. -->
     <ProjectReference Include="..\GxBrain.Nexus.Plugin\GxBrain.Nexus.Plugin.csproj" />
+    <ProjectReference Include="..\GxBrain.Nexus.Connect\GxBrain.Nexus.Connect.csproj" />
   </ItemGroup>
 
 </Project>

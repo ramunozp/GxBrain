@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Artech.Architecture.Common.Objects;
 using Artech.Genexus.Common;
 using Artech.Genexus.Common.Objects;
 using Artech.Genexus.Common.Parts;
 using Artech.Genexus.Common.Types;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using GxBrain.Nexus.Tools.Tools.Base;
 using GxBrain.Nexus.Tools.Tools.Registry;
 
@@ -32,7 +34,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Required("sdtName",      "string",
                 "Nombre del SDT. Acepta: nombre simple ('Messages'), sub-tipo ('Messages.Message'), SDT custom ('MiSDT'), sub-tipo custom ('MiSDT.MiItem')."),
             Optional("isCollection", "boolean",
-                "true si la variable es colección del SDT (ej: &Messages es colección de Message). false para ítem simple.", false),
+                "true si la variable es una colección del SDT. false para ítem simple y para &Messages (su tipo ya es una colección).", false),
             Optional("sdtModule",    "string",
                 "Módulo/namespace del SDT si es built-in o está en un módulo (ej: 'GeneXus.Common'). Omitir para SDT custom sin módulo.", null),
             Required("description", "string", "Descripción de la variable, detallando qué almacena y su propósito. Máximo 256 caracteres — se rechaza (sin truncar) si se supera.")
@@ -40,6 +42,40 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
 
         public override string RequiredPart => GxPart.Variables;
         public override IReadOnlyList<string> ApplicableTypes => KbObjectPartRegistry.TypesWithVariables;
+
+        // Estado previo: la variable no existía. Deshacer = quitarla si quedó agregada (idempotente).
+        protected override UndoState CaptureState(SessionContext session,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name    = GetString(parameters, "objectName");
+            string type    = GetString(parameters, "objectType");
+            string varName = GetString(parameters, "variableName");
+            if (string.IsNullOrWhiteSpace(varName)) return null;
+
+            var model = GetCurrentModel();
+            var obj = model == null ? null : FindObject(model, name, type);
+            var vp = obj?.Parts.Get<VariablesPart>();
+            if (vp == null) return null;
+            // Ya existe: la acción falla sin escribir, y un deshacer quitaría una variable del usuario.
+            if (vp.Variables.Any(v => string.Equals(v.Name, varName, StringComparison.OrdinalIgnoreCase))) return null;
+
+            var typeName = string.IsNullOrWhiteSpace(type) ? obj.TypeDescriptor?.Name ?? obj.Type.ToString() : type;
+            return new UndoState(() =>
+            {
+                var current = FindObject(GetCurrentModel(), name, typeName);
+                var currentPart = current?.Parts.Get<VariablesPart>();
+                if (currentPart == null)
+                    return ToolResult.Fail($"'{typeName}:{name}' no encontrado o sin VariablesPart: no se quitó '&{varName}'.");
+                var added = currentPart.Variables.FirstOrDefault(v =>
+                    string.Equals(v.Name, varName, StringComparison.OrdinalIgnoreCase));
+                if (added == null)
+                    return ToolResult.Ok(new { removed = false, variableName = $"&{varName}", objectName = name });
+
+                currentPart.Variables.Remove(added);
+                current.Save();
+                return ToolResult.Ok(new { removed = true, variableName = $"&{varName}", objectName = name });
+            });
+        }
 
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
@@ -102,7 +138,8 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 //    enlazar con ParseInto usando el string calificado "Nombre, Modulo".
                 //    NO hardcodear GX_SDT: `Messages` es GX_EXTERNAL_OBJECT y `Messages.Message`
                 //    es GX_SDT; ParseInto setea el tipo real según el tipo calificado.
-                bool   resolvedIsCollection = isCollection;
+                // Messages ya es una colección: marcarla daría una colección de colecciones.
+                bool   resolvedIsCollection = isCollection && !BuiltInTypeTexts.IsCollectionType(sdtName);
                 string parentName = sdtName.Contains('.') ? sdtName.Split('.')[0] : sdtName;
 
                 var sdtObj = SDT.GetAll(model)
@@ -125,16 +162,45 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                 if (isBuiltIn || (sdtObj == null && !string.IsNullOrWhiteSpace(sdtModule)))
                 {
                     string module = !string.IsNullOrWhiteSpace(sdtModule) ? sdtModule : "GeneXus.Common";
-                    variable.IsCollection = resolvedIsCollection;
-                    resolvedTypeText      = $"{sdtName}, {module}";
-                    resolvedModule        = module;
-                    // ParseInto setea el eDBType correcto (GX_SDT para Messages.Message,
-                    // GX_EXTERNAL_OBJECT para la colección Messages) según el tipo calificado real.
-                    linkOk = DataType.ParseInto(model, resolvedTypeText, variable);
+                    resolvedModule = module;
+                    // Built-in: se prueban los textos en orden y se usa el primero que enlaza (el primero es el de
+                    // siempre). Otros tipos con módulo: un solo intento, como antes.
+                    var textos = isBuiltIn
+                        ? BuiltInTypeTexts.Candidates(sdtName, sdtModule)
+                        : new[] { $"{sdtName}, {module}" };
+                    var probados = new System.Collections.Generic.List<string>();
+                    linkOk = false;
+                    resolvedTypeText = null;
+                    foreach (var texto in textos)
+                    {
+                        probados.Add(texto);
+                        // Variable nueva en cada intento: un ParseInto fallido puede dejar el tipo a medias.
+                        variable = NewVariable(vp, varName, desc);
+                        variable.IsCollection = resolvedIsCollection;
+                        // ParseInto setea el eDBType correcto (GX_SDT para Messages.Message,
+                        // GX_EXTERNAL_OBJECT para la colección Messages) según el tipo calificado real.
+                        if (!DataType.ParseInto(model, texto, variable))
+                        {
+                            Log.Warn($"add_sdt_variable '&{varName}': '{texto}' no enlazó; se prueba el siguiente texto.");
+                            continue;
+                        }
+                        linkOk = true;
+                        resolvedTypeText = texto;
+                        Log.Info($"add_sdt_variable '&{varName}': tipo '{sdtName}' enlazado con '{texto}'.");
+                        break;
+                    }
+                    // Un BC de Transaction con módulo no es built-in: se enlaza por su nombre.
+                    if (!linkOk && !isBuiltIn && IsTransactionInModule(model, sdtName, module))
+                    {
+                        variable = NewVariable(vp, varName, desc);
+                        variable.IsCollection = resolvedIsCollection;
+                        resolvedTypeText = sdtName;
+                        linkOk = DataType.ParseInto(model, resolvedTypeText, variable);
+                    }
                     if (!linkOk)
                         return ToolResult.Fail(
-                            $"No se pudo enlazar el tipo built-in/externo '{resolvedTypeText}'. " +
-                            $"Verifique nombre y módulo.");
+                            $"No se pudo enlazar el tipo built-in/externo '{sdtName}'. " +
+                            $"Textos probados: {string.Join(" | ", probados)}. Verifique nombre y módulo.");
                 }
                 else if (sdtObj != null)
                 {
@@ -161,8 +227,24 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                             $"Para built-in/externos especifique 'sdtModule' (ej: 'GeneXus.Common').");
                 }
 
+                if (!linkOk)
+                    return ToolResult.Fail(
+                        $"No se pudo enlazar '&{varName}' con el tipo '{resolvedTypeText}'; la variable no se agregó.");
+
+                var expected = VariableReadBack.From(variable);
+                expected.Description = string.IsNullOrWhiteSpace(desc) ? null : desc;
                 vp.Variables.Add(variable);
                 obj.Save();
+
+                var saved = Reread(model, obj).Parts.Get<VariablesPart>()?.Variables.FirstOrDefault(v =>
+                    string.Equals(v.Name, varName, StringComparison.OrdinalIgnoreCase));
+                var diff = expected.Mismatch(saved == null ? null : VariableReadBack.From(saved));
+                if (diff != null)
+                    return ReadBackFailed($"la variable '&{varName}' de '{type}:{name}'", diff, saved == null ? (Action)null : () =>
+                    {
+                        vp.Variables.Remove(variable);
+                        obj.Save();
+                    });
 
                 Log.Info($"[add_sdt_variable] '&{varName}' creada en '{type}:{name}'. Tipo='{resolvedTypeText}', eDBType={variable.Type}, IsCollection={resolvedIsCollection}, LinkOk={linkOk}.");
                 return ToolResult.Ok(new
@@ -184,6 +266,16 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             }
         }
 
+        // Solo si el nombre es único: ParseInto por nombre simple no distingue módulos.
+        private static bool IsTransactionInModule(KBModel model, string name, string module)
+        {
+            var matches = Artech.Genexus.Common.Objects.Transaction.GetAll(model)
+                .Where(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToList();
+            return matches.Count == 1
+                && string.Equals(matches[0].Module?.Name, module, StringComparison.OrdinalIgnoreCase);
+        }
+
         private bool TryGetIsCollection(SDT sdt)
         {
             try
@@ -202,6 +294,39 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             return n.EndsWith("s", StringComparison.OrdinalIgnoreCase)
                 && !n.EndsWith("ness", StringComparison.OrdinalIgnoreCase)
                 && !n.EndsWith("ss", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Textos de tipo que se prueban, en orden, para enlazar un built-in (Messages, Messages.Message) con
+        /// DataType.ParseInto. El primero es el de siempre; los demás son reintentos para GX16. Sin KB: pura.
+        /// </summary>
+        public static class BuiltInTypeTexts
+        {
+            /// <summary>El tipo ya es una colección (Messages); Messages.Message es un elemento.</summary>
+            public static bool IsCollectionType(string sdtName)
+                => string.Equals(sdtName?.Trim(), "Messages", StringComparison.OrdinalIgnoreCase);
+
+            public static System.Collections.Generic.IReadOnlyList<string> Candidates(string sdtName, string sdtModule)
+            {
+                string module = !string.IsNullOrWhiteSpace(sdtModule) ? sdtModule : "GeneXus.Common";
+                var textos = new System.Collections.Generic.List<string>();
+                foreach (var m in new[] { module, "GeneXus.Common", "Common" })
+                {
+                    var texto = $"{sdtName}, {m}";
+                    if (!textos.Contains(texto)) textos.Add(texto);
+                }
+                textos.Add(sdtName); // sin módulo
+                return textos;
+            }
+        }
+
+        // Variable nueva con nombre y descripción, para cada intento de enlace de tipo.
+        private static Variable NewVariable(VariablesPart vp, string varName, string desc)
+        {
+            var variable = new Variable(vp);
+            variable.Name = varName;
+            if (!string.IsNullOrWhiteSpace(desc)) variable.Description = desc;
+            return variable;
         }
 
         // Tipos built-in/externos de GeneXus que no son objetos SDT de la KB y se

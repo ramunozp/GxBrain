@@ -9,7 +9,7 @@ Sistema de mensajes estructurados de GeneXus. Permite acumular múltiples mensaj
 | Variable | Tipo GeneXus | Rol |
 |----------|-------------|-----|
 | `&Message` | `Messages.Message, GeneXus.Common` | Elemento individual |
-| `&Messages` | `Messages, GeneXus.Common` | Colección de mensajes |
+| `&Messages` | `Messages, GeneXus.Common` | Colección de mensajes (ya es colección: no uses `Collection = 'True'`) |
 
 ## Propiedades de Messages.Message
 
@@ -31,12 +31,15 @@ Sistema de mensajes estructurados de GeneXus. Permite acumular múltiples mensaj
 ## Sintaxis — agregar un mensaje
 
 ```geneexus
+// &Messages y &Message se declaran antes con add_sdt_variable (Messages y Messages.Message)
 &Message = new()
 &Message.Id = !"ERROR_001"
 &Message.Type = MessageTypes.Error
 &Message.Description = "Descripción del error"
 &Messages.Add(&Message)
 ```
+
+Las colecciones usan índice base 1: `&Messages.Count` cuenta los mensajes y `&Messages.Item(1)` es el primero. Para recorrerlas: `For &Message in &Messages` … `EndFor`.
 
 ## Sintaxis — verificación de Success() con BC
 
@@ -46,11 +49,14 @@ If &cliente.Success()
     Commit
 Else
     For &msg In &cliente.GetMessages()
-        msg = &msg.Description
+        msg(&msg.Description, status)
     EndFor
     Rollback
 EndIf
 ```
+
+## Limpiar la colección
+`&Messages.Clear()` vacía los mensajes antes de un bloque nuevo. Es un método de colección (ver `genexus-variable-rag.md`).
 
 ## Parts disponibles
 `Messages` y `Messages.Message` son tipos built-in — no tienen Parts propios. Se usan dentro de SourcePart o EventsPart de cualquier objeto con VariablesPart.

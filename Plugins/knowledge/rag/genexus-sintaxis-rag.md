@@ -58,7 +58,7 @@ Cada tipo de declaración contiene elementos específicos que siguen reglas sint
 - **Condicionales**: If, Else, EndIf. `ElseIf` NO EXISTE (error real reproducido: `Invalid attribute 'ElseIf'`) — para "else if" anidar `Else` + `If` propio, cada uno con su propio `EndIf`.
 - **Ciclos**: For each, For in, Do while, Endfor
 - **Selección múltiple**: Do Case, Endcase
-- **Manejo de excepciones**: Try, Catch, Endtry
+- **Manejo de errores**: GeneXus no tiene Try/Catch. En un Business Component, `Success()` o `Fail()` y `GetMessages()` después de cada operación
 
 ### Operadores y Expresiones
 
@@ -66,7 +66,7 @@ GeneXus soporta un rico conjunto de operadores para construir expresiones:
 
 #### Operadores Aritméticos
 - Suma (+), resta (-), multiplicación (*), división (/)
-- Módulo (%), potencia (**)
+- Módulo (%), potencia (^)
 
 #### Operadores de Comparación
 - Igualdad (=, <>), menor que (<), mayor que (>)
@@ -83,7 +83,7 @@ GeneXus soporta un rico conjunto de operadores para construir expresiones:
 - Fecha y hora (Today, Now, Year, Month, Day, etc.)
 - Conversión de tipos (ToNumeric, ToCharacter, ToDate, etc.)
 - Manejo de nulos (IsEmpty, IsNull)
-- Funciones de agregación en contexto de bucles (Sum, Count, Max, Min, Find, Avg)
+- Funciones de agregación en contexto de bucles (Sum, Count, Max, Min, Average)
 
 ## Flujo de Procesamiento en GeneXus
 
@@ -127,7 +127,7 @@ La sintaxis sirve como medio para expresar todos los demás conceptos de GeneXus
 
 ### Especificación de Comportamiento
 - **Rules**: Escritas usando condiciones y asignaciones dentro de bloques de Rule
-- **Triggers**: Implementados como bloques de Code dentro de declaraciones de Trigger
+- **Triggers**: Código que se ejecuta en un momento del ciclo de vida de una Transaction. Las reglas que tienen momento se escriben en Rules con el sufijo `on <evento>` (ver `genexus-rules-rag.md`)
 - **Events**: Definidos como bloques de Code asociados a nombres de evento específicos
 - **Web Forms**: Construidos mediante la disposición de controles en un diseño visual
 
@@ -139,3 +139,107 @@ La sintaxis de GeneXus está diseñada para funcionar efectivamente con:
 - **Refactorización**: Transformaciones seguras del código que preservan el significado
 
 Este conocimiento teórico proporciona la base necesaria para comprender y aplicar efectivamente las técnicas operativas detalladas en el skill correspondiente para trabajar con la sintaxis de GeneXus.
+
+## Formas verificadas en la referencia oficial de GeneXus 18
+
+Lo que está aquí sale de la referencia oficial. Lo que no aparece aquí no se da por válido.
+
+### Control de flujo y ciclos
+```geneexus
+If &Edad >= 18
+    msg(!"Adulto", status)
+Else
+    If &Edad >= 13
+        msg(!"Adolescente", status)
+    Else
+        msg(!"Niño", status)
+    EndIf
+EndIf
+
+Do Case
+    Case &Estado = OrderStatusType.Pending
+        msg(!"Pendiente", status)
+    Case &Estado = OrderStatusType.Approved
+        msg(!"Aprobado", status)
+    Otherwise
+        msg(!"Desconocido", status)
+EndCase
+
+Do While &Contador < 10
+    &Contador += 1
+EndDo
+
+For &i = 1 To 10 Step 2
+    &Suma += &i
+EndFor
+
+For &Item in &Coleccion
+    &Total += &Item
+EndFor
+```
+- `Exit` sale del ciclo actual (`For`, `For each`, `Do While`).
+- `Return` sale del objeto. No lleva valores: los parámetros `out` se devuelven solos.
+- `Commit` confirma la unidad de trabajo; `Rollback` la deshace. Según la referencia, `Rollback` se usa dentro de `For Each`.
+
+### Funciones de texto
+```geneexus
+&n = Len(&texto)
+&parte = SubStr(&texto, 2, 3)     // SubStr(!"GeneXus", 2, 3) = "ene" (base 1)
+&pos = StrSearch(&texto, !"e")    // StrSearch(!"GeneXus", !"e") = 2 (base 1)
+&t = Trim(&texto)                 // también LTrim, RTrim
+&m = Upper(&texto)                // también Lower
+&c = Concat(&a, &b, !" ")         // el separador es opcional
+&s = Format(!"Total: %1", &Total)
+&v = Val(&texto)                  // texto a numérico
+&txt = Trim(Str(&numero))         // numérico a texto
+```
+
+### Funciones de fecha y hora
+```geneexus
+&Hoy = Today()
+&Ahora = Now()
+&f = #2025-07-11#                 // literal de fecha: #aaaa-mm-dd#
+&f2 = &f + 5                      // suma días (AddDays() no existe)
+&f3 = AddMth(&f, 2)               // suma meses
+&f4 = AddYr(&f, 1)                // suma años
+&anio = Year(&f)
+&mes = Month(&f)
+&dia = Day(&f)
+&seg = TDiff(&fechaHora1, &fechaHora2)   // diferencia en segundos
+```
+`AddMonths`, `AddYears` y `DateDiff` no aparecen en la referencia.
+
+### Condicional en línea y nulos
+```geneexus
+&Estado = Iif(&Edad >= 18, !"Adulto", !"Menor")
+If &Campo.IsEmpty()
+    msg(!"Falta dato", status)
+EndIf
+```
+
+### Operadores de asignación
+```geneexus
+&Potencia = &Base ^ &Exponente
+&Contador += 1
+&Contador -= &Resta
+&Precio = &Precio * 2             // *=, /= y ^= no son válidos
+```
+
+### Llamadas a Procedures
+```geneexus
+&Descuento = CalcularDescuento(&Monto)     // argumentos posicionales
+CalcularDescuento.Call(&Monto, &Descuento)
+Facturacion.CalcularDescuento.Call(&Monto, &Descuento)
+```
+`Call 'X'`, `receiving` y `returning` no son válidos.
+
+### Serialización JSON de un SDT
+```geneexus
+&json = &dto.ToJson()
+&ok = &dto.FromJson(&json)        // FromJson es método de la variable; devuelve Boolean
+```
+
+### Mensajes de salida
+```geneexus
+msg(Format(!"Total: %1", &Total), status)
+```

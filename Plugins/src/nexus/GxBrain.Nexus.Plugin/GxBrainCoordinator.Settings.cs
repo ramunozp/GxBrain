@@ -17,6 +17,7 @@ using GxBrain.Nexus.Plugin.Mcp;
 using GxBrain.Core.Tones;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Tools;
+using GxBrain.Nexus.Plugin.Mcp.Execution;
 using GxBrain.Memory.SqlServer;
 using GxBrain.Nexus.Plugin.Mcp.Execution;
 using GxBrain.Nexus.Plugin.Mcp.Diff;
@@ -70,7 +71,7 @@ namespace GxBrain.Nexus.Plugin
             _reasoningEffort = string.IsNullOrWhiteSpace(_gxSettings.ReasoningEffort) ? "medium" : _gxSettings.ReasoningEffort;
             _toneId     = string.IsNullOrWhiteSpace(_gxSettings.Tone) ? "default" : _gxSettings.Tone;
             _language   = string.IsNullOrWhiteSpace(_gxSettings.Language) ? "es" : _gxSettings.Language;
-            _readonly   = _gxSettings.ReadOnly;
+            InitReadOnlyFromSettings();
             NLogConfigurator.SetEnabled(_gxSettings.EnableLogging);
             _tone       = ResolveToneText(_toneId, _language);
             // Sin truncar y en una sola línea propia — pedido explícito del usuario (2026-07-19): el
@@ -250,12 +251,16 @@ namespace GxBrain.Nexus.Plugin
 
         // Resultado de `opencode models` reutilizado entre init/OnPanelReady/banner/panel (una sola ejecución
         // por coordinador; se refresca solo con force=true o si la lista anterior vino vacía).
-        private string _modelsResultJson;
+        private string _modelsResultJson = null;   // GX16: nunca se asigna (no se listan modelos)
         private readonly object _modelsLock = new object();
 
         /// <summary>{"models":[...],"error":"..."} cacheado.</summary>
         internal string GetModelsResultJson(bool force)
         {
+#if GX16
+            // GX16: sin motor LLM interno, no hay modelos que elegir ni se ejecuta opencode.
+            return "{\"models\":[],\"error\":\"\",\"hidden\":0}";
+#else
             // Sin sesión no se lanza opencode para listar modelos (y no se cachea la lista vacía).
             if (!IsSessionAllowed()) return "{\"models\":[],\"error\":\"\",\"hidden\":0}";
             lock (_modelsLock)
@@ -264,6 +269,7 @@ namespace GxBrain.Nexus.Plugin
                     _modelsResultJson = GxBrainHostObject.GetAvailableModelsResult(GxBrainDir());
                 return ApplyFreeFilter(_modelsResultJson);
             }
+#endif
         }
 
         internal string GetModelsArrayJson(bool force)
@@ -373,7 +379,7 @@ namespace GxBrain.Nexus.Plugin
                 }
 
                 var ro = j["readonly"];
-                if (ro != null && ro.Type == JTokenType.Boolean) { _readonly = (bool)ro; _gxSettings.ReadOnly = _readonly; }
+                if (ro != null && ro.Type == JTokenType.Boolean) SetReadOnlyRequest((bool)ro);
 
                 var el = j["enableLogging"];
                 if (el != null && el.Type == JTokenType.Boolean) { _gxSettings.EnableLogging = (bool)el; NLogConfigurator.SetEnabled((bool)el); }
@@ -391,6 +397,47 @@ namespace GxBrain.Nexus.Plugin
             }
             catch (Exception ex) { Log.Warn("[GxBrain] HandleSaveSettings: " + ex.Message); }
         }
+
+        // Modo solo lectura: lo pedido (ajustes) frente a lo vigente (_readonly). Activar con una escritura,
+        // validación o diff en curso toma efecto cuando termina (incluidos su deshacer y temporales); desactivar
+        // es inmediato. Ver ReadOnlyModeSwitch. _readonly es lo vigente (espejo de _readonlySwitch.Applied).
+        private readonly ReadOnlyModeSwitch _readonlySwitch = new ReadOnlyModeSwitch(true);
+
+        private void InitReadOnlyFromSettings()
+        {
+            _readonlySwitch.Request(_gxSettings.ReadOnly, IsApplyInProgress);
+            _readonly = _readonlySwitch.Applied;
+        }
+
+        /// <summary>Pide el modo solo lectura. Devuelve true si ya rige; false si queda pendiente.</summary>
+        private bool SetReadOnlyRequest(bool readOnly)
+        {
+            bool now = _readonlySwitch.Request(readOnly, IsApplyInProgress, PhasesActiveForReadOnly());
+            _readonly = _readonlySwitch.Applied;
+            _gxSettings.ReadOnly = _readonlySwitch.Requested;
+            if (!now) Log.Info("[Settings] Solo lectura pedido con una operación en curso: entra en vigor al terminar.");
+            return now;
+        }
+
+        /// <summary>Al terminar una escritura, validación o diff: aplica el modo solo lectura pendiente, si lo hay.</summary>
+        private void SyncReadOnlyAfterOperation()
+        {
+            if (_readonlySwitch.OnOperationEnded(IsApplyInProgress, PhasesActiveForReadOnly()))
+                Log.Info("[Settings] Solo lectura entra en vigor: terminó la operación en curso.");
+            _readonly = _readonlySwitch.Applied;
+        }
+
+        private bool PhasesActiveForReadOnly() => _phaseOrch != null && _phaseOrch.IsActive;
+
+        // El orquestador de fases consulta el modo vigente antes de deshacer (con solo lectura no escribe).
+        private void WireReadOnlyToPhases()
+        {
+            if (_phaseOrch != null) _phaseOrch.ReadOnly = () => _readonlySwitch.Applied;
+        }
+
+        // Aviso de solo lectura activado con fases en curso: se entrega una sola vez, en el siguiente validate/apply.
+        private string TakePhaseNoticePrefix()
+            => _readonlySwitch.TakePhaseNotice() ? Mcp.Execution.ReadOnlyTexts.PhaseNotice(_language) + "\n\n" : "";
 
         private static readonly string[] SupportedLanguages = { "es", "en", "pt" };
 
@@ -452,7 +499,7 @@ namespace GxBrain.Nexus.Plugin
                 ["tonePreview"]     = ui != null && ui.ContainsKey("tone_preview") ? ui["tone_preview"] : "",
                 ["language"]        = _language,
                 ["settingLanguage"] = _language,
-                ["readonly"]        = _readonly,
+                ["readonly"]        = _readonlySwitch.Requested,
                 ["enableLogging"]   = _gxSettings?.EnableLogging ?? false,
                 ["chatTimeoutSeconds"] = (_gxSettings != null && _gxSettings.ChatTimeoutSeconds > 0) ? _gxSettings.ChatTimeoutSeconds : 300,
                 ["docsExcludedObjects"] = _gxSettings?.DocsExcludedObjects ?? "",

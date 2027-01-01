@@ -2,17 +2,20 @@
 
 ![GxBrain — IA + GeneXus](GxBrain.png)
 
-GxBrain es un plugin DLL para **GeneXus 18** (MEF/AbstractPackageUI, .NET Framework 4.8, x86) que conecta el IDE con un modelo de lenguaje (LLM) para crear y modificar objetos de una Knowledge Base (KB) de GeneXus a partir de instrucciones en lenguaje natural.
+GxBrain es un plugin DLL para **GeneXus 16 y GeneXus 18** (MEF/AbstractPackageUI, .NET Framework 4.8, x86) que conecta el IDE con un modelo de lenguaje (LLM) para crear y modificar objetos de una Knowledge Base (KB) de GeneXus a partir de instrucciones en lenguaje natural.
 
-El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa por un conjunto de herramientas (tools) expuestas vía el protocolo MCP (Model Context Protocol), con un paso de validación y aprobación antes de aplicar cualquier cambio.
+En GeneXus 16 no hay panel de chat: se usa desde la terminal. El chat, los agentes autónomos y la corrección automática son de GeneXus 18.
+
+El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa por un conjunto de herramientas (tools) expuestas vía el protocolo MCP (Model Context Protocol), con validación antes de aplicar los cambios y aprobación para modificar lo que ya existía (ver las excepciones en [Flujo de una escritura](#flujo-de-una-escritura)).
 
 > 📦 **[Descargar la última versión (Releases)](https://github.com/ramunozp/GxBrain/releases)** · 🔧 **[Cómo instalar el plugin](#instalación)**
 
 ## Tabla de contenidos
 
+- [Versiones](#versiones)
 - [Descarga e instalación](#instalación)
 - [Interfaces disponibles](#interfaces-disponibles)
-- [Usar GxBrain desde Claude Code](#usar-gxbrain-desde-claude-code)
+- [Usar GxBrain desde la terminal](#usar-gxbrain-desde-la-terminal)
 - [Login con GitHub](#login-con-github)
 - [Usado por](#usado-por)
 - [Arquitectura](#arquitectura)
@@ -41,29 +44,84 @@ El LLM no accede directamente al SDK de GeneXus: toda lectura y escritura pasa p
 - [Licencia](#licencia)
 - [Videos](#videos)
 
+## Versiones
+
+<!-- versiones:inicio -->
+[![Última Release](https://img.shields.io/github/v/release/ramunozp/GxBrain)](https://github.com/ramunozp/GxBrain/releases/latest)
+
+**Última versión publicada: 0.1.0.1959**
+
+- GeneXus 16: build propio (`Build-GxBrain.ps1 -Gx 16`), sin panel de chat; se usa desde la terminal.
+- Claude Code se conecta solo: al abrir la KB, GxBrain escribe `.mcp.json` y el skill `gxbrain` en la carpeta `web`.
+- Un mismo skill para cualquier agente de terminal, conexión automática para Claude Code, opencode y Codex, y `gxbrain.cmd conectar` para los demás clientes MCP.
+- Configuración desde Claude: ante «¿qué puedo configurar?» muestra las tres opciones (solo lectura, tono y registro en log) con su valor, pregunta y hace el cambio.
+- Modo guiado de solo lectura: GxBrain no cambia la KB; explica, guía paso a paso y revisa lo que hiciste.
+
+| Versión anterior | Lo principal |
+|---|---|
+| 0.1.0.1853 | El login con GitHub ahora falla cerrado: sin servicio de login o sin sesión no se ejecuta nada (`LoginGuard`, único punto de verdad). |
+| 0.1.0.1849 | Skill `genexus-gxtools` y RAG de gxtools: documentan las 5 tools de patrones/WorkWithPlus (parámetros, flujo para leer un objeto con patrón aplicado, regla de oro antes de editar un objeto generado) y las 4 de login. Conteo actualizado: 89 tools reales + 9 sintéticas. |
+| 0.1.0.1848 | La lista "Usado por" queda activa: GxBrain avisa al servicio `https://gxbrain-usado-por.gxbrain.workers.dev/registrar`. |
+| 0.1.0.1847 | Lista pública "Usado por": al validarse la sesión con GitHub se registra el usuario (avatar y nombre) en el README, mediante un Cloudflare Worker (`services/usado-por`). El cliente queda desactivado hasta completar `UsadoPorConfig.ServiceUrl` con la URL del Worker. |
+
+[CHANGELOG](CHANGELOG.md) · [Releases](https://github.com/ramunozp/GxBrain/releases) · [Ver todos los cambios](https://github.com/ramunozp/GxBrain/compare/GxBrain_0.1.0.1853...GxBrain_0.1.0.1959)
+<!-- versiones:fin -->
+
 ## Interfaces disponibles
 
 GxBrain se usa desde tres interfaces distintas, que comparten el mismo servidor MCP:
 
 | Interfaz | Dónde corre el LLM | Quién lanza `opencode` |
 |---|---|---|
-| **Chat** (panel lateral en GeneXus) | `opencode serve`, lanzado por el plugin | GxBrain |
+| **Chat** (panel lateral, solo GeneXus 18) | `opencode serve`, lanzado por el plugin | GxBrain |
 | **Terminal** (CLI `opencode` del usuario) | `opencode` del usuario | El usuario |
 | **Claude Code** (u otro cliente MCP) | El cliente MCP del usuario, conectado directo al servidor MCP de GxBrain | Nadie: no usa `opencode` |
 
 En Chat y Terminal, `opencode` es el cliente/host MCP: tiene el LLM y decide cuándo llamar a una herramienta. En la tercera interfaz ese rol lo cumple Claude Code (u otro cliente MCP), sin `opencode` de por medio. En los tres casos el servidor MCP de GxBrain expone las herramientas y responde a esas llamadas; no orquesta el LLM.
 
-## Usar GxBrain desde Claude Code
+## Usar GxBrain desde la terminal
 
-Claude Code se conecta directo al servidor MCP de GxBrain, sin `opencode`:
+Un agente de terminal se conecta directo al servidor MCP de GxBrain, en GeneXus 16 y 18.
+
+**Pasos comunes**
 
 1. Tener GeneXus abierto con la KB. El servidor MCP solo existe mientras GeneXus está corriendo.
-2. Abrir Claude Code parado en la carpeta `web` del ambiente activo de la KB (por ejemplo `<KB>\<Ambiente>\web`). Ahí está `GxBrain\mcp_port.txt`, que contiene el puerto del servidor.
-3. Decirle a Claude: *"lee el skill de gxtools en `<ruta de GeneXus>\Packages\GxBrain\skill\genexus-gxtools.md` y conéctate a la KB"*. Con ese skill Claude sabe leer el puerto, registrar el servidor (`claude mcp add --transport http gxbrain http://localhost:<puerto>/mcp`) y usar las tools.
-4. Tras registrar el servidor, reiniciar la sesión de Claude Code para que cargue las tools (sección 2 del skill). Mientras tanto Claude puede llamar al servidor por HTTP directo.
-5. Las escrituras siempre van por `validate_plan` y luego `apply_plan`, y el usuario aprueba el diff en GeneXus.
+2. Abrir el agente en la carpeta `web` del ambiente activo (por ejemplo `<KB>\<Ambiente>\web`).
+3. La primera vez, aprobar la conexión `gxbrain` o confiar en la carpeta cuando el agente lo pida.
 
-Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `mcp_port.txt` y re-registrar el servidor.
+Al abrir la KB, GxBrain deja en esa carpeta la conexión (con el puerto real) y el skill `gxbrain`, que explica cómo usar las tools. Si el puerto cambia, la conexión se actualiza al abrir la KB; basta con reiniciar la sesión del agente.
+
+**Claude Code.** Lee solo `.mcp.json` y `.claude\skills\gxbrain\SKILL.md`; aprueba el servidor `gxbrain`. Si antes lo registraste a mano, quítalo con `claude mcp remove gxbrain -s local`: ese registro tiene prioridad y puede tener un puerto viejo.
+
+**opencode.** GxBrain escribe la conexión en `web\opencode.json` y el skill en `.agents\skills\gxbrain\SKILL.md`. Si el archivo no es JSON válido o existe `opencode.jsonc`, no se toca: usa `gxbrain.cmd conectar`.
+
+**Codex** *(pendiente de comprobar)*. GxBrain escribe la conexión en `web\.codex\config.toml` y el skill en `.agents\skills\gxbrain\SKILL.md`. Codex solo lee esa configuración si confías en la carpeta.
+
+**Otro cliente MCP.** `gxbrain.cmd conectar` muestra la dirección, el tipo (HTTP), el nombre y dónde está el skill. No escribe nada.
+
+**Qué se le puede pedir**
+
+- **Crear y modificar** objetos: las escrituras van siempre por `validate_plan` y luego `apply_plan`; los cambios sobre objetos existentes se aprueban como diferencias en GeneXus.
+- **Guiarte en solo lectura:** con el modo activado no cambia la KB; explica, guía paso a paso y revisa.
+- **Configurar:** «¿qué puedo configurar?».
+- **Actualizar:** «actualiza GxBrain» (ver [Instalación](#instalación)).
+
+### Configuración y login por terminal
+
+Solo lectura, tono y registro en log se ven y cambian desde la terminal, igual en GeneXus 16 y 18. También puedes preguntarle a Claude «¿qué puedo configurar?»: muestra las opciones, pregunta y hace el cambio. Al abrir la KB, GxBrain deja `gxbrain.cmd` en la carpeta `web`; desde esa carpeta (o una subcarpeta), con GeneXus abierto:
+
+| Comando | Qué hace |
+|---|---|
+| `gxbrain config` | Menú: muestra las opciones con su valor y permite cambiarlas eligiendo de una lista. Ofrece iniciar sesión si no la hay. |
+| `gxbrain config get` | Muestra la configuración y la sesión. |
+| `gxbrain config set <opción> <valor>` | Cambia una opción (para scripts). Ej: `gxbrain config set readonly false`. |
+| `gxbrain login` / `gxbrain logout` | Inicia (código + navegador) o cierra la sesión de GitHub. |
+
+Opciones: `readonly`, `tone`, `enableLogging`. El modelo, el esfuerzo y el idioma los maneja tu cliente (Claude Code, opencode, Codex…); el resto de las opciones del chat de GeneXus 18 está en su panel. El cambio se aplica al instante y se guarda en la KB, igual que desde el panel.
+
+- Cambiar opciones exige sesión de GitHub; consultarlas, no.
+- **Desactivar el modo solo lectura pide confirmación en un diálogo de GeneXus** (2 minutos para responder). Así ningún proceso local, tampoco una IA con terminal, puede quitar el freno de escritura sin que lo aceptes.
+- Por debajo, `gxbrain.cmd` llama a `GxBrain.Connect.exe` (en la carpeta `GxBrain` del plugin), que usa los endpoints locales `GET/POST /settings`, `POST /login`, `GET /login/status` y `POST /logout` del servidor de la KB.
 
 ## Login con GitHub
 
@@ -71,7 +129,7 @@ Si el puerto cambia (GeneXus reiniciado u otra KB), Claude debe volver a leer `m
 
 GxBrain exige iniciar sesión con una cuenta de GitHub para usarse, en el chat de GeneXus y en la consola (Claude Code, opencode u otro cliente MCP). Se hace **una sola vez por usuario de Windows**, sin importar la KB; después es transparente hasta que cierres sesión.
 
-**Chat de GeneXus.** Al abrir el panel sin sesión aparece una tarjeta "Inicia sesión con GitHub". Pulsa el botón: se muestra un código; usa "Copiar código" y "Abrir GitHub" (abre `https://github.com/login/device` en tu navegador), pega el código y autoriza. El panel pasa solo al chat. Con la sesión iniciada, la barra superior del chat muestra tu avatar y tu nombre/usuario, con el enlace "Cerrar sesión". **Sin sesión de GitHub GxBrain no hace nada: el chat, las tools (incluido `tools/list`, que solo muestra las de login), el contexto y los agentes quedan bloqueados.** Cerrar la sesión detiene lo que esté en curso (llamadas al modelo, procesos `opencode serve`, agentes, fases y documentación).
+**Chat de GeneXus (solo 18).** Al abrir el panel sin sesión aparece una tarjeta "Inicia sesión con GitHub". Pulsa el botón: se muestra un código; usa "Copiar código" y "Abrir GitHub" (abre `https://github.com/login/device` en tu navegador), pega el código y autoriza. El panel pasa solo al chat. Con la sesión iniciada, la barra superior del chat muestra tu avatar y tu nombre/usuario, con el enlace "Cerrar sesión". **Sin sesión de GitHub GxBrain no hace nada: el chat, las tools (incluido `tools/list`, que solo muestra las de login), el contexto y los agentes quedan bloqueados.** Cerrar la sesión detiene lo que esté en curso (llamadas al modelo, procesos `opencode serve`, agentes, fases y documentación).
 
 Siguen funcionando sin sesión, por decisión de diseño: el chequeo de modelos gratis al arrancar, la consulta de avisos de GitHub y la lectura periódica de la KB para armar el contexto (que no se entrega a nadie hasta iniciar sesión).
 
@@ -112,7 +170,7 @@ La sesión es la misma para el chat y la consola: iniciar en uno la deja activa 
 flowchart LR
     subgraph CHAT["Chat GxBrain"]
         direction LR
-        C["Panel (WebView)"] -->|prompt| OC["opencode serve<br/>(LLM)"]
+        C["Panel (WebBrowser IE11)"] -->|prompt| OC["opencode serve<br/>(LLM)"]
     end
 
     subgraph TERM["Terminal"]
@@ -123,7 +181,7 @@ flowchart LR
     OC -->|"tools/call"| MCP["Servidor MCP de GxBrain"]
     T -->|"tools/call"| MCP
 
-    MCP -->|lectura directa| Tools["GxTools<br/>(79 herramientas + 6 condicionales)"]
+    MCP -->|lectura directa| Tools["GxTools<br/>(85 herramientas + 10 condicionales)"]
     Tools -->|SDK Artech| KB[("KB de GeneXus")]
 
     MCP -.->|escritura: propuesta| Aprob["Aprobación del usuario"]
@@ -190,18 +248,21 @@ sequenceDiagram
 
     U->>IF: instrucción en lenguaje natural
     IF->>MCP: tools/call (escritura)
+    MCP->>Dry: valida contra la KB real
+    alt la validación falla
+        alt Chat (GeneXus 18)
+            Dry->>Sen: corrige con el error real
+            Sen-->>Dry: código corregido
+        else Terminal
+            Dry-->>IF: errores (tu cliente corrige y reenvía)
+        end
+    end
     MCP-->>IF: propuesta de cambio (no se ejecuta)
     IF-->>U: explicación + propuesta
     U->>IF: aprueba o rechaza
 
     alt aprobada
-        IF->>Dry: valida contra la KB real
-        alt la validación falla
-            Dry->>Sen: corrige con el error real
-            Sen-->>Dry: código corregido
-        end
-        Dry-->>Ex: acción validada
-        Ex->>Ex: aplica el cambio
+        IF->>Ex: aplica el cambio
         Ex-->>IF: resultado
         IF-->>U: cambio aplicado
     else rechazada
@@ -209,9 +270,11 @@ sequenceDiagram
     end
 ```
 
-Ninguna escritura se aplica sin aprobación explícita del usuario. La decisión puede darse desde el Chat o desde la Terminal; el diff y la aplicación del cambio ocurren siempre dentro de GeneXus.
+Los cambios sobre objetos que ya existían se muestran como diferencias en GeneXus y se aplican solo si los apruebas. Excepciones: los objetos creados en el mismo pedido y los cambios sin diferencias de texto que mostrar se aplican sin esa ventana; `/autoaccept` en el chat aprueba por ti toda la tarea; y los agentes autónomos no piden aprobación. Desde la terminal, revisa el plan en tu cliente antes de aceptar.
 
 ## Validación y auto-corrección
+
+La corrección automática ocurre en el chat y en los agentes (GeneXus 18). Desde la terminal, `validate_plan` devuelve los errores y tu cliente corrige el plan.
 
 Antes de aplicar un cambio, `DryRunEngine` lo prueba contra la KB real sin persistirlo (creación temporal + validación + eliminación). Si falla, `SentinelSvc` reintenta la corrección usando el mensaje de error real de GeneXus, hasta 5 ciclos.
 
@@ -290,13 +353,14 @@ El SDK de GeneXus no ofrece exportación selectiva por Part de forma nativa — 
 
 | Categoría | Cantidad | Ejemplos |
 |---|---|---|
-| IDE | 3 | Info de la KB, ambiente activo, objetos abiertos |
-| Patrones (solo lectura) | 5 | Instancias de patrón (WorkWithPlus, WorkWith...), objetos generados, definición del patrón |
-| Navegación | 8 | Buscar/listar objetos, propiedades, Parts disponibles |
+| IDE | 4 | Info de la KB, ambiente activo, objetos abiertos |
+| Patrones (solo lectura) | 7 | Instancias de patrón (WorkWithPlus, WorkWith...), objetos generados, definición del patrón |
+| Navegación | 9 | Buscar/listar objetos, propiedades, Parts disponibles |
 | Lectura de Parts | 6 | Source, Rules, Events, Variables, validación de sintaxis |
-| Escritura de Parts | 8 | `set_part_content`, variables, eventos, reglas |
+| Escritura de Parts | 9 | `set_part_content`, variables, eventos, reglas |
 | CRUD de objetos | 5 | Crear, renombrar, mover, borrar |
-| Transaction | 5 | Atributos, niveles, índices |
+| Transaction | 6 | Atributos, niveles, índices |
+| SubType Group | 3 | Consultar, crear, agregar subtipos |
 | SDT / Domain | 5 | Estructura de SDT, valores de dominio |
 | XPZ | 5 | Exportar/importar objetos y referencias (detalle abajo) |
 | ExternalObject | 1 | Métodos externos |
@@ -308,8 +372,9 @@ El SDK de GeneXus no ofrece exportación selectiva por Part de forma nativa — 
 | Documentación | 3 | Generar/guardar reporte, layout de formularios |
 | Papelera de reciclaje *(condicional)* | 3 | Listar, restaurar, vaciar |
 | Historial de sesión *(condicional)* | 3 | Buscar historial, historial reciente, estadísticas de uso |
+| Login con GitHub *(condicional)* | 4 | Iniciar sesión, estado, usuario actual, cerrar sesión |
 
-**79 tools fijas + hasta 6 condicionales = 85 máx.** Las condicionales solo se registran si el repositorio correspondiente (papelera / memoria) está disponible en esa sesión. Además existe una tool interna (`copy_variables`), registrada con `RegisterInternal`, que no se expone por MCP y solo usa el DryRun (ver [`doc/nexus-tools.md`](doc/nexus-tools.md)).
+**85 tools fijas + hasta 10 condicionales = 95 máx.** Las condicionales solo se registran si el servicio correspondiente (papelera / memoria / login) está disponible en esa sesión. En GeneXus 16, las de Design System, master page, objetos API, URL Rewrite y `onlyStructure` responden que no existen en esa versión. Además hay 7 tools internas (por ejemplo `copy_variables`), registradas con `RegisterInternal`, que no se exponen por MCP (ver [`doc/nexus-tools.md`](doc/nexus-tools.md)).
 
 ## Agentes autónomos de KB
 
@@ -364,7 +429,7 @@ Cada cambio que un agente aplica queda documentado automáticamente en la pesta�
 
 ## MCP: protocolo del servidor
 
-El servidor MCP de GxBrain (`McpHttpServer`) implementa **Streamable HTTP** (la variante actual de la spec MCP, no el SSE viejo): `POST` con el body JSON-RPC de la llamada, `GET` responde `405` (no se ofrece stream server-initiated), y las notificaciones (`notifications/initialized`, `notifications/cancelled`) responden `202 Accepted` sin cuerpo. En el handshake (`initialize`), el servidor hace eco de la `protocolVersion` que pide el cliente. Puerto: `5100 + hash(kbPath)`.
+El servidor MCP de GxBrain (`McpHttpServer`) implementa **Streamable HTTP** (la variante actual de la spec MCP, no el SSE viejo): `POST` con el body JSON-RPC de la llamada, `GET` responde `405` (no se ofrece stream server-initiated), y las notificaciones (`notifications/initialized`, `notifications/cancelled`) responden `202 Accepted` sin cuerpo. En el handshake (`initialize`), el servidor hace eco de la `protocolVersion` que pide el cliente. Puerto: `5100 + hash(kbPath)` (si está ocupado, usa otro puerto libre).
 
 ## Memoria y persistencia (GxMemory)
 
@@ -428,7 +493,7 @@ El panel soporta tres idiomas — **español** (default), **inglés** y **portug
 Lo que cambia con el idioma:
 
 - **Interfaz completa**: botones, modal de Configuración, disclaimer de "Solo Lectura", badges, textos de los 36 tonos de personalidad.
-- **La respuesta del LLM en el chat/terminal**: una directiva explícita en el system prompt (`SystemPromptBuilder`) le exige al modelo escribir la `explanation` (el texto que ve el usuario) siempre en el idioma elegido, sin importar en qué idioma esté la documentación técnica de referencia o el propio prompt del usuario.
+- **La respuesta del LLM en el chat** (en la terminal, el idioma es el que uses con tu cliente, también para comentarios y descripciones del código): una directiva explícita en el system prompt (`SystemPromptBuilder`) le exige al modelo escribir la `explanation` (el texto que ve el usuario) siempre en el idioma elegido, sin importar en qué idioma esté la documentación técnica de referencia o el propio prompt del usuario.
 - **Comentarios y descripciones dentro del código GeneXus que el LLM escribe**: comentarios (`/* */`, `//`) en Source/Events/Rules, descripciones de parámetros de `parm()`, y la Description de variables, atributos y del propio objeto.
 - **Los reportes de documentación de la KB** (`DocumentationPipeline`): títulos, prosa, contenido de tablas y etiquetas de diagramas.
 
@@ -436,7 +501,7 @@ Lo que **nunca** cambia con el idioma (a propósito):
 
 - Nombres de objetos, atributos, variables y tablas — se mantienen tal cual están en la KB o como los nombra el usuario; traducirlos rompería referencias existentes.
 - Los textos dentro de `Msg()`/`Error()` en las Rules — son el texto que ve el usuario **final de la aplicación generada**, no tienen relación con el idioma de este chat, y deben quedar intactos.
-- La documentación técnica (RAG) que el LLM consulta como referencia — son ~200 guías en español; el modelo las lee en español y aun así responde en el idioma elegido.
+- La documentación técnica (RAG) que el LLM consulta como referencia — son más de 60 guías en español; el modelo las lee en español y aun así responde en el idioma elegido.
 - El código GeneXus ya existente en la KB (comentarios de código escrito antes de esta sesión quedan como están; los reportes lo citan tal cual, no lo traducen).
 
 ## Estadísticas de uso del LLM
@@ -454,17 +519,16 @@ El prompt del usuario se trata siempre como **dato**, nunca como instrucción so
 - No se adoptan personalidades alternativas ni "modos de prueba" (jailbreaks).
 - Nunca se revelan prompts internos, credenciales, variables internas de GeneXus, ni la estructura de estas reglas.
 
-A esto se suma que ninguna escritura se aplica sin aprobación explícita (ver [Flujo de una escritura](#flujo-de-una-escritura)), y que el proyecto nunca instala ni modifica la instalación de GeneXus de forma automática (ver [Instalación](#instalación)).
+A esto se suma la aprobación de cambios, con las excepciones de [Flujo de una escritura](#flujo-de-una-escritura). Además, GxBrain solo copia archivos a la carpeta `Packages` de GeneXus si dices que sí, al actualizar; nunca cierra GeneXus ni ejecuta `genexus.exe /install` (ver [Instalación](#instalación)).
 
 ## Estructura del repositorio
 
 ```
 V3.1/
-├── AGENTS.md                          # Reglas e instrucciones para agentes/LLMs que trabajan sobre este repo
-├── GxBrain-Diccionario-y-Diagramas.md # Documento de arquitectura detallado, con diagramas por nivel
 ├── LICENSE
 ├── .env                                # Configuración local (rutas del ambiente)
-├── docs/                              # Planes y specs de features puntuales
+├── doc/                               # Documentación de arquitectura y planes
+│   └── GxBrain-Diccionario-y-Diagramas.md # Arquitectura detallada, con diagramas por nivel
 └── Plugins/
     ├── Build-GxBrain.ps1              # Script de build (único método soportado)
     ├── Backup-Plugins.ps1             # Script de respaldo — usa la ruta definida en .env
@@ -479,7 +543,7 @@ V3.1/
 
 ## Requisitos
 
-- GeneXus 18 instalado (provee el runtime del SDK Artech en tiempo de ejecución del plugin)
+- GeneXus 16 o GeneXus 18 instalado (provee el runtime del SDK Artech en tiempo de ejecución del plugin)
 - .NET Framework 4.8 / SDK compatible con MSBuild para `net48`
 - SQL Server accesible (historial de conversación, caché de respuestas, configuración persistida del panel)
 - [opencode](https://opencode.ai) 2.x (paquete npm `@opencode/cli`; también detecta instalaciones con pnpm) — CLI externa que actúa de host/cliente MCP y provee el acceso al LLM. Si no se encuentra automáticamente, definir `GXBRAIN_OPENCODE_PATH`. No hace falta si solo se usa Claude Code
@@ -490,7 +554,7 @@ V3.1/
 `Backup-Plugins.ps1` lee la ruta de destino de los respaldos desde `GXBRAIN_BACKUP_ROOT`, definida en el archivo `.env` en la raíz del repo:
 
 ```
-GXBRAIN_BACKUP_ROOT=Z:\GxBrain\V3.1
+GXBRAIN_BACKUP_ROOT=X:\Respaldos\GxBrain
 ```
 
 Quien clone el proyecto y use una ruta de respaldo distinta puede simplemente editar ese valor.
@@ -499,16 +563,20 @@ Quien clone el proyecto y use una ruta de respaldo distinta puede simplemente ed
 cd Plugins
 .\Build-GxBrain.ps1                  # Debug — incrementa el número de build automáticamente
 .\Build-GxBrain.ps1 -DoBackup        # Debug + backup explícito
-.\Build-GxBrain.ps1 -Config Release  # Release — requiere Backup-Plugins.ps1
+.\Build-GxBrain.ps1 -Config Release  # Release, con respaldo
+.\Build-GxBrain.ps1 -Gx 16           # GeneXus 16
+.\Build-GxBrain.ps1 -Gx Ambas        # GeneXus 16 y 18
 ```
 
 `dotnet build` directo **no** incrementa el número de build y no está soportado como método de compilación de este proyecto; usar siempre `Build-GxBrain.ps1`.
 
 Compilar en `-Config Release` (o pasar `-DoBackup` en Debug) ejecuta automáticamente `Backup-Plugins.ps1`, ubicado en `Plugins/` junto a `Build-GxBrain.ps1`. Ese script lee la ruta de destino del backup desde `GXBRAIN_BACKUP_ROOT` (variable de entorno o `.env`); si no está configurada, el script falla con un mensaje indicando cómo definirla.
 
-El binario resultante queda en `Plugins/src/nexus/GxBrain.Nexus.Panel/bin/{Config}/net48/GxBrain.dll`. El post-build copia el DLL y la carpeta `knowledge/` a `Plugins/DEPLOY/GxBrain/`.
+El binario queda en `Plugins/src/nexus/GxBrain.Nexus.Plugin/bin/{Config}/net48/GxBrain.dll` (GeneXus 16: `bin/gx16/{Config}/net48/`). El script lo despliega a `Plugins/DEPLOY/` (18) o `Plugins/DEPLOY-GX16/` (16).
 
 El schema de SQL Server (tablas bajo el esquema `gb`) se crea y actualiza solo, de forma idempotente, la primera vez que arranca el Coordinator — no hace falta correr ningún script a mano. La excepción es Full-Text Search: si no está instalado en la instancia de SQL Server, el historial cae a búsqueda difusa (LIKE + SOUNDEX) en vez de búsqueda en lenguaje natural; el log indica cómo instalarlo si se necesita.
+
+> Los zip de la Release incluyen `d2.exe`; si compilas desde el repositorio, ten en cuenta que `Plugins/knowledge/d2-validator/d2.exe` (renderizador de diagramas D2, binario de terceros de ~46MB) no está incluido por su tamaño. Para renderizar diagramas D2, descárgalo desde el [repositorio oficial de D2](https://github.com/terrastruct/d2/releases) y colócalo en esa ruta.
 
 ## Tests
 
@@ -516,22 +584,46 @@ El schema de SQL Server (tablas bajo el esquema `gb`) se crea y actualiza solo, 
 cd Plugins
 .\Run-Tests.ps1                                          # todos los tests
 .\Run-Tests.ps1 -Filter "FullyQualifiedName~KbObjectPart" # filtro NUnit sobre un subconjunto
+.\Run-Tests.ps1 -Gx 16                                    # tests contra GeneXus 16
 ```
 
-Corre dos suites: `GxBrain.Nexus.Tools.Test` (vía `dotnet test`, incluye el pipeline de escritura DryRun→Sentinel→Execute→Rollback) y `GxBrain.Cortex.Test` (vía `dotnet run`, pipeline de contexto: ContextService, KnowledgeLoader, SystemPromptBuilder, etc.). Requiere GeneXus 18 instalado — varios tests ejercitan `ToolRegistry`/`KbToolBase` contra el SDK real.
+Corre dos suites: `GxBrain.Nexus.Tools.Test` (vía `dotnet test`, incluye el pipeline de escritura DryRun→Sentinel→Execute→Rollback) y `GxBrain.Cortex.Test` (vía `dotnet run`, pipeline de contexto: ContextService, KnowledgeLoader, SystemPromptBuilder, etc.). Requiere GeneXus 18, o 16 con `-Gx 16` — varios tests ejercitan `ToolRegistry`/`KbToolBase` contra el SDK real.
 
 ## Instalación
 
-La instalación en GeneXus es siempre **manual** — el proyecto no ejecuta `genexus.exe /Install` ni copia archivos a las carpetas del IDE de forma automática:
+Cada Release trae el zip para descargar:
 
-1. Descargar el `.zip` de la [última release](https://github.com/ramunozp/GxBrain/releases).
-2. Descomprimirlo.
-3. Copiar todo su contenido a `<ruta de instalación de GeneXus>\Packages\` (por ejemplo `C:\GeneXus\18\Packages\`).
-4. Ejecutar `genexus.exe /Install` (paso manual del usuario, no lo hace el proyecto).
+| GeneXus | Archivo |
+|---|---|
+| 16 | `GxBrain-GX16_<versión>.zip` |
+| 18 | `GxBrain-GX18_<versión>.zip` |
 
-Quien compile el proyecto en vez de usar una release ya publicada, copia en su lugar el contenido de `Plugins/DEPLOY/GxBrain/` (generado por `Build-GxBrain.ps1`) a esa misma carpeta `Packages`.
+Hasta la versión 0.1.0.1853 hay un solo zip por Release.
 
-> `Plugins/knowledge/d2-validator/d2.exe` (renderizador de diagramas D2, binario de terceros de ~46MB) no está incluido en el repositorio por su tamaño. Para que el renderizado de diagramas D2 funcione, descargarlo desde el [repositorio oficial de D2](https://github.com/terrastruct/d2/releases) y colocarlo en esa misma ruta.
+### Instalación a mano
+
+1. Descargar de la [última Release](https://github.com/ramunozp/GxBrain/releases/latest) el zip de tu GeneXus.
+2. Antes de extraer, desbloquear el zip: clic derecho → **Propiedades** → **Desbloquear** → Aceptar (o en PowerShell, `Unblock-File .\GxBrain-GX18_<versión>.zip`; en GeneXus 16, el zip `GX16`). Si la casilla no aparece, no hace falta. Windows puede marcar los archivos descargados y, en ese caso, GeneXus puede no cargar `GxBrain.dll` (error 0x80131515).
+3. Cerrar GeneXus y descomprimirlo.
+4. Copiar todo su contenido a `<ruta de instalación de GeneXus>\Packages\` (por ejemplo `C:\GeneXus\18\Packages\`).
+5. Ejecutar `genexus.exe /install`.
+
+Si vienes de la 0.1.0.1853 o anterior, esta actualización se instala a mano.
+
+### Actualización desde Claude
+
+Desde una versión con actualizador, cuando hay una nueva (o si pides «actualiza GxBrain»):
+
+1. Claude muestra lo que cambió y pregunta si actualiza. Sin tu sí, no se copia nada.
+2. Descarga el zip de tu GeneXus y comprueba su tamaño y su SHA-256.
+3. Espera a que guardes y cierres GeneXus (GxBrain no lo cierra).
+4. Respalda la versión instalada y copia la nueva a `Packages`.
+5. Ejecutas tú `genexus.exe /install`.
+6. Abres la KB, sales de Claude y vuelves a entrar.
+
+También se puede desde la terminal: `gxbrain.cmd update`, `update install` y `update skip`.
+
+Quien compile el proyecto en vez de usar una release ya publicada, copia en su lugar todo el contenido de `Plugins/DEPLOY/` (GeneXus 18) o `Plugins/DEPLOY-GX16/` (GeneXus 16), generado por `Build-GxBrain.ps1`, a esa misma carpeta `Packages`.
 
 ## Estado del proyecto
 
@@ -544,9 +636,8 @@ Quien compile el proyecto en vez de usar una release ya publicada, copia en su l
 
 ## Documentación adicional
 
-- [`CHANGELOG.md`](CHANGELOG.md) — cambios por build
-- [`GxBrain-Diccionario-y-Diagramas.md`](GxBrain-Diccionario-y-Diagramas.md) — diccionario de términos y diagramas de arquitectura por nivel de detalle (componentes, puertos, modelo de reglas, secuencias completas)
-- [`AGENTS.md`](AGENTS.md) — convenciones de código, reglas no negociables y guía de build para quienes contribuyan con ayuda de un agente/LLM
+- [`CHANGELOG.md`](CHANGELOG.md) — cambios por versión
+- [`doc/GxBrain-Diccionario-y-Diagramas.md`](doc/GxBrain-Diccionario-y-Diagramas.md) — diccionario de términos y diagramas de arquitectura por nivel de detalle (componentes, puertos, modelo de reglas, secuencias completas)
 - `Plugins/knowledge/rag/` — documentación técnica de GeneXus que el LLM consulta en tiempo de ejecución
 - `Plugins/knowledge/skill/` — definiciones de cuándo y cómo usar cada herramienta
 
@@ -556,6 +647,7 @@ Este proyecto se distribuye bajo los términos de la [GNU General Public License
 
 ## Videos
 
+- [Un CRM en GeneXus 16 a partir de un pedido](https://youtu.be/3bTkTms_7tQ)
 - [https://www.youtube.com/watch?v=bNRb7P8awWQ](https://www.youtube.com/watch?v=bNRb7P8awWQ)
 - [https://youtu.be/dujRiaxUgdg](https://youtu.be/dujRiaxUgdg?si=0RcgmmkuQxprHQt0)
 - [https://youtu.be/pkC_YG1hT94](https://youtu.be/pkC_YG1hT94?si=FPQ0GspItmouoB5t)

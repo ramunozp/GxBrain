@@ -18,6 +18,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design
 
         protected override ToolResult ExecuteCore(SessionContext session, IReadOnlyDictionary<string, object> p)
         {
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.DesignSystemUnavailable);
+#else
             try
             {
                 var model = GetCurrentModel();
@@ -26,6 +29,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design
                 return ToolResult.Ok(new { count = names.Count, dsos = names });
             }
             catch (Exception ex) { Log.Error("Error en list_dsos.", ex); throw; }
+#endif
         }
     }
 }

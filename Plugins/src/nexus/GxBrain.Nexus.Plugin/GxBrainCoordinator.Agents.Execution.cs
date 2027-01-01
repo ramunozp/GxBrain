@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using GxBrain.Core.Models;
 using GxBrain.Core.CodeHunks;
 using GxBrain.Core.Validation;
+using GxBrain.Core.Localization;
 using GxBrain.Cortex.Context;
 using GxBrain.Logging;
 using GxBrain.Nexus.Plugin.Agents;
@@ -336,7 +337,7 @@ namespace GxBrain.Nexus.Plugin
                 // Agentes con tools declaradas conservan el comportamiento previo (sin get_context); los legados sin
                 // 'tools' (antes servidos por el servidor compartido) conservan get_context vía BuildEnvelopeFor.
                 Func<string, string, string, ContextEnvelope> promptCtx = null;
-                if (!hasDeclaredTools) promptCtx = BuildEnvelopeFor;
+                if (!hasDeclaredTools) promptCtx = (p, t, o) => BuildEnvelopeFor(p, t, o, likeChat: false);
 
                 agentMcpServer = new McpHttpServer(_toolsWrapper, promptCtx,
                     (toolName, toolArgs, toolSession) => ExecuteWriteAction(toolName, toolArgs, toolSession, writeCtx),
@@ -447,6 +448,20 @@ namespace GxBrain.Nexus.Plugin
                     Log.Warn($"[GxBrain] Agente '{agent.Name}': se desactivó (/agent off) durante la corrida sobre {objType}:{objName} — se descartan sus propuestas pendientes y no se aplica nada.");
                     PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Cancelado (agente desactivado)");
                     return;
+                }
+
+                // Solo lectura: nada se escribe; lo propuesto queda como plan pendiente. Si no hay nada que
+                // escribir sigue el camino normal (que solo informa).
+                if (IsAgentReadOnly())
+                {
+                    var proposal = AgentReadOnlyProposal.Merge(TakeAgentBatch(objType, objName),
+                        FilterAgentFinalActions(agent, writeCtx, resp.Actions, objType, objName));
+                    if (proposal.Count > 0)
+                    {
+                        PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", Msg.ReadOnlyModeActive(_language));
+                        HoldAgentProposal(agent, objType, objName, proposal, resp.Explanation);
+                        return;
+                    }
                 }
 
                 MarkAgentSelfApplied(agent.Name, objType, objName);
@@ -673,7 +688,14 @@ namespace GxBrain.Nexus.Plugin
             }
             MarkAgentSelfApplied(agent.Name, objType, objName);
             PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Aplicando cambios…");
-            var exec = _execEngine.Execute(_session, planActions);
+            var exec = ExecuteAgentPlan(planActions);
+            if (!exec.Success && IsAgentReadOnly())
+            {
+                // Solo lectura activado mientras se validaba.
+                UnmarkAgentSelfApplied(agent.Name, objType, objName);
+                HoldAgentProposal(agent, objType, objName, planActions, resp?.Explanation);
+                return;
+            }
             if (!exec.Success)
             {
                 PostAgentProgress(runKey, $"{agent.Name} → {objType}:{objName}", "Error al aplicar");

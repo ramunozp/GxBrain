@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -220,7 +220,11 @@ namespace GxBrain.Nexus.Plugin
             List<(string objName, string objType)> objetos = new List<(string, string)>();
             var tiposABuscar = (agent.ObjectTypes != null && agent.ObjectTypes.Count > 0)
                 ? agent.ObjectTypes
-                : GxBrain.Nexus.Tools.Tools.Registry.KbObjectPartRegistry.AllTypes;
+                // Sin tipos configurados: todos los tipos de objeto, menos los atributos (no son objetos
+                // sobre los que corra un agente y una KB tiene miles).
+                : GxBrain.Nexus.Tools.Tools.Registry.KbObjectPartRegistry.AllTypes
+                    .Where(t => !string.Equals(t, GxBrain.Core.Tools.ActionTarget.AttributeType, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
             try
             {
                 foreach (var tipoBuscado in tiposABuscar)

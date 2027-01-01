@@ -25,7 +25,7 @@ Leer antes de actuar: `knowledge/rag/genexus-variable-rag.md`
 2. `get_variables_part` → verificar si ya existe
 3. `add_sdt_variable` (objectName, objectType, variableName, sdtName, sdtModule, isCollection, description)
    - Para `&Message`: sdtName="Messages.Message", sdtModule="GeneXus.Common", isCollection=false
-   - Para `&Messages`: sdtName="Messages", sdtModule="GeneXus.Common", isCollection=true
+   - Para `&Messages`: sdtName="Messages", sdtModule="GeneXus.Common", isCollection=false (el tipo ya es una colección)
 
 ### Caso: Verificar variables antes de escribir código
 1. `get_variables_part` → leer variables actuales
@@ -36,6 +36,6 @@ Leer antes de actuar: `knowledge/rag/genexus-variable-rag.md`
 ## Restricciones críticas
 - Para `&Message` y `&Messages` → usar SIEMPRE `add_sdt_variable`, NUNCA `add_variable`
 - `&Message` requiere `&Messages` declarada en el mismo objeto para poder usar `.Add()`
-- Propiedad `BasedOn` NO disponible en SDK 18.15.13 (U14) — usar el tipo base del dominio
+- Propiedad `BasedOn` NO disponible en GeneXus 18 (U14) — usar el tipo base del dominio
 - Nombres en PascalCase sin prefijo `&` (el `&` lo agrega GeneXus automáticamente)
 - `&Message = new()` es OBLIGATORIO antes de cada `&Messages.Add()`

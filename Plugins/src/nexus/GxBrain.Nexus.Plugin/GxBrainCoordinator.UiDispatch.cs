@@ -81,7 +81,9 @@ namespace GxBrain.Nexus.Plugin
         // El 3er elemento (cyclesUsed) es null cuando Sentinel no intervino (DryRun pasó directo).
         private (System.Collections.Generic.List<ToolCallEntry>, string, int?) ValidateAndCorrect(
             System.Collections.Generic.List<ToolCallEntry> actions, string explanation,
-            System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+            System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken),
+            bool allowInternalCorrection = true,
+            string perfOp = "validate")
         {
             var swTotal = System.Diagnostics.Stopwatch.StartNew();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -100,6 +102,7 @@ namespace GxBrain.Nexus.Plugin
             if (_toolsWrapper != null)
             {
                 var preCheck = PlanPreValidator.Validate(actions, _toolsWrapper, _session);
+                LogPerf(perfOp, "pre-validation", sw);
                 Log.Info($"[GxBrain/Perf] ValidateAndCorrect: PlanPreValidator → {sw.ElapsedMilliseconds}ms (blocking={preCheck.HasBlockingErrors}, stripped={preCheck.ActionsToStrip.Count})");
 
                 // Descarte silencioso de acciones con patrón 100% determinístico (ej. PK
@@ -140,12 +143,36 @@ namespace GxBrain.Nexus.Plugin
                 }
             }
 
+            // Solo lectura: sin DryRun ni Sentinel (ambos escriben temporales en la KB). Igual que ValidateReadOnlyPlan,
+            // basta el prevalidador. El chat muestra la tarjeta del plan y, al aprobarla, entrega la guía.
+            if (IsAgentReadOnly())
+            {
+                _lastValidateAndCorrectDryRun = null;
+                Log.Info("[GxBrain] ValidateAndCorrect con solo lectura: sin DryRun ni Sentinel; solo prevalidador.");
+                return (actions, explanation, null);
+            }
+
             sw.Restart();
-            var dry = _dryRun.ValidateStrong(_session, actions, cancellationToken: cancellationToken);   // crea objeto temporal y valida el plan completo
+            DryRunResult dry;
+            try
+            {
+                dry = _dryRun.ValidateStrong(_session, actions, cancellationToken: cancellationToken);   // crea objeto temporal y valida el plan completo
+            }
+            catch (GxBrain.Nexus.Tools.Tools.Validation.Rollback.ValidationBlockedException ex)
+            {
+                // No es un error del plan: no se corrige, se avisa al usuario.
+                Log.Warn("[GxBrain] ValidateAndCorrect: " + ex.Message);
+                return (new System.Collections.Generic.List<ToolCallEntry>(), explanation + "\n\n⚠️ " + ex.Message, null);
+            }
+            LogPerf(perfOp, "dryrun", sw);
             Log.Info($"[GxBrain/Perf] ValidateAndCorrect: DryRun.ValidateStrong → {sw.ElapsedMilliseconds}ms (executable={dry.Executable}, errores={dry.Errores?.Count ?? 0})");
             if (dry.Executable) { _lastValidateAndCorrectDryRun = dry; Log.Info($"[GxBrain/Perf] ValidateAndCorrect: TOTAL={swTotal.ElapsedMilliseconds}ms (DryRun pasó directo)"); return (actions, explanation, null); }
 
-            if (_sentinel != null)
+            // Corrector interno (Sentinel → LLM por opencode) SOLO cuando lo conduce el chat o un agente
+            // (ver CorrectionPolicy). Con un cliente MCP externo (Claude Code, opencode u otro por terminal)
+            // no se invoca: se devuelven los errores del DryRun para que ese agente corrija el plan. En GX16
+            // _sentinel es null (no se arma el motor opencode), así que este bloque tampoco corre.
+            if (_sentinel != null && allowInternalCorrection)
             {
                 var objectType = FirstObjectType(actions);
                 var agentModel = string.IsNullOrWhiteSpace(_agentModel) ? _model : _agentModel;
@@ -159,6 +186,7 @@ namespace GxBrain.Nexus.Plugin
                 var refined = _sentinel.Refine(_session, BuildActionsResponse(explanation, actions), objectType, agentModel,
                     onProgress: text => PostSentinelProgress(text), knownFailedDryRun: dry, kbLimitsHint: kbLimitsHint,
                     cancellationToken: cancellationToken);
+                LogPerf(perfOp, "sentinel", sw);
                 Log.Info($"[GxBrain/Perf] ValidateAndCorrect: Sentinel.Refine → {sw.ElapsedMilliseconds}ms (valid={refined.IsValid}, cycles={refined.CyclesUsed})");
                 if (refined.IsValid)
                 {
@@ -170,7 +198,10 @@ namespace GxBrain.Nexus.Plugin
                             refined.CyclesUsed);
                 }
             }
-            // No se pudo corregir → no ofrecer un plan roto.
+            // No se pudo corregir (o no corresponde corregir internamente) → se devuelven los errores del
+            // DryRun. Con cliente externo esto es lo esperado: corrige el agente que conduce (Claude, etc.).
+            if (!allowInternalCorrection)
+                Log.Info("[GxBrain] ValidateAndCorrect: corrección interna omitida (conduce un cliente externo); se devuelven los errores del DryRun.");
             Log.Info($"[GxBrain/Perf] ValidateAndCorrect: TOTAL={swTotal.ElapsedMilliseconds}ms (rechazado)");
             return (new System.Collections.Generic.List<ToolCallEntry>(),
                     explanation + "\n\n⚠️ El plan no pasó la validación de GeneXus: " + string.Join(" | ", dry.Errores),
@@ -219,8 +250,8 @@ namespace GxBrain.Nexus.Plugin
         private static string FirstObjectName(System.Collections.Generic.List<ToolCallEntry> actions)
         {
             foreach (var a in actions)
-                if (a?.Parameters != null && a.Parameters.TryGetValue("objectName", out var v) && v != null)
-                    return v.ToString();
+                if (ActionTarget.NameOf(a) is string name)
+                    return name;
             return null;
         }
 
@@ -258,10 +289,8 @@ namespace GxBrain.Nexus.Plugin
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
-                a.Parameters.TryGetValue("objectType", out var t);
-                a.Parameters.TryGetValue("objectName", out var n);
-                var name = n?.ToString() ?? "";
-                var type = t?.ToString() ?? "";
+                var name = ActionTarget.NameOf(a) ?? "";
+                var type = ActionTarget.TypeOf(a) ?? "";
                 if (name.Length == 0) continue;
                 if (!canonicalName.ContainsKey(name)) canonicalName[name] = name;
                 if (!canonicalType.TryGetValue(name, out var existing) || string.IsNullOrEmpty(existing))
@@ -272,8 +301,7 @@ namespace GxBrain.Nexus.Plugin
             foreach (var a in actions)
             {
                 if (a?.Parameters == null) continue;
-                a.Parameters.TryGetValue("objectName", out var n);
-                var name = n?.ToString() ?? "";
+                var name = ActionTarget.NameOf(a) ?? "";
                 var canonName = canonicalName.TryGetValue(name, out var cn) ? cn : name;
                 var canonType = canonicalType.TryGetValue(name, out var ct) ? ct : "";
                 // Reescribir el objectType de CADA acción con el canónico — sin esto, una acción que

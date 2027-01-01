@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using GxBrain.Core.Interfaces;
 using System.IO;
@@ -16,7 +16,7 @@ namespace GxBrain.Nexus.Plugin
         private static readonly GxLogger CoordLog = GxLogger.For<GxBrainCoordinator>();
 
         private readonly AgentPlanCoordinator _coord = new AgentPlanCoordinator();
-        private AgentServePool _agentServePool;
+        private AgentServePool _agentServePool = null;   // GX16: nunca se asigna (sin motor de agentes)
 
         private void CancelRunningAgentsForPlan(IReadOnlyList<string> objKeysToCancel)
         {
@@ -40,13 +40,13 @@ namespace GxBrain.Nexus.Plugin
             var toDispatch = _coord.OnPlanEnded();
             if (toDispatch.Count == 0) return;
 
-            // Mismo gate que TriggerAgents (ver _chatStartedForAgents) — sin este chequeo, los
+            // Mismo gate que TriggerAgents (ver AreAgentsEnabled) — sin este chequeo, los
             // agentes diferidos de una sesión anterior se re-despachaban directo por aquí, sin pasar
             // por TriggerAgents, ignorando el "no correr hasta Iniciar chat" (caso: click en Nueva
             // sesión, que llama a este método para liberar agentes que habían quedado en espera).
-            if (!_chatStartedForAgents)
+            if (!AreAgentsEnabled())
             {
-                CoordLog.Info($"[Coord] {toDispatch.Count} agente(s) diferido(s) descartado(s) — el chat todavía no se inició en esta sesión.");
+                CoordLog.Info($"[Coord] {toDispatch.Count} agente(s) diferido(s) descartado(s) — el chat no se inició en esta sesión y no hay actividad reciente de un cliente MCP externo.");
                 return;
             }
 
@@ -75,8 +75,8 @@ namespace GxBrain.Nexus.Plugin
 
             public void Dispose()
             {
-                try { Client?.Dispose(); } catch { }
-                try { Runner?.Dispose(); } catch { }
+                try { Client?.Dispose(); } catch (Exception ex) { CoordLog.Warn("[Coord] Dispose cliente de agente: " + ex.Message); }
+                try { Runner?.Dispose(); } catch (Exception ex) { CoordLog.Warn("[Coord] Dispose serve de agente: " + ex.Message); }
             }
         }
 
@@ -211,7 +211,7 @@ namespace GxBrain.Nexus.Plugin
                 {
                     foreach (var slot in _slots)
                     {
-                        try { slot.Dispose(); } catch { }
+                        try { slot.Dispose(); } catch (Exception ex) { CoordLog.Warn("[Coord] Dispose slot de agente: " + ex.Message); }
                     }
                     _slots.Clear();
                 }

@@ -5,6 +5,7 @@ using Artech.Architecture.UI.Framework.Services;
 using Artech.Genexus.Common;
 using GxBrain.Core.Models;
 using GxBrain.Logging;
+using GxBrain.Nexus.Tools.Infrastructure;
 using GxBrain.Nexus.Tools.Tools.Base;
 
 namespace GxBrain.Nexus.Tools.Tools.Ide
@@ -34,7 +35,11 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                     catch (Exception ex) { Log.Warn($"[get_kb_info] GxModel no disponible: {ex.Message}."); }
 
                     string generator = "unknown";
+#if GX16
+                    try { generator = gxModel?.Environment?.Description ?? "unknown"; }
+#else
                     try { generator = gxModel?.Generator?.ToString() ?? "unknown"; }
+#endif
                     catch (Exception ex) { Log.Warn($"[get_kb_info] Generator no disponible: {ex.Message}."); }
 
                     string dbms = "unknown";
@@ -58,7 +63,7 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                         connectionString    = MaskPassword(session.ConnectionString),
                         generator           = generator,
                         dbms                = dbms,
-                        genexusVersion      = GetGeneXusVersion(),
+                        genexusVersion      = GeneXusVersion.Current(),
                         platform            = platform,
                         modelId             = gxModel?.Model?.Id,
                         modelName           = gxModel?.Model?.Name,
@@ -71,7 +76,7 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                     sessionId        = session.SessionId,
                     kbPath           = session.KbPath,
                     connectionString = MaskPassword(session.ConnectionString),
-                    genexusVersion   = GetGeneXusVersion(),
+                    genexusVersion   = GeneXusVersion.Current(),
                     note             = "KB no activa en el IDE — datos desde sesión."
                 });
             }
@@ -113,35 +118,6 @@ namespace GxBrain.Nexus.Tools.Tools.Ide
                 return val?.ToString() ?? "unknown";
             }
             return "unknown";
-        }
-
-        private static readonly GxLogger StaticLog = GxLogger.For(typeof(GetKbInfoTool));
-
-        private static string GetGeneXusVersion()
-        {
-            try
-            {
-                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\GeneXus\GeneXus18"))
-                {
-                    if (key != null)
-                    {
-                        var version = key.GetValue("ProductVersion") as string;
-                        if (!string.IsNullOrEmpty(version)) return version;
-                        var installDir = key.GetValue("InstallDir") as string;
-                        if (!string.IsNullOrEmpty(installDir))
-                        {
-                            var exe = System.IO.Path.Combine(installDir, "Genexus.exe");
-                            if (System.IO.File.Exists(exe))
-                            {
-                                var ver = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe);
-                                return ver.FileVersion ?? "18";
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) { StaticLog.Warn($"[get_kb_info] No se pudo leer la versión de GeneXus del registro: {ex.Message}."); }
-            return "18";
         }
     }
 }

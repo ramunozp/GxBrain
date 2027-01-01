@@ -16,10 +16,10 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear Report nuevo
 1. `check_object_exists` (objectName, objectType: Report) — abortar si ya existe
-2. `create_object` (objectName, objectType: Report, description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType: Report, targetFolder)
+2. `create_object` (objectName, objectType: Report, description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. `get_variables_part` — verificar variables actuales
 4. `add_variable` (objectName, variableName, dataType, length, description, columnTitle) — agregar variables necesarias
-5. `set_part_content` (objectName, objectType: Report, partName: "SourcePart", content) — escribir PrintBlock con al menos una banda Detail
+5. `set_part_content` (objectName, objectType: Report, partName: "SourcePart", content) — escribir el código del reporte; la sintaxis de bandas no está confirmada en la referencia (ver RAG)
 6. `set_part_content` (objectName, objectType: Report, partName: "RulesPart", content) — agregar regla Output si corresponde
 
 ### Caso: Modificar Report existente
@@ -31,5 +31,5 @@ Activar cuando el usuario pide:
 ## Restricciones críticas
 - Report NO tiene EventsPart ni WebFormPart — no intentar escribirlos
 - Parts válidas: SourcePart, RulesPart, VariablesPart
-- La banda Detail es obligatoria — sin ella el Report no tiene estructura funcional
-- Los atributos referenciados en bandas deben existir en la KB antes de guardar
+- Los atributos referenciados en el reporte deben existir en la KB antes de guardar
+- No escribir bloques de bandas sin confirmar su sintaxis

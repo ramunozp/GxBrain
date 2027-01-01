@@ -7,6 +7,7 @@ using Artech.Architecture.UI.Framework.Services;
 using Artech.Genexus.Common;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using GxBrain.Nexus.Tools.Tools.Registry;
 using GxBrain.Nexus.Tools.Context;
 using GxBrain.Logging;
@@ -54,7 +55,16 @@ namespace GxBrain.Nexus.Tools.Tools.Base
                 if (paramError != null)
                     return ToolResult.Fail(paramError);
 
-                var result = ExecuteCore(session, parameters);
+                ToolResult result;
+                if (parameters.TryGetValue(UndoParameters.Restore, out var saved) && saved is UndoState previous)
+                    result = previous.Restore();
+                else if (GetBool(parameters, UndoParameters.Capture))
+                {
+                    var state = CaptureState(session, parameters);
+                    result = state != null ? ToolResult.Ok(state) : ToolResult.Fail($"'{Name}' no puede capturar el estado previo.");
+                }
+                else
+                    result = ExecuteCore(session, parameters);
 
                 if (result.Success)
                     Log.Info($"Tool '{Name}' completada exitosamente.");
@@ -63,12 +73,22 @@ namespace GxBrain.Nexus.Tools.Tools.Base
 
                 return result;
             }
+            catch (Artech.Common.Diagnostics.ValidationException vex)
+            {
+                // El detalle del rechazo está en Output, no en Message.
+                Log.Error($"GeneXus rechazó un guardado en la tool '{Name}'.", vex);
+                return ToolResult.Fail(BuildSaveError($"la operación de la tool '{Name}'", vex));
+            }
             catch (Exception ex)
             {
                 Log.Error($"Excepción en tool '{Name}'.", ex);
                 return ToolResult.Fail($"Error interno en tool '{Name}': {ex.Message}");
             }
         }
+
+        /// <summary>Estado previo de lo que la llamada va a cambiar, para deshacerla. null = sin deshacer.</summary>
+        protected virtual UndoState CaptureState(SessionContext session,
+            IReadOnlyDictionary<string, object> parameters) => null;
 
         protected abstract ToolResult ExecuteCore(
             SessionContext session,
@@ -160,7 +180,7 @@ namespace GxBrain.Nexus.Tools.Tools.Base
         }
 
         // ── Límite de longitud de Description ──────────────────────────────────
-        // Verificado contra la KB real (INFORMATION_SCHEMA.COLUMNS, GX_KB_perueba2, 2026-07-17):
+        // Verificado contra una KB real (INFORMATION_SCHEMA.COLUMNS, 2026-07-17):
         // OBJECT.obj_title, EntityVersion.EntityVersionDescription y
         // ModelEntityVersion.ModelEntityVersionDescription son varchar(256). Atributos y variables
         // son KBObjects (o versionan como tal), así que su Description pasa por las mismas columnas.
@@ -183,18 +203,18 @@ namespace GxBrain.Nexus.Tools.Tools.Base
 
         // ── Límite de longitud de nombres (Attribute/Table/Object) ────────────
         // Verificado por reflexión contra Artech.Architecture.Common.dll y Artech.Genexus.Common.dll
-        // (2026-07-17): el modelo expone GetPropertyValue<T>("SignificantAttributeNameLength" /
-        // "SignificantTableNameLength" / "SignificantObjectNameLength"), preferencia CONFIGURABLE por
-        // KB (default GeneXus 30, puede cambiar en cualquier momento vía Model Properties del IDE) — no
+        // (2026-07-17): el modelo expone GetPropertyValue<T>() con los ids de Properties.MODEL
+        // (ATTNAME_LEN / TBLNAME_LEN / OBJNAME_LEN), preferencia CONFIGURABLE por
+        // KB (default GeneXus 30 para atributos y tablas, 128 para objetos, puede cambiar en cualquier momento vía Model Properties del IDE) — no
         // es un valor fijo, por eso se lee del modelo en cada solicitud, nunca cacheado. El límite físico
         // duro es 128 (columna OBJECT.obj_name en SQL Server, verificado con INFORMATION_SCHEMA.COLUMNS),
         // así que el valor leído siempre se acota con Math.Min a ese techo.
         private const int HardNameLengthCeiling = 128;
         private const int DefaultSignificantNameLength = 30; // default GeneXus si la preferencia no se pudo leer
 
-        public const string SignificantAttributeNameLengthProperty = "SignificantAttributeNameLength";
-        public const string SignificantTableNameLengthProperty = "SignificantTableNameLength";
-        public const string SignificantObjectNameLengthProperty = "SignificantObjectNameLength";
+        public const string SignificantAttributeNameLengthProperty = Artech.Genexus.Common.Properties.MODEL.SignificantAttributeNameLength;
+        public const string SignificantTableNameLengthProperty = Artech.Genexus.Common.Properties.MODEL.SignificantTableNameLength;
+        public const string SignificantObjectNameLengthProperty = Artech.Genexus.Common.Properties.MODEL.SignificantObjectNameLength;
 
         // Devuelve el límite de caracteres configurado en ESTE modelo para el tipo de nombre indicado
         // (una de las tres constantes *Property de arriba), acotado al techo físico de la KB.
@@ -208,7 +228,7 @@ namespace GxBrain.Nexus.Tools.Tools.Base
                     if (configured > 0) return Math.Min(configured, HardNameLengthCeiling);
                 }
             }
-            catch { /* preferencia no disponible en este modelo: usar default de GeneXus */ }
+            catch (Exception ex) { StaticLog.Warn($"Preferencia '{propertyName}' no disponible en este modelo; se usa el default de GeneXus: {ex.Message}"); }
             return DefaultSignificantNameLength;
         }
 
@@ -356,28 +376,54 @@ namespace GxBrain.Nexus.Tools.Tools.Base
             var typeDesc = KBObjectDescriptor.Get(type);
             if (typeDesc != null)
             {
-                return model.Objects.GetAll()
-                    .FirstOrDefault(o =>
-                        string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)
-                        && o.Type == typeDesc.Id);
+                // Búsqueda directa (módulo raíz o nombre calificado) y, si no resuelve, por nombre en
+                // cualquier módulo. Sin recorrer la KB.
+                return FindByName(model, typeDesc.Id, name)
+                       ?? KbLookup.ByName(model, name, typeDesc.Id).FirstOrDefault();
             }
             // Sin tipo: preferir el objeto no derivado (ej. Transaction) por sobre la Table
             // física homónima que GeneXus autogenera; la Table solo se devuelve si es el
             // único match por nombre.
             KBObject fallback = null;
-            foreach (var o in model.Objects.GetAll())
+            foreach (var o in KbLookup.ByName(model, name))
             {
-                if (!string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!DerivedObjectTypes.IsDerived(o)) return o;
                 if (fallback == null) fallback = o;
             }
             if (fallback == null)
-            {
-                var all = model.Objects.GetAll().ToList();
-                var top10 = string.Join(", ", all.Take(10).Select(o => $"{o.Name}({o.Type})"));
-                StaticLog.Warn($"[FindObject] No encontrado '{name}' tipo='{type}' — total objetos en modelo: {all.Count}. Primeros 10: [{top10}]");
-            }
+                StaticLog.Warn($"[FindObject] No encontrado '{name}' tipo='{type}'.");
             return fallback;
+        }
+
+        private static KBObject FindByName(KBModel model, Guid typeId, string name)
+        {
+            if (model == null || string.IsNullOrWhiteSpace(name)) return null;
+            try
+            {
+                return KBObject.Get(model, typeId, new QualifiedName(typeId, name));
+            }
+            catch (Exception ex)
+            {
+                StaticLog.Warn($"[FindObject] Búsqueda directa de '{name}' falló, se recorre el modelo: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>Atributo global por nombre: búsqueda directa del SDK; recorrido solo si esta falla.</summary>
+        protected static Artech.Genexus.Common.Objects.Attribute FindAttribute(KBModel model, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return null;
+            try
+            {
+                // Los atributos son globales: la búsqueda directa resuelve todos, también el "no existe".
+                return Artech.Genexus.Common.Objects.Attribute.Get(model, name);
+            }
+            catch (Exception ex)
+            {
+                StaticLog.Warn($"[FindAttribute] Búsqueda directa de '{name}' falló, se recorren los atributos: {ex.Message}");
+            }
+            return Artech.Genexus.Common.Objects.Attribute.GetAll(model)
+                .FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 
         // Devuelve la referencia VIVA del KBObject si el documento está abierto en el editor
@@ -404,6 +450,28 @@ namespace GxBrain.Nexus.Tools.Tools.Base
             }
 
             return obj;
+        }
+
+        // ── Relectura tras guardar ────────────────────────────────────────────
+
+        protected static KBObject Reread(KBModel model, KBObject obj) => model.Objects.Get(obj.Key) ?? obj;
+
+        /// <summary>Error de relectura: deshace lo escrito (si la tool sabe cómo) y lo informa.</summary>
+        protected ToolResult ReadBackFailed(string what, string diff, Action revert = null)
+        {
+            bool? reverted = null;
+            if (revert != null)
+            {
+                try { revert(); reverted = true; }
+                catch (Exception ex)
+                {
+                    reverted = false;
+                    Log.Error($"No se pudo revertir {what} tras la relectura.", ex);
+                }
+            }
+            var message = Parts.ReadBackDiff.FailMessage(what, diff, reverted);
+            Log.Warn($"[{Name}] {message}");
+            return ToolResult.Fail(message);
         }
 
         // ── Descripción de acción para el plan (visible al usuario) ───────────
@@ -447,7 +515,7 @@ namespace GxBrain.Nexus.Tools.Tools.Base
                 return "Mover a " + tf;
 
             if (p.TryGetValue("propertyName", out var prop) && prop != null)
-                return "Propiedad " + prop;
+                return "Propiedad " + GxBrain.Core.Guided.GuidedPropertyNames.Display(prop.ToString());
 
             if (p.TryGetValue("indexName", out var idx) && idx != null)
                 return "Índice " + idx;
@@ -488,7 +556,7 @@ namespace GxBrain.Nexus.Tools.Tools.Base
 
         // ── Validación de parámetros requeridos ───────────────────────────────
 
-        private string ValidateRequiredParameters(IReadOnlyDictionary<string, object> parameters)
+        protected string ValidateRequiredParameters(IReadOnlyDictionary<string, object> parameters)
         {
             foreach (var param in Parameters)
             {

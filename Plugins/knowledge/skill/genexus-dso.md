@@ -15,27 +15,27 @@ Activar cuando el usuario pide:
 ## Secuencia de herramientas
 
 ### Caso: Crear DSO nuevo
+`create_object` no crea DSO. Se crea con `create_design`:
 1. `check_object_exists` — verificar que no exista
-2. `create_object` (objectName, objectType=DesignSystem, description) → si hay carpeta destino: `move_object_to_folder` (targetFolder)
-3. `get_object_properties` (objectName, objectType) — revisar propiedades del DSO creado
-4. `update_object_property` (objectName, propertyName, propertyValue) — agregar/modificar tokens (`#colors`, `#spacing`, etc.) y estilos
+2. `create_design` (name, tokensJson, source, baseLibrary) — `tokensJson` admite: `primary`, `secondary`, `accent`, `success`, `warning`, `danger`, `info`, `neutrals` (lista), `fontFamily`, `radius`, `shadow`, `spacingBase`. `baseLibrary` por defecto es `GeneXusUnanimo.UnanimoWeb`. Solo existe en GeneXus 18.
+3. `dump_dso` (name) — revisar tokens y estilos generados
 
 ### Caso: Modificar tokens o estilos de DSO existente
 1. `check_object_exists`
-2. `get_object_properties`
-3. `update_object_property` (objectName, propertyName, propertyValue) — modificar la propiedad correspondiente (tokens, styles, description)
+2. `dump_dso` (name) — leer tokens y estilos actuales
+3. No hay una tool verificada que edite tokens o estilos de un DSO existente. Explícalo al usuario y no uses `update_object_property` para tokens sin confirmarlo antes.
 
 ### Caso: Asignar DSO a Panel o WebPanel
-1. `check_object_exists` (DSO)
-2. `check_object_exists` (Panel/WebPanel destino)
+1. `check_object_exists` del DSO
+2. `check_object_exists` del Panel/WebPanel destino
 3. `get_object_properties` (Panel/WebPanel)
 4. `update_object_property` (objectName: Panel/WebPanel, propertyName: "Style", propertyValue: nombre del DSO) — asignar propiedad `Style`
 
 ## Restricciones críticas
-- R1: Debe tener sección `tokens` con al menos `#colors` y `#spacing`
+- R1: Debe tener sección `tokens` con `#colors` (la genera `create_design`; `#fonts` se agrega si hay `fontFamily`)
 - R3: Variables `$` en styles deben estar declaradas en tokens — nunca referenciar variable no definida
 - R4: Declarar `@color-scheme` con al menos variante `light`
 - R6: No usar valores hardcodeados en styles si existe variable en tokens (`$colors.surface` no `#ffffff`)
-- R7: `#colors` debe incluir tokens semánticos base: `surface`, `onSurface`, `primary`, `onPrimary`, `secondary`, `success`, `warning`, `error`
+- R7: `#colors` usa nombres en kebab-case, como los genera `create_design`: `primary`, `on-primary`, `secondary`, `on-secondary`, `surface`, `background`
 - R10: Si usa `@import`, el DSO importado debe existir en la KB — verificar con `check_object_exists`
 - R11: Panels/WebPanels que usen el DSO deben tener propiedad `Style` apuntando a él

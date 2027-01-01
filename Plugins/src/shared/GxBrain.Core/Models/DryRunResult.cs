@@ -8,6 +8,8 @@ namespace GxBrain.Core.Models
     {
         public bool Executable { get; set; } = true;
         public List<string> Errores { get; set; } = new List<string>();
+        /// <summary>Lo que no bloquea pero no se debe callar (errores previos, revisión incompleta).</summary>
+        public List<string> Avisos { get; set; } = new List<string>();
         public string DryRunNivel { get; set; } = "barato";   // "barato" | "fuerte"
 
         // Huella (hash) de las acciones de CADA grupo (objectName) validado en esta corrida, y los
@@ -18,17 +20,6 @@ namespace GxBrain.Core.Models
         public Dictionary<string, string> GroupActionsHash { get; set; } =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, List<string>> GroupErrors { get; set; } =
-            new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-
-        // Pedido explícito del usuario (2026-07-19): dependencias reales (atributos nuevos sobre un
-        // objeto YA EXISTENTE) que ValidateStrong comprometió REAL contra la KB durante ESTA validación
-        // (ver DryRunEngine.TryValidateAndCommitRealDependency) — objectName -> lista de nombres de
-        // atributo GLOBALES nuevos (attributeCreated=true) creados para esa dependencia. Solo se llena
-        // cuando 'Executable'=true (si falló, ValidateStrong ya los revirtió él mismo antes de volver).
-        // El llamador (GxBrainCoordinator) lo usa para poder deshacer estos commits si el usuario
-        // RECHAZA la tarjeta del plan después — sin esto, un plan rechazado podía dejar un atributo real
-        // de más en la KB, sin que nadie lo supiera limpiar.
-        public Dictionary<string, List<string>> RealDependencyCommits { get; set; } =
             new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
     }
 }

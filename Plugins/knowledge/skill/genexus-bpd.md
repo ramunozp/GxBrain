@@ -20,7 +20,7 @@ Leer antes de actuar: `knowledge/rag/genexus-bpd-rag.md`
 
 ### Caso: Crear BPD nuevo
 1. `check_object_exists` (objectName, objectType: "BPD") → verificar que no exista
-2. `create_object` (objectName, objectType: "BPD", description)
+2. Crear el BPD en el IDE de GeneXus: `create_object` no soporta el tipo BPD. Si ya existe, leerlo con las tools de lectura.
 3. `get_object_context` → confirmar creación
 
 > **Nota:** La estructura interna del BPD (tareas, eventos, compuertas, transiciones) se configura en el IDE visual de GeneXus — no es editable mediante MCP tools de texto.

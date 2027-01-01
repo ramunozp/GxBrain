@@ -52,15 +52,22 @@ namespace GxBrain.Nexus.Tools.Tools.RecycleBin
             {
                 var bytes = Convert.FromBase64String(entry.XpzBase64);
                 tempPath = Path.Combine(
-                    Path.GetTempPath(),
-                    $"gxbrain_restore_{Guid.NewGuid():N}.xpz");
+                    GxBrainFolders.RecycleBinDir(session) ?? throw new InvalidOperationException("La sesión no tiene carpeta de GxBrain."),
+                    $"restore_{Guid.NewGuid():N}.xpz");
                 File.WriteAllBytes(tempPath, bytes);
 
                 var importer = XpzServiceAccessor.CreateImporter(kb, tempPath, overwrite: true);
                 if (importer == null)
                     return ToolResult.Fail("No se pudo obtener el servicio de importación del SDK.");
 
-                XpzServiceAccessor.Import(importer);
+                // -1 = la importación falló: el objeto sigue en la papelera.
+                var failure = XpzImportOutcome.FailureMessage(XpzServiceAccessor.Import(importer), $"'{type}:{name}'");
+                if (failure != null)
+                    return ToolResult.Fail(failure + " El objeto sigue en la papelera.");
+                var model = GetCurrentModel();
+                if (model != null && FindObject(model, name, type) == null)
+                    return ReadBackFailed($"la restauración de '{type}:{name}'",
+                        "el objeto no quedó en la KB; sigue en la papelera");
                 _recycleBin.MarkRestored(entry.Id);
 
                 Log.Info($"restore_object: '{type}:{name}' restaurado exitosamente.");
@@ -75,12 +82,12 @@ namespace GxBrain.Nexus.Tools.Tools.RecycleBin
             catch (Exception ex)
             {
                 Log.Error($"Error en restore_object '{type}:{name}'.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"restaurar '{type}:{name}'", ex));
             }
             finally
             {
                 try { if (tempPath != null && File.Exists(tempPath)) File.Delete(tempPath); }
-                catch { /* best-effort */ }
+                catch (Exception ex) { Log.Warn("restore_object: no se pudo borrar el temporal: " + ex.Message); }
             }
         }
     }

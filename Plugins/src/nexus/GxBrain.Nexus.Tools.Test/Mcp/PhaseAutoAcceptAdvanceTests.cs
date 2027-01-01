@@ -216,6 +216,32 @@ namespace GxBrain.Nexus.Tools.Test.Mcp
             Assert.IsFalse(po.IsActive);
         }
 
+        // ── La fase avanza solo con TODOS sus objetos aplicados ──
+
+        [Test]
+        public void TryAdvancePhaseAfterApply_FaseConVariosObjetos_AvanzaSoloAlAplicarlosTodos()
+        {
+            var c = NewCoordinator();
+            var po = new PhaseOrchestrator(new RollbackManager());
+            po.StartPhases(new List<PhaseDefinition>
+            {
+                new PhaseDefinition { Number = 1, Description = "F1", ObjectNames = new List<string> { "Grupo", "TrnA", "TrnB" } },
+                new PhaseDefinition { Number = 2, Description = "F2", ObjectNames = new List<string> { "P_B" } }
+            }, origin: "terminal");
+            SetPhaseOrch(c, po);
+            SetAutoAccept(c, true);
+
+            InvokeTryAdvancePhaseAfterApply(c, Actions("create_subtype_group", "Grupo"), "aplicado");
+            InvokeTryAdvancePhaseAfterApply(c, Actions("create_object", "TrnA", "Transaction"), "aplicado");
+
+            Assert.AreEqual(1, po.CurrentPhase.Number, "Falta TrnB: la fase no debe avanzar.");
+            Assert.IsTrue(GetAutoAccept(c));
+
+            InvokeTryAdvancePhaseAfterApply(c, Actions("create_object", "TrnB", "Transaction"), "aplicado");
+
+            Assert.AreEqual(2, po.CurrentPhase.Number);
+        }
+
         // ── Problema 3: BuildNoActionableChangeCard ───────────────────────────
 
         private static (string header, string body) InvokeBuildNoActionableChangeCard(

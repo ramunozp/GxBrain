@@ -62,7 +62,12 @@ namespace GxBrain.Nexus.Tools.Login
             if (bytes.Length > CredApi.MaxBlobSize)
             {
                 // Límite de Credential Manager (2560 bytes): se descartan primero los datos de perfil prescindibles.
-                var slim = new StoredLogin { Token = login.Token, Login = login.Login, UserId = login.UserId };
+                // Los datos de renovación y la fecha de login NO se descartan: sin ellos la sesión se perdería a las 8 h.
+                var slim = new StoredLogin
+                {
+                    Token = login.Token, Login = login.Login, UserId = login.UserId,
+                    RefreshToken = login.RefreshToken, AccessExpiresAtUtc = login.AccessExpiresAtUtc, LoggedInAtUtc = login.LoggedInAtUtc
+                };
                 bytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(slim));
             }
 

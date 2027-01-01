@@ -125,7 +125,6 @@ namespace GxBrain.Nexus.Tools.Test.Tests
         [TestCase("DataProvider")]
         [TestCase("Transaction")]
         [TestCase("WebPanel")]
-        [TestCase("DataSelector")]
         [TestCase("URLRewrite")]
         public void TypesWithRules_ContainsExpectedTypes(string type)
         {
@@ -164,7 +163,6 @@ namespace GxBrain.Nexus.Tools.Test.Tests
         [TestCase("SDT",          GxPart.Sdt)]
         [TestCase("API",          GxPart.ServiceSource)]
         [TestCase("API",          GxPart.Variables)]
-        [TestCase("DataSelector", GxPart.Rules)]
         [TestCase("DataView",     GxPart.Source)]
         [TestCase("URLRewrite",   GxPart.Rules)]
         public void HasPart_ReturnsTrueForValidCombinations(string type, string part)
@@ -180,6 +178,7 @@ namespace GxBrain.Nexus.Tools.Test.Tests
         [TestCase("SDT",          GxPart.Variables)]
         [TestCase("Domain",       GxPart.Variables)]
         [TestCase("DataSelector", GxPart.Variables)]
+        [TestCase("DataSelector", GxPart.Rules)]
         [TestCase("API",          GxPart.Events)]
         [TestCase("Folder",       GxPart.Source)]
         public void HasPart_ReturnsFalseForInvalidCombinations(string type, string part)

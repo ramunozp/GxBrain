@@ -16,9 +16,8 @@ Leer antes de actuar: `knowledge/rag/genexus-image-rag.md`
 
 ### Caso: Crear Image nuevo
 1. `check_object_exists` (objectName, objectType: "Image") → si existe, pasar al caso Modificar
-2. `create_object` (objectName, objectType: "Image", description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType: "Image", targetFolder)
-3. `update_object_property` (objectName, objectType: "Image", propertyName: DefaultImage o variante por defecto, propertyValue: ruta del archivo)
-4. Si hay variantes adicionales por estilo: `update_object_property` por cada variante (objectName, propertyName: variante/estilo, propertyValue: ruta)
+2. `create_object` (objectName, objectType: "Image", description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`). `create_object` genera solo una imagen de placeholder de 16×16 píxeles: no carga el archivo real.
+3. Cargar el archivo real y sus variantes: no hay una tool verificada para subir archivos de imagen. Indica al usuario que lo haga en el IDE de GeneXus o pide confirmación antes de intentar `update_object_property`.
 
 ### Caso: Modificar Image existente (agregar variante)
 1. `check_object_exists` (objectName, objectType: "Image") → confirmar existencia
@@ -31,6 +30,6 @@ Leer antes de actuar: `knowledge/rag/genexus-image-rag.md`
 
 ## Restricciones críticas
 - Debe tener al menos una variante — sin variantes el objeto no tiene contenido visual (R1)
-- Formatos válidos: jpg, png, svg — otros formatos no se renderizan (R2)
-- Siempre crear variante por defecto — necesaria cuando no hay variante específica para el contexto (R3)
-- Resolución adecuada para no afectar performance (R4)
+- Formatos: png, jpeg, bmp y gif en todas las plataformas; svg solo en web (R2). Para svg no definas variantes de densidad ni de estilo.
+- Crear una variante por defecto (sin densidad, idioma ni estilo específicos), para cuando no haya una variante exacta para el contexto (R3)
+- Usa una resolución adecuada para no afectar el rendimiento (R4)

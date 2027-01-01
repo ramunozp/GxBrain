@@ -92,8 +92,9 @@ arranque del plugin.
   `ChatTimeoutSeconds` default `300`). Normaliza el valor legado `"auto"` de `language` a
   `"es"` al leer. Las API keys (`SaveApiKey`/`GetApiKey`) y las estadísticas globales
   (`SaveGlobalStat`/`ReadGlobalStat`) usan el scope reservado `"__global__"` con prefijos
-  `"apikey:"`/`"stat:"`. Comentario explícito en el código: la API key se guarda **en
-  texto plano** en `GxBrain_Settings` — riesgo conocido, cifrado pendiente.
+  `"apikey:"`/`"stat:"`. La API key se guarda cifrada con DPAPI para la
+  cuenta de Windows actual (`ApiKeyProtector`, prefijo `dpapi:`); una clave en texto plano de una
+  versión anterior se cifra al leerla.
 
 - **`CacheRepository`** (`ICacheService`) — `TryGet` filtra por `ExpiresAt >
   GETUTCDATE()`; `Set` hace `MERGE` con expiración de 1 día desde la escritura;

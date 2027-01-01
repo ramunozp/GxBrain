@@ -11,7 +11,7 @@ Un `Deployment Unit` (DPU) agrupa objetos que se despliegan juntos; normalmente 
 - El entorno puede referenciarlo por nombre en su región de Deployment Units.
 
 ## Nota
-Las reglas "categoría definida" y "sin duplicación entre varios DPU" de versiones anteriores no tenían fuente; solo se verificó la ausencia de duplicados dentro de un mismo DPU.
+Sin fuente oficial: una regla de categoría obligatoria y la prohibición de repetir un objeto en varios DPU. Solo consta que no debe haber duplicados dentro de un mismo DPU.
 
 ## Fuente
-Nexa `object-deployment-unit.md`.
+Fuente: documentación oficial de GeneXus.

@@ -20,8 +20,8 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             Required("objectName", "string", "Nombre del objeto GeneXus"),
             Optional("objectType", "string", "Tipo del objeto (Transaction, Procedure, WebPanel, etc.). Si se omite, se auto-detecta.", null),
             Required("partName",   "string",
-                "Part a obtener: SourcePart, RulesPart, EventsPart, VariablesPart, " +
-                "WebFormPart, FormPart, TablePart, IndexPart, SDTPart, DocumentationPart")
+                "Part a obtener: SourcePart, RulesPart, EventsPart, VariablesPart, WebFormPart, DocumentationPart. " +
+                "Para la estructura de un SDT usar get_sdt_structure; para índices de una tabla, table_manage_index con action='list'.")
         );
 
         protected override ToolResult ExecuteCore(SessionContext session,
@@ -83,6 +83,12 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                         Log.Info($"[WebForm dump] {name}:\r\n===WEBFORM-BEGIN===\r\n{content}\r\n===WEBFORM-END===");
                         break;
                     }
+#if GX16
+                    case GxPart.DesignTokens:
+                    case GxPart.DesignStyles:
+                    case GxPart.DesignElements:
+                        return ToolResult.Fail(Gx16.Gx16Support.DesignSystemUnavailable);
+#else
                     case GxPart.DesignTokens:
                         content = obj.Parts.Get<DesignTokensPart>()?.Source ?? string.Empty;
                         Log.Info($"[DSO Tokens dump] {name}:\r\n===DSOTOKENS-BEGIN===\r\n{content}\r\n===DSOTOKENS-END===");
@@ -94,6 +100,7 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     case GxPart.DesignElements:
                         content = obj.Parts.Get<DesignElementsPart>()?.Source ?? string.Empty;
                         break;
+#endif
                     case GxPart.Documentation:
                     {
                         // Pestaña Documentation (DocumentationPart, SDK verificado). Si el objeto no la
@@ -101,7 +108,11 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                         var docPart = obj.Parts.Get<DocumentationPart>();
                         if (docPart == null)
                             return ToolResult.Fail($"'{type}:{name}' no expone DocumentationPart en este SDK.");
+#if GX16
+                        content = docPart.Page?.EditableContent ?? string.Empty;
+#else
                         content = docPart.Content ?? string.Empty;
+#endif
                         break;
                     }
                     default:

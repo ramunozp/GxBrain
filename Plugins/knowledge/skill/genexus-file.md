@@ -21,7 +21,7 @@ Leer antes de actuar: `knowledge/rag/genexus-file-rag.md`
 
 ### Caso: Crear File Object nuevo en la KB
 1. `check_object_exists` (objectName, objectType: "File") → verificar que no exista
-2. `create_object` (objectName, objectType: "File", description)
+2. Crear el File en el IDE de GeneXus: `create_object` no soporta el tipo File. Si ya existe, verificarlo con `check_object_exists`.
 3. `get_object_context` → confirmar creación
 
 > **Nota:** El contenido binario del archivo (PDF, imagen, etc.) se importa en el IDE de GeneXus, no via MCP. El MCP solo gestiona la referencia del objeto File en la KB.

@@ -19,7 +19,7 @@ Módulos encapsulan objetos con control de visibilidad. Carpetas organizan sin e
 
 ## Buenas prácticas
 - Módulo debe existir antes de asignar objetos a él
-- Carpetas jerárquicas, máx 3 niveles
+- Carpetas jerárquicas; la profundidad máxima no está verificada en la referencia
 - No crear módulos duplicados
 
 ## Referencias

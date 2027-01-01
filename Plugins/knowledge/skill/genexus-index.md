@@ -27,7 +27,7 @@ Leer antes de actuar: `knowledge/rag/genexus-index-rag.md`
 
 ### Caso: Eliminar índice
 1. `check_object_exists` (objectName, objectType: "Transaction")
-2. `table_manage_index` (objectName, objectType: "Transaction", action: "drop", indexName) — para ver los índices existentes usar action: "list"
+2. `table_manage_index` (objectName, objectType: "Transaction", action: "drop", indexName) — para ver los índices de la tabla usar action: "list"; los automáticos (`source: Automatic`) no se pueden borrar
 
 ## Restricciones críticas
 - Los índices de usuario llevan prefijo `U` (los `I` son automáticos y no se crean ni modifican) — ej. `UClienteEmail` (R1; fuente Nexa `object-table.md`)

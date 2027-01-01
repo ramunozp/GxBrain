@@ -93,12 +93,11 @@ namespace GxBrain.Nexus.Tools.Tools.History
             Log.Info($"[History] Cargando historial para KB='{kbPath}'...");
             try
             {
-                var rawEntries = histLoader.GetByKB(kbPath)
+                var matching = histLoader.GetByKB(kbPath)
                     .Where(h => h.UdmEntityKey.Id == udmEntityKey.Id
                              && h.UdmEntityKey.EntityTypeId == udmEntityKey.EntityTypeId)
-                    .OrderByDescending(h => h.Timestamp)
-                    .Take(maxResults)
-                    .ToList();
+                    .OrderByDescending(h => h.Timestamp);
+                var rawEntries = ListCut.Take(matching, maxResults, out int total);
 
                 var versionIds = rawEntries
                     .Select(h => h.EntityVersionId)
@@ -127,13 +126,17 @@ namespace GxBrain.Nexus.Tools.Tools.History
 
                 Log.Info($"[History] Historial encontrado: {entries.Count} entrada(s).");
 
-                return ToolResult.Ok(new
+                bool truncated = total > entries.Count;
+                return ToolResult.Ok(new ObjectHistoryResult
                 {
                     objectName   = objectName,
                     objectType   = objectType,
                     objectGuid   = objGuid,
                     historyCount = entries.Count,
-                    history      = entries
+                    history      = entries,
+                    total        = total,
+                    truncated    = truncated,
+                    message      = truncated ? ListCut.Message(entries.Count, total, "max_results") : null
                 });
             }
             catch (Exception ex)

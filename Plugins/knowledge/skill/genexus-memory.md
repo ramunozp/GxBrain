@@ -10,7 +10,7 @@ Activar cuando el usuario pide:
 - "hay problemas de performance por memoria en [objeto]?"
 
 ## RAG de referencia
-Leer antes de actuar: `knowledge/rag/genexus-memory-rag.md`
+Leer antes de actuar: `knowledge/rag/genexus-variable-rag.md`
 
 ## Secuencia de herramientas
 
@@ -32,10 +32,10 @@ Leer antes de actuar: `knowledge/rag/genexus-memory-rag.md`
 | Principio | Aplicación |
 |-----------|------------|
 | ForEach con Where | Preferir filtros en el For each vs cargar colección completa |
-| Paginación | Si colección supera ~500 items: usar DataProvider con paginación |
+| Paginación | Si la colección crece mucho, paginar con un DataProvider. No hay un umbral fijo: depende del caso |
 | Índices | Verificar que atributos en Where tengan índice definido |
-| Close() en recursos | Archivos y BCs: llamar Close() al terminar |
-| Sin Blob en colecciones | Evitar VarChar(max) y Blob en variables de colecciones |
+| Close() en recursos | Variables de tipo File: llamar Close() al terminar (lo documenta la referencia oficial de File) |
+| Blob en colecciones | Evitar Blob en colecciones grandes: son binarios y ocupan memoria |
 
 ## Tabla de tipos de variable
 
@@ -46,7 +46,7 @@ Leer antes de actuar: `knowledge/rag/genexus-memory-rag.md`
 | Date | Fechas sin hora |
 | DateTime | Timestamps |
 | Boolean | Flags |
-| Blob | Solo para archivos/binarios — no en colecciones |
+| Blob | Solo para archivos o datos binarios; en colecciones grandes ocupa mucha memoria |
 
 ## Restricciones críticas
 

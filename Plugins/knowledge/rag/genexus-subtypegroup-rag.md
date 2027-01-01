@@ -15,5 +15,11 @@ Un `SubType Group` es un contenedor lógico de **subtipos**: alias de un atribut
 - Pueden sobrescribirse propiedades del supertipo (por ejemplo `Description`).
 - Convención: nombre del subtipo = prefijo de rol + nombre base.
 
+## Uso en una Transaction
+- Una Transaction referencia el subtipo como cualquier otro atributo: así puede tener dos referencias a la misma entidad (por ejemplo, `DepartureAirportId` y `ArrivalAirportId` sobre `AirportId`).
+- Un subtipo hereda el tipo de dato de su atributo base y puede sobrescribir propiedades como `Description`.
+- No agregues propiedades propias en una FK, un atributo extendido o un subtipo dentro de la Transaction.
+- Los subtipos de un mismo grupo quedan asociados: desde un subtipo de referencia, GeneXus infiere sus atributos vinculados (ver `genexus-modelado-datos-rag.md`).
+
 ## Fuente
-Nexa `object-subtype-group.md`. Las reglas "subtipos exclusivos" y "atributo discriminante" de versiones anteriores no tenían fuente y se eliminaron.
+Documentación oficial de GeneXus, objeto SubType Group.

@@ -3,6 +3,38 @@
   "description": "GxBrain Knowledge Catalog — keyword index for lazy loading",
   "entries": [
     {
+      "id": "modelado-datos-reference",
+      "type": null,
+      "folder": "rag",
+      "file": "genexus-modelado-datos-rag.md",
+      "keywords": [
+        "transacciones",
+        "transactions",
+        "modelo de datos",
+        "modelado",
+        "data model",
+        "tablas",
+        "crm",
+        "un erp",
+        "el erp",
+        "sistema erp",
+        "diseño de datos",
+        "diseña las trans",
+        "diseñar trans",
+        "clave foránea",
+        "clave foranea",
+        "foreign key",
+        "inferido",
+        "inferred",
+        "subtipo",
+        "normalizac",
+        "base de datos"
+      ],
+      "priority": 11,
+      "sizeEstimate": 3634,
+      "description": "Modelado de datos: atributos inferidos, FK redundantes y subtipos"
+    },
+    {
       "id": "gxtools-reference",
       "type": null,
       "folder": "rag",
@@ -766,11 +798,13 @@
         "filtro",
         "grid",
         "crud",
-        "angular",
-        "smart devices"
+        "workwithplus",
+        "ww+",
+        "patrón",
+        "pattern"
       ],
       "priority": 7,
-      "sizeEstimate": 2470,
+      "sizeEstimate": 3026,
       "description": "WorkWith patterns (WorkWithPlus / Work With)"
     },
     {

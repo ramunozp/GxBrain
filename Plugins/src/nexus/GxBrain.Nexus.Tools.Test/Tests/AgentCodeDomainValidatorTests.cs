@@ -115,12 +115,21 @@ namespace GxBrain.Nexus.Tools.Test.Tests
         }
 
         [Test]
-        public void R4b_NombreDeSistemaFabricadoFueraDeBlocklist_EsInvalido()
+        public void R4b_NombreDeSistemaFueraDeLaLista_SoloAvisa()
         {
             var content = "Event Foo\n    &v = 1\nEndEvent";
-            var violations = AgentCodeDomainValidator.Validate(content, ObjType, PartName);
-            Assert.That(violations.Any(v => v.Contains("no es un evento valido de Transaction")), Is.True,
-                "Un nombre de evento de sistema inventado, fuera de la whitelist y de la blocklist, debe marcarse (R4b).");
+            var warnings = new List<string>();
+            var violations = AgentCodeDomainValidator.Validate(content, ObjType, PartName, warnings);
+            Assert.That(violations, Is.Empty, "La lista de eventos es propia: no puede rechazar.");
+            Assert.That(warnings.Any(v => v.Contains("no es un evento valido de Transaction")), Is.True);
+        }
+
+        [TestCase("Event Start\n    &Messages = new()\nEndEvent")]
+        [TestCase("Event Start\n    &Item =\n    new()\nEndEvent")]
+        [TestCase("Event Start\n    /* crear con\n    New\n    */\n    msg(\"New\")\nEndEvent")]
+        public void R2_OperadorNewYComentarios_NoSeMarcan(string content)
+        {
+            Assert.That(AgentCodeDomainValidator.Validate(content, ObjType, PartName), Is.Empty);
         }
 
         [Test]

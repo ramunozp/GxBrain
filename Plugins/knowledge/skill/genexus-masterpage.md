@@ -8,6 +8,8 @@ Activar cuando el usuario pide:
 - "asignar MasterPage a WebPanel", "modificar la MasterPage X"
 - "inicializar menú en MasterPage", "estilos globales"
 
+Solo GeneXus 18: en GeneXus 16 no existen `create_masterpage` ni las MasterPage de este flujo.
+
 ## RAG de referencia
 `knowledge/rag/genexus-masterpage-rag.md`
 
@@ -15,7 +17,7 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear MasterPage nueva
 1. `check_object_exists` (objectName, objectType="MasterPage") — verificar que no exista
-2. `create_object` (objectName, objectType="MasterPage", description); si debe ir en una carpeta/módulo: `move_object_to_folder` (objectName, objectType="MasterPage", targetFolder)
+2. `create_object` no crea MasterPage. Se crea con `create_masterpage` (xpzPath, brand), a partir de una plantilla XPZ; si hace falta, pide la ruta al usuario.
 3. `get_variables_part` — revisar variables del layout
 4. `add_variable` (objectName, variableName, dataType, length, description, columnTitle) — agregar variables globales (usuario, sesión, etc.)
 5. `get_events_part` — verificar presencia de evento Start
@@ -40,7 +42,7 @@ Activar cuando el usuario pide:
 4. `update_object_property` (objectName=<WebPanel>, objectType="WebPanel", propertyName="MasterPage", propertyValue=<nombre de la MasterPage>)
 
 ## Restricciones críticas
-- R1: Debe tener al menos un `ContentPlaceHolder` — sin él las páginas hijas no pueden insertar contenido
+- R1: Debe tener al menos un `ContentPlaceHolder` (elemento `<contentholder>` en el layout) — sin él las páginas hijas no pueden insertar contenido
 - R2: Menús globales deben inicializarse en evento `Start` de la MasterPage (no en cada WebPanel hijo)
-- El evento `Start` de la MasterPage se ejecuta ANTES que el del WebPanel hijo
+- Orden de ejecución del `Start` de la MasterPage respecto del WebPanel hijo: no verificado; no lo afirmes.
 - Usar `add_event` para agregar eventos; nunca `set_part_content` si ya hay eventos (pierde código)

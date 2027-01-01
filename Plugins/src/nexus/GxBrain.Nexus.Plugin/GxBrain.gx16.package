@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GeneXus 16: solo conexión por MCP. Sin ToolWindows ni comandos de panel. -->
+<Package xmlns="http://schemas.genexus.com/addin/v1.0"
+         id="4D3DBF74-0B2F-451C-9170-EDBB82D37D3D"
+         name="GxBrain">
+
+  <Resources>
+    <Resource type="strings" name="GxBrain.Package.Resources" />
+  </Resources>
+
+</Package>

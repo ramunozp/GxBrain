@@ -9,8 +9,8 @@ Activar cuando:
 - "el código no compila, revisa..."
 - Se detecta código con keywords en minúsculas (`for each`, `endif`, `endfor`)
 - Se detecta variable sin prefijo `&`
-- Se detecta `Call Procedimiento()` en lugar de `Call 'Procedimiento'`
-- El bloque If/For/Try no está correctamente cerrado
+- Se detecta `Call 'Procedimiento'` → no es válido: usa `Procedimiento(parm1, ...)` o `Procedimiento.Call(parm1, ...)`
+- El bloque If/For/Do While no está correctamente cerrado
 
 ## RAG de referencia
 Leer antes de actuar: `knowledge/rag/genexus-sintaxis-rag.md`
@@ -35,10 +35,11 @@ Leer antes de actuar: `knowledge/rag/genexus-sintaxis-rag.md`
 3. No es necesario leer/escribir si el código aún no existe
 
 ## Restricciones críticas
-- Keywords en PascalCase: `For Each`, `EndFor`, `If`, `EndIf`, `Try`, `EndTry`, `Do Case`, `EndCase`
+- Keywords en PascalCase: `For Each`, `EndFor`, `If`, `EndIf`, `Do While`, `EndDo`, `Do Case`, `EndCase`
 - Variables con prefijo `&` obligatorio: `&resultado` no `resultado`
-- Llamadas a Procedures: `Call 'NombreProcedure'` no `NombreProcedure()`
+- Llamadas a Procedures con nombre fijo: `NombreProcedure(parm1, ...)` o `NombreProcedure.Call(parm1, ...)`; con módulo, `Modulo.NombreProcedure(...)`. Si el nombre está en una variable de texto: `Call(&NombreVariable, parm1, ...)`. Los argumentos son posicionales.
+- Si el último parámetro es `out:`, también se puede escribir: `&oResultado = NombreProcedure(parm1, ...)`
 - Comentarios inline: solo `//` — no `#` ni `/* */` para comentarios de una línea
-- Bloques If/For/Try DEBEN cerrarse con su correspondiente EndIf/EndFor/EndTry
+- Bloques If/For/Do While DEBEN cerrarse con su correspondiente EndIf/EndFor/EndDo. `Try/Catch`, `Break` y `Continue` no existen
 - Strings: comillas simples `'texto'` por convención (dobles también válidas)
 - NO usar punto y coma `;` al final de statements en eventos/code (sí en rules: `parm(...);`)

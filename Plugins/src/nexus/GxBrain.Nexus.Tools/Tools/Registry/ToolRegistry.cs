@@ -15,6 +15,7 @@ using GxBrain.Nexus.Tools.Tools.Parts;
 using GxBrain.Nexus.Tools.Tools.Patterns;
 using GxBrain.Nexus.Tools.Tools.RecycleBin;
 using GxBrain.Nexus.Tools.Tools.Sdt;
+using GxBrain.Nexus.Tools.Tools.SubtypeGroup;
 using GxBrain.Nexus.Tools.Tools.Transaction;
 using GxBrain.Nexus.Tools.Tools.UiTools;
 using GxBrain.Nexus.Tools.Tools.Xpz;
@@ -54,6 +55,7 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
         {
             // IDE
             Register(new ListOpenObjectsTool());
+            Register(new CloseDeletedEditorsTool());
             Register(new GetKbInfoTool());
             Register(new GetActiveEnvironmentTool());
 
@@ -63,6 +65,8 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new GetGeneratedObjectsForInstanceTool());
             Register(new GetInstanceForGeneratedObjectTool());
             Register(new GetPatternDefinitionTool());
+            Register(new GetWwpSettingsTool());
+            Register(new FindWwpUsageTool());
 
             // Navegación
             Register(new CheckObjectExistsTool());
@@ -109,6 +113,11 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new AddTransactionLevelTool());
             Register(new TableManageIndexTool());
 
+            // SubType Group (grupo de subtipos)
+            Register(new GetSubtypeGroupTool());
+            Register(new CreateSubtypeGroupTool());
+            Register(new AddSubtypeTool());
+
             // ExternalObject
             Register(new AddExternalMethodTool());
 
@@ -138,7 +147,7 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Register(new ApplyDesignTool());
             Register(new CreateHomeTool());
             Register(new GxBrain.Nexus.Tools.Tools.Design.Import.ImportTemplateTool());
-            Register(new GxBrain.Nexus.Tools.Tools.Design.Import.CleanupDesignTool());
+            Register(new GxBrain.Nexus.Tools.Tools.Design.Import.CleanupDesignTool(_recycleBin));
 
             // SDT / Domain
             Register(new GetSdtStructureTool());
@@ -190,6 +199,12 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
 
             // Internas (ocultas al LLM, ver InternalToolNames)
             RegisterInternal(new CopyVariablesTool());
+            RegisterInternal(new BuildTransactionTool());
+            RegisterInternal(new DeleteObjectsTool(_recycleBin));
+            RegisterInternal(new GxBrain.Nexus.Tools.Tools.Validation.ValidateInMemoryTool());
+            RegisterInternal(new GxBrain.Nexus.Tools.Tools.Validation.DeleteTemporariesTool());
+            RegisterInternal(new GxBrain.Nexus.Tools.Tools.Validation.CreateTempAttributesTool());
+            RegisterInternal(new GxBrain.Nexus.Tools.Tools.Validation.BatchScopeTool());
         }
 
         private void Register(IKbTool tool)
@@ -202,7 +217,8 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             Log.Debug($"Tool registrada: {tool.Name}");
         }
 
-        private void RegisterInternal(IKbTool tool)
+        /// <summary>Registra una tool oculta al LLM (p. ej. las que necesitan algo del plugin).</summary>
+        public void RegisterInternal(IKbTool tool)
         {
             _internalTools[tool.Name] = tool;
             Log.Debug($"Tool interna registrada (oculta al LLM): {tool.Name}");

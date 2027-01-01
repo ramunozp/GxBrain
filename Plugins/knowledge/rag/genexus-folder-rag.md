@@ -11,10 +11,10 @@ Un `Folder` es un contenedor jerárquico simple para organizar objetos dentro de
 - Un folder puede convertirse en Module (y viceversa) en el árbol de la KB.
 
 ## Herramienta
-`move_object_to_folder` mueve un objeto a un folder o módulo de destino.
+Los objetos nuevos se crean directamente en su módulo o folder con `module`/`folder` de `create_object`; `move_object_to_folder` mueve solo objetos que ya existían.
 
 ## Nota
-No se verificó un límite de profundidad; la regla "máximo 3 niveles" de versiones anteriores de este documento no tiene fuente.
+No hay fuente oficial para un límite de profundidad de carpetas; no lo trates como regla.
 
 ## Fuente
-Nexa `object-folder.md`.
+Fuente: documentación oficial de GeneXus.

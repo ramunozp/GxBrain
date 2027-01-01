@@ -9,11 +9,13 @@ namespace GxBrain.Nexus.Tools.Login
     /// <summary>Transporte real sobre HttpClient (TLS 1.2 forzado: .NET 4.8 puede arrancar con protocolos viejos).</summary>
     public sealed class HttpClientGitHubTransport : IGitHubTransport, IDisposable
     {
+        private static readonly GxBrain.Logging.GxLogger Log = GxBrain.Logging.GxLogger.For<HttpClientGitHubTransport>();
         private readonly HttpClient _http;
 
         public HttpClientGitHubTransport()
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { /* sin efecto si el runtime no lo permite */ }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; }
+            catch (Exception ex) { Log.Warn("[Login] No se pudo forzar TLS 1.2: " + ex.Message); }
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("GxBrain");
             _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -53,7 +55,11 @@ namespace GxBrain.Nexus.Tools.Login
         private static GitHubHttpResult Read(HttpResponseMessage resp)
         {
             var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-            return new GitHubHttpResult { StatusCode = (int)resp.StatusCode, Body = body };
+            string requestId = null;
+            IEnumerable<string> ids;
+            if (resp.Headers.TryGetValues("X-GitHub-Request-Id", out ids))
+                foreach (var id in ids) { requestId = id; break; }
+            return new GitHubHttpResult { StatusCode = (int)resp.StatusCode, Body = body, RequestId = requestId };
         }
 
         private static bool IsNetwork(Exception ex) =>

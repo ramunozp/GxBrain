@@ -12,4 +12,4 @@ El objeto `File` almacena un recurso externo dentro de la KB (JSON, XML, TXT, IN
 - No guardar secretos reales (claves, tokens) en el contenido.
 
 ## Fuente
-Nexa `object-file.md`. La lista "extensiones válidas" y "MimeType" de versiones anteriores no tenía fuente y se eliminó.
+Fuente: documentación oficial de GeneXus. Las extensiones válidas y el MimeType no tienen fuente en la referencia.

@@ -32,7 +32,7 @@ Leer antes de actuar: `knowledge/rag/genexus-table-rag.md`
 
 ### Caso: Eliminar índice de tabla
 1. `check_object_exists` (objectName: Transaction origen, objectType: "Transaction")
-2. `table_manage_index` (objectName, objectType: "Transaction", action: "delete", indexName)
+2. `table_manage_index` (objectName, objectType: "Transaction", action: "drop", indexName). Para ver antes los índices: `action: "list"`
 
 ## Restricciones críticas
 - La PK se define en la Transaction, no directamente en la Table — para corregir PK faltante, actuar sobre la Transaction (R1/C1)

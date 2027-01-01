@@ -62,6 +62,15 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
             get { lock (_lock) { return _origin; } }
         }
 
+        /// <summary>Devuelve true mientras rige el modo solo lectura: el rollback no escribe y se conserva el estado.</summary>
+        public Func<bool> ReadOnly { get; set; }
+
+        /// <summary>Resúmenes de las fases ya aplicadas en esta corrida (lo que queda en la KB si no se deshace).</summary>
+        public IReadOnlyList<string> AppliedSummaries
+        {
+            get { lock (_lock) { return _appliedSummaries.ToList(); } }
+        }
+
         // Unión de los ObjectNames de TODAS las fases del plan (no solo la fase actual) — usado por
         // IsObjectLockedByActivePlan para que un agente autónomo se posponga mientras el PLAN COMPLETO
         // siga activo, no solo mientras el objeto sea el de la fase en curso. Bug real (2026-07-24):
@@ -122,6 +131,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
                 _globalCheckpoint = _rollback.SaveCheckpoint();
                 _origin           = origin;
                 _runId            = Guid.NewGuid().ToString("N").Substring(0, 8);
+                _rollback.ActiveOwner = _runId;
                 Log.Info($"[PhaseOrchestrator] Iniciando {phases.Count} fase(s) (origin={origin}). Checkpoint={_globalCheckpoint}. RunId={_runId}.");
             }
         }
@@ -156,35 +166,91 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
         }
 
         public int RollbackAllPhases(SessionContext session, IGxToolsWrapper tools)
+            => RollbackAllPhases(session, tools, out _);
+
+        /// <summary>Detiene la ejecución en curso y deshace las fases. Bloquea: no llamar desde el hilo de UI.</summary>
+        /// <summary>
+        /// Operaciones que GxBrain registró en esta corrida y que se podrían deshacer. Las fases hechas a mano no
+        /// dejan ninguna: con 0, cancelar no tiene nada que deshacer.
+        /// </summary>
+        public int UndoableOperations
         {
+            get
+            {
+                int checkpoint;
+                lock (_lock) { checkpoint = _globalCheckpoint; }
+                return Math.Max(0, _rollback.Count - checkpoint);
+            }
+        }
+
+        public int RollbackAllPhases(SessionContext session, IGxToolsWrapper tools, out IReadOnlyList<string> failed)
+        {
+            // Solo lectura: deshacer sería escribir en la KB. Si GxBrain aplicó algo que se pueda deshacer en
+            // esta corrida, no se deshace nada, no se toca el estado (checkpoint y fases aplicadas se conservan
+            // para deshacerlas después) y se devuelve lo que queda aplicado. Si no aplicó nada, no hay nada que
+            // conservar: el plan se cancela y lo que el usuario hizo a mano queda en su KB.
+            // Se evalúa aquí para cubrir todos los llamadores (terminal, panel, nueva sesión).
+            if (ReadOnly != null && ReadOnly())
+            {
+                if (UndoableOperations > 0)
+                {
+                    lock (_lock) { failed = _appliedSummaries.ToList(); }
+                    Log.Warn("[PhaseOrchestrator] Abortar con solo lectura: no se deshace nada; el estado para deshacer se conserva.");
+                    return 0;
+                }
+
+                lock (_lock)
+                {
+                    failed = new List<string>();
+                    _phases = null;
+                    _currentIndex = 0;
+                    _appliedSummaries.Clear();
+                    _origin = null;
+                    _runId = null;
+                    _rollback.ActiveOwner = null;
+                }
+                Log.Info("[PhaseOrchestrator] Cancelado con solo lectura: GxBrain no aplicó nada que deshacer; el plan se cierra.");
+                return 0;
+            }
+
             // RollbackToCheckpoint hace I/O real contra la KB — no se ejecuta dentro del lock (se
             // trabaría cualquier lectura de estado mientras dura), pero el checkpoint a usar y la
             // limpieza de estado sí quedan protegidos y son atómicos entre sí.
             int checkpoint;
-            lock (_lock) { checkpoint = _globalCheckpoint; }
+            string runId;
+            lock (_lock) { checkpoint = _globalCheckpoint; runId = _runId; }
 
             Log.Warn("[PhaseOrchestrator] Abortando: rollback de todas las fases aplicadas.");
             int appliedBefore;
             lock (_lock) { appliedBefore = _appliedSummaries.Count; }
-            int count = _rollback.RollbackToCheckpoint(checkpoint, session, tools);
+            // Operaciones registradas de esta corrida (las fases hechas a mano no dejan ninguna).
+            int undoable = Math.Max(0, _rollback.Count - checkpoint);
+            // Solo lo de esta corrida: lo que agentes u otros planes escribieron después del checkpoint queda.
+            int count = _rollback.CancelAndRollbackTo(checkpoint, session, tools, out failed, runId);
 
             // Alarma explícita (bug real, catastrófico, reproducido: el rollback deshacía 0 operaciones
             // pese a que había fases marcadas como aplicadas — el RollbackManager de ExecutionEngine
             // estaba desconectado de este, así que "se revirtieron N fases" mentía en silencio). Si vuelve
             // a pasar (ej. alguien reintroduce un RollbackManager local en otro punto de escritura), que
             // grite en el log en vez de reportar éxito silencioso — el usuario NO debe quedarse con
-            // código a medio aplicar creyendo que se deshizo.
-            if (count == 0 && appliedBefore > 0)
+            // código a medio aplicar creyendo que se deshizo. Una fase hecha a mano no tiene operaciones
+            // registradas: no es una alarma (ReadOnlyGate.RollbackAlertNeeded).
+            if (ReadOnlyGate.RollbackAlertNeeded(appliedBefore, undoable, count))
                 Log.Error($"[PhaseOrchestrator] ¡ALERTA! Se pidió revertir {appliedBefore} fase(s) aplicada(s) pero el rollback deshizo 0 operaciones. " +
                           "Los cambios de esas fases pueden seguir en la KB real pese al mensaje de 'revertido'. Revisar que todo camino de escritura use el MISMO RollbackManager compartido.");
 
             lock (_lock)
             {
-                _phases   = null;
-                _currentIndex = 0;
-                _appliedSummaries.Clear();
-                _origin = null;
-                _runId = null;
+                // Si mientras se esperaba arrancó otro plan, no se toca su estado.
+                if (_runId == runId)
+                {
+                    _phases   = null;
+                    _currentIndex = 0;
+                    _appliedSummaries.Clear();
+                    _origin = null;
+                    _runId = null;
+                    _rollback.ActiveOwner = null;
+                }
             }
             return count;
         }
@@ -197,6 +263,7 @@ namespace GxBrain.Nexus.Plugin.Mcp.Execution
                 _currentIndex = 0;
                 _appliedSummaries.Clear();
                 _origin = null;
+                _rollback.ActiveOwner = null;
             }
         }
 

@@ -40,7 +40,15 @@ namespace GxBrain.Nexus.Plugin
             BuildToolLists();
             var baseDir = !string.IsNullOrEmpty(_session.EnvironmentPath) ? _session.EnvironmentPath : _session.KbPath;
             var gxBrainDir = Path.Combine(baseDir, "web", "GxBrain");
+            _updates = CreateUpdateService(); // antes del servidor: /update lo usa
             StartHttpServer(gxBrainDir);
+            WriteClaudeMcpConfig(gxBrainDir); // MCP gxbrain en web\.mcp.json: Claude Code se conecta solo
+            WriteOpenCodeTerminalConfig(gxBrainDir); // MCP gxbrain en web\opencode.json (en segundo plano)
+            WriteCodexMcpConfig(gxBrainDir);  // MCP gxbrain en web\.codex\config.toml
+            WriteKbSkill(gxBrainDir);         // skill en web\.agents\skills y web\.claude\skills
+            WriteKbInstructionFiles(gxBrainDir); // formato GxBrain en web\CLAUDE.md y web\AGENTS.md (bloque propio)
+            WriteTerminalLauncher(gxBrainDir);   // web\gxbrain.cmd: gxbrain config / login desde la terminal
+            WriteOutputLoadedNotice(gxBrainDir); // aviso "GxBrain cargado" en la ventana Output
             InitAgentEngine(gxBrainDir);
             EnsureContextBuildStarted();
             WirePendingIePanel();
@@ -53,6 +61,7 @@ namespace GxBrain.Nexus.Plugin
             // Fire-and-forget: nunca debe demorar ni romper el arranque (ver GitHubNoticesChecker,
             // falla silenciosa ante cualquier problema de red/GitHub).
             Task.Run(() => CheckGitHubNoticesAsync());
+            Task.Run(() => CheckUpdateAsync()); // versión nueva: línea en Output (GX16 y GX18)
         }
 
         private async Task CheckGitHubNoticesAsync()
@@ -172,11 +181,16 @@ namespace GxBrain.Nexus.Plugin
             try { _sentinelServeRunner?.Dispose(); _sentinelServeRunner = null; } catch (Exception ex) { Log.Warn("[GxBrain] Stop serve sentinel: " + ex.Message); }
             if (!string.IsNullOrEmpty(_mcpPortFile) && File.Exists(_mcpPortFile))
             {
-                try { File.Delete(_mcpPortFile); Log.Info("[GxBrain] mcp_port.txt borrado."); } catch { }
+                try { File.Delete(_mcpPortFile); Log.Info("[GxBrain] mcp_port.txt borrado."); } catch (Exception ex) { Log.Warn("[GxBrain] No se pudo borrar mcp_port.txt: " + ex.Message); }
             }
             Log.Info("[GxBrain] Coordinator detenido.");
         }
 
-        public void Dispose() => Stop();
+        public void Dispose()
+        {
+            Stop();
+            // Detiene la validación periódica de la sesión de GitHub (timer de 30 min) y un login en curso.
+            try { (_login as IDisposable)?.Dispose(); } catch (Exception ex) { Log.Warn("[GxBrain] Dispose login: " + ex.Message); }
+        }
     }
 }

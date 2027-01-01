@@ -123,8 +123,7 @@ namespace GxBrain.Memory.SqlServer
             }
         }
 
-        // RIESGO CONOCIDO: la key se guarda en texto plano en GxBrain_Settings.
-        // Cualquiera con acceso a la BD puede leerla. Pendiente: cifrar (ver discusión pendiente).
+        // La key se guarda cifrada con DPAPI para la cuenta de Windows actual (ver ApiKeyProtector).
         public void SaveApiKey(string provider, string key)
         {
             if (string.IsNullOrWhiteSpace(provider)) return;
@@ -133,7 +132,7 @@ namespace GxBrain.Memory.SqlServer
                 using (var conn = _connFactory.CreateConnection())
                 {
                     conn.Open();
-                    UpsertKey(conn, "__global__", "apikey:" + provider.ToLowerInvariant(), key ?? string.Empty);
+                    UpsertKey(conn, "__global__", "apikey:" + provider.ToLowerInvariant(), ApiKeyProtector.Protect(key));
                 }
                 Log.Info($"[SettingsRepository] API key guardada para '{provider}'.");
             }
@@ -148,11 +147,25 @@ namespace GxBrain.Memory.SqlServer
                 using (var conn = _connFactory.CreateConnection())
                 {
                     conn.Open();
-                    var val = ReadKey(conn, "__global__", "apikey:" + provider.ToLowerInvariant());
-                    return string.IsNullOrEmpty(val) ? null : val;
+                    var dbKey = "apikey:" + provider.ToLowerInvariant();
+                    var val = ReadKey(conn, "__global__", dbKey);
+                    if (string.IsNullOrEmpty(val)) return null;
+                    if (!ApiKeyProtector.IsProtected(val)) EncryptLegacyApiKey(conn, dbKey, val, provider);
+                    return ApiKeyProtector.Unprotect(val);
                 }
             }
             catch (Exception ex) { Log.Warn($"[SettingsRepository] GetApiKey falló: {ex.Message}."); return null; }
+        }
+
+        // Clave guardada en texto plano por una versión anterior: se cifra en el lugar. Si falla, la clave se sigue usando.
+        private static void EncryptLegacyApiKey(SqlConnection conn, string dbKey, string plain, string provider)
+        {
+            try
+            {
+                UpsertKey(conn, "__global__", dbKey, ApiKeyProtector.Protect(plain));
+                Log.Info($"[SettingsRepository] API key de '{provider}' cifrada (estaba en texto plano).");
+            }
+            catch (Exception ex) { Log.Warn($"[SettingsRepository] No se pudo cifrar la API key de '{provider}': {ex.Message}."); }
         }
 
         public void SaveGlobalStat(string key, string value)

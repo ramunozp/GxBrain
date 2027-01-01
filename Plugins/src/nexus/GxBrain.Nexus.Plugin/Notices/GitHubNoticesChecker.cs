@@ -116,8 +116,10 @@ namespace GxBrain.Nexus.Plugin.Notices
                 }
                 var body    = await resp.Content.ReadAsStringAsync();
                 var json    = JObject.Parse(body);
-                var tag     = (json.Value<string>("tag_name") ?? string.Empty).TrimStart('v', 'V');
-                if (!Version.TryParse(tag, out var releaseVersion))
+                var tag     = json.Value<string>("tag_name") ?? string.Empty;
+                // Los tags se publican como "GxBrain_0.1.0.1854" (o "v0.1.0.1854"): se toma la parte numérica.
+                var m = System.Text.RegularExpressions.Regex.Match(tag, @"\d+(\.\d+){1,3}");
+                if (!m.Success || !Version.TryParse(m.Value, out var releaseVersion))
                 {
                     Log.Warn("[GitHubNoticesChecker] tag_name no parseable como versión: '" + tag + "'.");
                     return;
@@ -128,8 +130,9 @@ namespace GxBrain.Nexus.Plugin.Notices
                 {
                     // Solo notificar si esta release es más nueva que la última ya notificada.
                     var lastNotified = settings.LastNotifiedVersion;
-                    if (string.IsNullOrEmpty(lastNotified) ||
-                        releaseVersion > Version.Parse(lastNotified))
+                    Version lastVersion;
+                    if (string.IsNullOrEmpty(lastNotified) || !Version.TryParse(lastNotified, out lastVersion) ||
+                        releaseVersion > lastVersion)
                     {
                         notices.Add(new NoticeInfo
                         {

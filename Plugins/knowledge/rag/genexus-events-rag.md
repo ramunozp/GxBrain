@@ -5,7 +5,7 @@
 Bloques de código que responden a acciones del usuario o del sistema. Permanecen inactivos hasta ser disparados.
 
 ## Sintaxis general
-```geneexus
+```text
 Event <nombre>
     <código>
 EndEvent
@@ -16,7 +16,9 @@ EndEvent
 | Objeto | Eventos disponibles | Orden de ejecución |
 |--------|--------------------|--------------------|
 | WebPanel | Start, Load, Refresh, Accept, Cancel, `'<custom>'` | Start → Refresh → Load → eventos usuario |
-| Transaction | Start, BeforeInsert, Insert, AfterInsert, BeforeUpdate, Update, AfterUpdate, BeforeDelete, Delete, AfterDelete, After Trn, Exit | Start → BeforeInsert → Insert → AfterInsert → After Trn (o BeforeUpdate→Update→AfterUpdate→After Trn, o BeforeDelete→Delete→AfterDelete→After Trn) → Exit |
+| Transaction | Start, After Trn, Exit, TrackContext, OnMessage, `'<custom>'`. Insert, Update y Delete solo en Dynamic Transactions | Start al abrir; After Trn se activa después del Commit [docs 8045]; orden de Exit no verificado |
+
+Los disparadores `BeforeInsert`, `AfterInsert`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`, `BeforeValidate`, `AfterValidate`, `BeforeComplete`, `AfterComplete` y `AfterLevel` **no son eventos** de la Transaction: se escriben como sufijo `on <evento>` en las reglas (`#Rules`), ver `genexus-rules-rag.md`.
 | Panel (Mobile) | ClientStart, Refresh, Back | ClientStart al inicializar |
 | Procedure | Sin eventos — usa bloque de código secuencial | — |
 
@@ -40,26 +42,18 @@ EndEvent
 ```
 // Start: se ejecuta al abrir la transacción (antes que cualquier otro evento)
 Event Start
-    &modo = &Mode   // &Mode es 'INS', 'UPD', 'DLT' o 'DSP'
-    If &Mode = 'UPD'
+    &modo = &Mode   // &Mode es TrnMode.Insert, TrnMode.Update, TrnMode.Delete o TrnMode.Display
+    If &Mode = TrnMode.Update
         &fechaModificacion = Today()
     EndIf
 EndEvent
 
-// AfterInsert: se ejecuta DESPUÉS de grabar exitosamente un registro nuevo
-Event AfterInsert
-    // Registrar auditoría
-    &auditoriaId = &ClienteId
-    &auditoriaFecha = Now()
-    Call('RegistrarAuditoria', &auditoriaId, &auditoriaFecha)
-EndEvent
+// Auditoría al guardar: NO va en Events. Es una regla en #Rules, con el sufijo on:
+//   Msg('Cliente registrado') on AfterInsert;
 
-// After Trn: se ejecuta después de cualquier operación exitosa (Insert/Update/Delete)
+// After Trn: se activa después de confirmar (Commit) la Transaction
 Event After Trn
-    If &GxDBErr = 0
-        msg = 'Operación exitosa'
-        Call(RefreshGrid)
-    EndIf
+    msg('Operación exitosa', status)
 EndEvent
 ```
 
@@ -85,9 +79,9 @@ EndEvent
 
 | Valor `partName` | Qué actualiza | Objetos aplicables | Formato del contenido |
 |-----------------|---------------|-------------------|-----------------------|
-| `"SourcePart"` | Código fuente | Procedure, DataProvider, Report, MasterPage, DataView | Solo el código, SIN Event/EndEvent |
+| `"SourcePart"` | Código fuente | Procedure, DataProvider, Report (MasterPage y DataView: no verificado) | Solo el código, SIN Event/EndEvent |
 | `"EventsPart"` | Eventos | WebPanel, Transaction, BC, Panel, WorkPanel, WorkWith, MasterPage | DEBE ir en `Event..EndEvent` |
-| `"RulesPart"` | Reglas | Procedure, Transaction, WebPanel, Panel, DataSelector, URLRewrite, WorkWith | Solo la regla, sin wrappers |
+| `"RulesPart"` | Reglas | Procedure, Transaction, WebPanel, Panel, WorkWith (DataSelector: usar `add_dataselector_condition`; URLRewrite: usar `add_urlrewrite_rule`) | Solo la regla, sin wrappers |
 | `"ServiceGroupSourcePart"` | Código del grupo de servicios | API / Service Group | Solo el código |
 | `"DocumentationPart"` | Documentación | Según tipo | Texto libre |
 
@@ -104,3 +98,6 @@ Código personalizado va ANTES del bloque `[Start]` o DESPUÉS del bloque `[End]
 - Escribir código en `partName="EventsPart"` sin envolverlo en `Event..EndEvent` → Save() retorna false
 - Agregar `Event Start` en un Procedure → los Procedures no tienen EventsPart
 - Olvidar `EndEvent` → error de sintaxis en compilación
+- `Event AfterInsert` (o BeforeInsert, AfterUpdate…) dentro de una Transaction → no existe; esas reglas van en `#Rules` con `on <evento>`
+- Usar `&GxDBErr` en una Transaction → es variable de Procedure con `Error_Handler`, no existe en Transaction
+- `Call(RefreshGrid)` con nombre sin comillas no es válido. Para llamar un objeto se prefiere la llamada estática `NombreObjeto(args)`; `Call(expresión_texto, args)` es la forma dinámica [Ref-Comandos]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Artech.Genexus.Common.Parts;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 
 namespace GxBrain.Nexus.Tools.Tools.UiTools
 {
@@ -49,7 +50,13 @@ namespace GxBrain.Nexus.Tools.Tools.UiTools
                     return ToolResult.Fail($"Theme '{name}' sin ThemeStylesPart.");
 
                 part.ImportCss(css);
+                var imported = part.GetCssSource(); // lo que tiene que quedar guardado
                 obj.Save();
+
+                var diff = ReadBackText.Missing("estilos", imported,
+                    Reread(model, obj).Parts.Get<ThemeStylesPart>()?.GetCssSource());
+                if (diff != null)
+                    return ReadBackFailed($"el CSS del Theme '{name}'", diff);
 
                 Log.Info($"CSS importado al Theme '{name}'.");
                 return ToolResult.Ok(new { objectName = name, importedCssLength = css?.Length ?? 0 });

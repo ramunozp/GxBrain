@@ -278,7 +278,7 @@ namespace GxBrain.Nexus.Panel
                     }
                 }
             }
-            catch { }
+            catch (System.Exception ex) { Log.Warn("[IePanel] No se pudo leer el tipo del mensaje: " + ex.Message); }
             return "?";
         }
 
@@ -460,9 +460,9 @@ namespace GxBrain.Nexus.Panel
         {
             if (_disposing) return;
             _disposing = true;
-            try { _resizeDebounce?.Stop(); _resizeDebounce?.Dispose(); } catch { }
+            try { _resizeDebounce?.Stop(); _resizeDebounce?.Dispose(); } catch (System.Exception ex) { Log.Warn("[IePanel] Cleanup timer: " + ex.Message); }
             _resizeDebounce = null;
-            try { _browser?.Dispose(); } catch { }
+            try { _browser?.Dispose(); } catch (System.Exception ex) { Log.Warn("[IePanel] Cleanup browser: " + ex.Message); }
             _browser = null;
             _container = null;
         }

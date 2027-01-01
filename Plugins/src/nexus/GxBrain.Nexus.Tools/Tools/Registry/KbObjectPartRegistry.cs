@@ -56,8 +56,9 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             // Panel (Mobile): mapea a WorkPanel en SDK Build 18.15.13
             { "Panel",        Parts(GxPart.Events, GxPart.Rules, GxPart.Variables, GxPart.Form) },
 
-            // DataSelector: solo RulesPart (VariablesPart no disponible en U14 en runtime)
-            { "DataSelector", Parts(GxPart.Rules) },
+            // DataSelector: sin partes de código. Su clase declara solo DataSelectorStructurePart y
+            // DocumentationPart (GX16 y GX18); las condiciones van con add_dataselector_condition.
+            { "DataSelector", Parts() },
 
             // Table: TablePart, IndexPart
             { "Table",        Parts(GxPart.Table, GxPart.Index) },
@@ -80,6 +81,10 @@ namespace GxBrain.Nexus.Tools.Tools.Registry
             // Objetos sin Parts de código (solo propiedades)
             { "Query",           Parts() },
             { "Domain",          Parts() },
+            // Atributo: objeto de la KB sin parts de código. Registrado para que las tools lo acepten como
+            // tipo (list_objects_by_type, check_object_exists, update_object_property, delete_object); se crea
+            // con add_transaction_attribute, no con create_object.
+            { "Attribute",       Parts() },
             { "Stencil",         Parts() },
             { "DSO",             Parts() },
             { "WebComponent",    Parts() },

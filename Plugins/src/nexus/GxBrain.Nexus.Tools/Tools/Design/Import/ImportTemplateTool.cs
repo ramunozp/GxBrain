@@ -33,6 +33,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design.Import
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
+#if GX16
+            return ToolResult.Fail(Gx16.Gx16Support.DesignSystemUnavailable);
+#else
             string url = GetString(parameters, "url");
             string dsoNameParam = GetString(parameters, "dsoName", null);
             bool analyzeOnly = GetBool(parameters, "analyzeOnly", false);
@@ -128,8 +131,9 @@ namespace GxBrain.Nexus.Tools.Tools.Design.Import
             catch (Exception ex)
             {
                 Log.Error("Error en import_template.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"importar la plantilla '{url}'", ex));
             }
+#endif
         }
 
         private static string TokensJson(DesignTokenSet t)

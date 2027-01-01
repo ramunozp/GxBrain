@@ -32,27 +32,30 @@ No requiere tools — aplicar principios directamente al generar el código del 
 | Principio | Aplicación concreta |
 |-----------|---------------------|
 | Ley de Fitts | Botones CTA altura >= 48px en móvil (padding 16px con font 16px) |
-| Escala tipográfica | Solo tokens `$fontSizes.*` — prohibido font-size arbitrario |
-| Contraste WCAG AA | text-primary (#212529) sobre surface (#ffffff) = 16:1 |
-| Spacing system | Solo tokens `$spacing` (4, 8, 12, 16, 24, 32, 48) — nunca px arbitrarios |
+| Escala tipográfica | Solo tokens `$fontSizes.*` del DSO — evitar font-size arbitrario |
+| Contraste WCAG AA | Texto normal: mínimo 4.5:1 (ver tabla). Ejemplo: #212529 sobre #ffffff = 15.4:1 |
+| Spacing system | Usar la escala de `$spacing` del DSO (p. ej. 4, 8, 12, 16, 24, 32, 48) — evitar px arbitrarios |
 | Grayscale first | Layout debe funcionar sin color antes de aplicar tokens de marca |
 | Máx 3 elementos visuales | Cada sección con máximo 3 tipos de control distintos |
 | Fewer borders | Usar `class="surface"` con box-shadow en lugar de bordes directos |
 
-## Tabla de contraste WCAG verificado
+## Contraste WCAG de los colores de ejemplo
+
+Cálculo de luminancia relativa (WCAG 2). Son colores de ejemplo, no tokens del DSO: los tokens reales se leen con `dump_dso`.
 
 | Texto | Fondo | Ratio | Estado |
 |-------|-------|-------|--------|
-| text-primary (#212529) | surface (#ffffff) | 16:1 | ✅ AA |
-| text-secondary (#6c757d) | surface (#ffffff) | 5.2:1 | ✅ AA |
-| btn-primary text (#fff) | brand-primary (#1c6ef2) | 4.54:1 | ✅ AA |
-| brand-primary (#5a9cf8) | page-bg dark (#10151d) | 4.8:1 | ✅ AA dark |
+| #212529 (texto principal) | #ffffff | 15.4:1 | AA |
+| #6c757d (texto secundario) | #ffffff | 4.7:1 | AA (texto normal, mínimo 4.5:1) |
+| #ffffff (texto de botón) | #1c6ef2 | 4.6:1 | AA |
+| #5a9cf8 (acento) | #10151d (fondo oscuro) | 6.6:1 | AA |
+| #1c6ef2 (acento) | #10151d (fondo oscuro) | 4.0:1 | No cumple 4.5:1 para texto normal |
 
 ## Restricciones críticas
 
 | Regla | Descripción |
 |-------|-------------|
-| R1 | En dark mode usar brand-primary (#5a9cf8), NO (#1c6ef2) — ratio insuficiente (3.7:1) |
-| R2 | Prohibido font-size arbitrario — siempre usar tokens DSO |
-| R3 | Solo tokens $spacing para padding y gap — nunca px arbitrarios |
+| R1 | En dark mode, para texto sobre #10151d usar #5a9cf8 en lugar de #1c6ef2 (4.0:1 frente a 6.6:1) |
+| R2 | Evitar font-size arbitrario — usar los tokens de tamaño del DSO |
+| R3 | Para padding y gap, usar los tokens de espaciado del DSO en lugar de px arbitrarios |
 | R4 | Aplicar estos principios ANTES de generar código de un nuevo Panel o WebPanel |

@@ -53,3 +53,8 @@ Plugins/CURRENT_TASK_SPEC.md
 doc/AGENTS.md
 
 GxBrain-Flujo-Interactivo.html
+
+# Entrega de GeneXus 16 (binarios) y temporales del proyecto
+DEPLOY-GX16/
+/tmp/
+/Plugins/tmp/

@@ -7,7 +7,7 @@ depends_on: [genexus-events-rag.md]
 ## Definición
 Objeto de interfaz web sin persistencia automática (listados, búsquedas, dashboards, formularios propios). Sus partes son: **Events**, **Rules**, **Variables** y **Web Form** (layout). No tiene `SourcePart`: el código va en eventos. Un WebPanel también puede usarse como Web Component (ver `genexus-webcomponent-rag.md`).
 
-## Eventos (verificados en la documentación de Nexa `object-panel` / `common-events`)
+## Eventos (documentación oficial de GeneXus)
 Formato: `Event <nombre>` … `EndEvent`, sin `;` al final de las sentencias.
 
 | Evento | Cuándo corre |
@@ -50,4 +50,4 @@ EndSub
 - `New(<Transaction>)`, `Delete(<Transaction>)` o `Commit` directos en un evento de WebPanel pueden ser rechazados por GeneXus (`src0206: 'New' command is out of scope`). Solución: moverlos a un Procedure o Business Component y llamarlo desde el evento.
 
 ## Ver también
-Seguridad: `genexus-security-rag.md`, `genexus-gam-webpanel-rag.md`. Controles de formulario: `genexus-form-rag.md`. Chameleon: `skill\genexus-chameleon-components.md`. Principios de diseño: `skill\genexus-design-principles.md`.
+Seguridad: `genexus-security-rag.md`, `genexus-gam-webpanel-rag.md`. Controles de formulario: `genexus-form-rag.md`. Chameleon: `skill/genexus-chameleon-components.md`. Principios de diseño: `skill/genexus-design-principles.md`.

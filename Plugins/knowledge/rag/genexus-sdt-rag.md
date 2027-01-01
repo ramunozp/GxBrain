@@ -5,31 +5,39 @@
 Un SDT (Structured Data Type) agrupa miembros y colecciones en estructuras compuestas reutilizables.
 
 ## Ejemplo estructural
-```
+```genexus
 SDT ClienteDto
 {
-    ClienteId (Numeric)
-    ClienteNombre (VarChar(100))
-    ClienteActivo (Boolean)
-    ClienteFechaAlta (DateTime)
+    ClienteDto
+    {
+        ClienteId        [ DataType = 'Numeric(10.0)' ]
+        ClienteNombre    [ DataType = 'VarChar(100)' ]
+        ClienteActivo    [ DataType = 'Boolean' ]
+        ClienteFechaAlta [ DataType = 'DateTime' ]
+    }
 }
 ```
 
 ### Con colección anidada (multi-nivel)
-```
+```genexus
 SDT FacturaDto
 {
-    FacturaId (Numeric)
-    FacturaFecha (DateTime)
-    ClienteNombre (VarChar(100))
-    Lineas (Collection of FacturaLineaDto)    // colección de SDT anidado
-}
+    FacturaDto
+    {
+        FacturaId     [ DataType = 'Numeric(10.0)' ]
+        FacturaFecha  [ DataType = 'DateTime' ]
+        ClienteNombre [ DataType = 'VarChar(100)' ]
 
-SDT FacturaLineaDto
-{
-    ProductoId (Numeric)
-    Cantidad (Numeric)
-    PrecioUnitario (Numeric)
+        Lineas
+        [
+            Collection = 'True'
+        ]
+        {
+            ProductoId     [ DataType = 'Numeric(10.0)' ]
+            Cantidad       [ DataType = 'Numeric(5.0)' ]
+            PrecioUnitario [ DataType = 'Numeric(10.2)' ]
+        }
+    }
 }
 ```
 
@@ -45,14 +53,19 @@ SDT FacturaLineaDto
 ```genexus
 SDT <name>
 {
-    <members>
+    <name>
+    {
+        <member> [ DataType = '<tipo>' ]
+    }
 }
 ```
 
 ## Propiedades de miembros
-- `DataType`: Tipo del miembro (obligatorio). Puede ser primitivo (VarChar, Numeric, Date, DateTime, Boolean), basado en Domain, o basado en otro SDT (anidado)
-- `Collection`: `true` si es colección
-- `Length`, `Decimals`: Para tipos string/numeric
+- `DataType` (obligatorio en cada miembro): resuelve en este orden: `Attribute:<nombre>` (atributo de la KB), dominio, otro SDT, o tipo primitivo (`Numeric`, `Character`, `VarChar`, `Date`, `DateTime`, `Boolean`…)
+- `Collection = 'True'`: el miembro (o sub-nivel) es colección; se omite si es `False`
+- `Description`: texto del miembro (recomendado)
+- Los nombres de miembro no se repiten dentro del SDT, ni en sus sub-niveles
+- Un SDT puede ser tipo de variable en un Procedure o una Transaction, y soporta serialización
 
 ## Restricciones de creación programática (SDK)
 - Un SDT **no puede guardarse sin al menos un ítem** en su estructura. El SDK rechaza `Save()` si `SDTStructure` está vacío.
@@ -117,4 +130,4 @@ Corrección: aplicar el patrón canónico (incluye el `.Add()` final).
 Corrección: aplicar el patrón canónico (`new()` + todas las propiedades + `.Add()`).
 
 ## Referencias
-- Fuente oficial: `nexa/references/object-structured-data-type.md`
+- Fuente: documentación oficial de GeneXus, objeto Structured Data Type (miembros, prioridad de tipos, colecciones).

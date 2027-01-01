@@ -24,4 +24,4 @@ GetCustomer(in: &CustomerId, out: &CustomerInfo)
 - Declarar variables estándar según contexto (`RestMethod`, `RestCode`, etc.) con `DataType` explícito.
 
 ## Fuente
-Nexa `object-api.md`. Ver también `genexus-security-rag.md`.
+Fuente: documentación oficial de GeneXus. Ver también `genexus-security-rag.md`.

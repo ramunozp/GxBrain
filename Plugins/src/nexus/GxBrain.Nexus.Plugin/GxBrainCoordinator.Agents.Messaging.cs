@@ -89,9 +89,7 @@ namespace GxBrain.Nexus.Plugin
             try
             {
                 var model = UIServices.KB?.CurrentKB?.DesignModel;
-                var kbObj = model?.Objects.GetAll().FirstOrDefault(o =>
-                    string.Equals(o.Name, objName, StringComparison.OrdinalIgnoreCase) &&
-                    (string.IsNullOrEmpty(objType) || string.Equals(o.TypeDescriptor?.Name, objType, StringComparison.OrdinalIgnoreCase)));
+                var kbObj = (model == null ? null : GxBrain.Nexus.Tools.Tools.Base.KbLookup.ByName(model, objName))?.FirstOrDefault(o => GxBrain.Core.Tools.ActionTarget.SameSdkType(o.TypeDescriptor?.Name, objType));
                 var docMgr = UIServices.DocumentManager;
                 if (kbObj != null && docMgr != null && docMgr.IsOpenDocument(kbObj, out var doc) && doc != null)
                     return doc.Dirty;

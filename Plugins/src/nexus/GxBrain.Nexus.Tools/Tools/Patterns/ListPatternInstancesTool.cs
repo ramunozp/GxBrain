@@ -48,8 +48,13 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
                 int? total = null;
                 try
                 {
+#if GX16
+                    total = PatternInstance.GetInstances(model, def, PatternInstance.OpenOptions.SkipUpdate).Count();
+                    Log.Info($"[Patterns][H2] GetInstances('{def.Name}') funciona: {total} instancias.");
+#else
                     total = PatternInstance.GetInstancesKeys(model, def).Count();
                     Log.Info($"[Patterns][H2] GetInstancesKeys('{def.Name}') funciona: {total} claves.");
+#endif
                 }
                 catch (Exception ex)
                 {
@@ -89,8 +94,14 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
                         parentType = ptype,
                         module = parent?.Module?.Name,
                         patternVersion = PatternAccess.Version(inst),
+#if GX16
+                        // PatternInstance no expone LastInstanceUpdate/LastInstanceGeneration en GX16.
+                        lastUpdate = (string)null,
+                        lastGeneration = (string)null,
+#else
                         lastUpdate = PatternAccess.Iso(inst.LastInstanceUpdate),
                         lastGeneration = PatternAccess.Iso(inst.LastInstanceGeneration),
+#endif
                         generatedCount = generated
                     });
                 }

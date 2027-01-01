@@ -1,9 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using GxBrain.Core.Models;
-using GxBrain.Core.Validation;
-using GxBrain.Nexus.Tools.Tools.LoginTools;
 using GxBrain.Nexus.Plugin.Agents;
 using GxBrain.Nexus.Plugin.Mcp.Protocol;
 
@@ -26,7 +24,9 @@ namespace GxBrain.Nexus.Plugin.Mcp
         // La lista de tools de escritura permitidas a agentes (y su restricción al objeto disparador) vive
         // en AgentWritePolicy (Agents\AgentWritePolicy.cs), única fuente de verdad — issue #5.
 
-        private McpToolListResult BuildToolList()
+        // callerOrigin: header X-GxBrain-Origin de quien pide la lista. Las tools que usan el LLM interno
+        // (generate_kb_report) solo se listan para el chat de GeneXus y los agentes.
+        private McpToolListResult BuildToolList(string callerOrigin = GxBrain.Core.Validation.CorrectionPolicy.ChatOrigin)
         {
             var definitions = new List<McpToolDefinition>();
 
@@ -44,8 +44,9 @@ namespace GxBrain.Nexus.Plugin.Mcp
                       "ATENCIÓN: esta tool es ASÍNCRONA para agentes. Devuelve {\"status\":\"validating\",\"planId\":\"...\"}. " +
                       "Después de llamarla, usa get_plan_status(planId) para esperar el resultado final. " +
                       "Una vez que recibas las acciones validadas, devuélvelas en tu respuesta JSON."
-                    : "Valida y CORRIGE un plan de creación/modificación contra GeneXus (DryRun real + Sentinel) ANTES de mostrárselo al usuario. " +
-                      "OBLIGATORIO: para CREAR o MODIFICAR objetos llama esta tool PRIMERO con tu plan; presenta al usuario el plan corregido que devuelve (con su planId) y pide su aprobación. " +
+                    : "Valida un plan de creación/modificación contra GeneXus (DryRun real) ANTES de mostrárselo al usuario. " +
+                      "Si el plan no pasa, devuelve los errores reales de GeneXus para que los corrijas y vuelvas a validar. " +
+                      "OBLIGATORIO: para CREAR o MODIFICAR objetos llama esta tool PRIMERO con tu plan; presenta al usuario el plan que devuelve (con su planId) y pide su aprobación. " +
                       "NO llames las tools de escritura una por una para crear/modificar: usa este flujo (validate_plan → apply_plan).";
 
                 definitions.Add(new McpToolDefinition
@@ -89,6 +90,11 @@ namespace GxBrain.Nexus.Plugin.Mcp
                             {
                                 Type        = "string",
                                 Description = "Opcional. Solo si no tienes planId: el plan como STRING de array JSON (igual formato que validate_plan). Se re-valida antes de aplicar."
+                            },
+                            ["confirmed"] = new McpProperty
+                            {
+                                Type        = "boolean",
+                                Description = "Opcional, por defecto false. Solo con solo lectura activo: true únicamente si el usuario confirmó que ya hizo lo que la revisión no pudo comprobar (lo que sí se puede leer y falta sigue faltando)."
                             }
                         }
                     }
@@ -98,7 +104,7 @@ namespace GxBrain.Nexus.Plugin.Mcp
             // Pipeline de documentación por secciones: el plugin ejecuta la secuencia completa
             // (extracción + redacción sección por sección + visor HTML + SVGs). La misma vía
             // sirve al Chat (/docs) y al Terminal (esta tool).
-            if (_runDocs != null)
+            if (_runDocs != null && GxBrain.Core.Validation.CorrectionPolicy.AllowsInternalLlm(callerOrigin, _agentContext != null))
             {
                 definitions.Add(new McpToolDefinition
                 {
@@ -153,6 +159,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     Name        = ProposePhasesToolName,
                     Description = "Propone un plan de fases para un pedido grande (varios objetos o cambios extensos). " +
                                   "Úsala ANTES de tocar nada si el pedido conviene trocearlo: divide el trabajo en 2 o más fases atómicas. " +
+                                  "Cada objeto va completo en una sola fase; una Transaction que usa claves de otra va después, " +
+                                  "y los grupos de subtipos en la fase de la primera Transaction que los usa. " +
                                   "Devuelve un planId para confirmar con confirm_phases tras la aprobación del usuario.",
                     InputSchema = new McpInputSchema
                     {
@@ -255,6 +263,12 @@ namespace GxBrain.Nexus.Plugin.Mcp
                             {
                                 Type        = "string",
                                 Description = "El pedido del usuario o lo que vas a hacer (ej: 'modificar el procedure CalcularTotal')."
+                            },
+                            ["newRequest"] = new McpProperty
+                            {
+                                Type        = "boolean",
+                                Description = "true solo si el usuario acaba de pedir algo nuevo después de terminar lo anterior. " +
+                                              "No lo uses al seguir, corregir o completar el pedido en curso. Por defecto false."
                             }
                         },
                         Required = new List<string> { "prompt" }
@@ -276,9 +290,8 @@ namespace GxBrain.Nexus.Plugin.Mcp
             definitions = definitions.Where(d => IsToolInAllowedList(d.Name)
                 && (_agentContext == null || AgentWritePolicy.IsSyntheticListedForAgent(d.Name) || _tools.GetAvailableToolNames().Any(n => string.Equals(n, d.Name, StringComparison.OrdinalIgnoreCase)))).ToList();
 
-            // Login obligatorio: sin sesión solo se publican las tools de login.
-            if (!LoginGuard.IsAllowed(_loginService))
-                definitions = definitions.Where(d => LoginToolNames.IsLoginTool(d.Name)).ToList();
+            // La lista se publica completa aun sin sesión (el cliente no la vuelve a pedir tras el login);
+            // tools/call sigue bloqueado por McpLoginGate.
 
             return new McpToolListResult { Tools = definitions };
         }

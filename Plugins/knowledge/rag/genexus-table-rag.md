@@ -18,7 +18,7 @@ Una `Table` es la estructura física de persistencia **derivada** de una Transac
 - Reglas: no duplicar atributos dentro de un índice, usar solo atributos de la tabla, no crear índices redundantes (cada uno encarece las escrituras) y crear un índice `Unique` de usuario sobre la FK cuando la relación es 1:1.
 
 ## Herramienta
-`table_manage_index` gestiona índices de usuario de una tabla.
+`table_manage_index` gestiona índices de usuario de una tabla con `action`: `list`, `create` o `drop`. El borrado es `drop`; no existe `delete`.
 
 ## Fuente
-Nexa `object-table.md`. Los detalles de sintaxis textual de Nexa no se replican aquí.
+Documentación oficial de GeneXus, objeto Table.

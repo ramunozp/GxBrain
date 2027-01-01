@@ -1,4 +1,5 @@
 using System;
+using GxBrain.Logging;
 using System.Collections.Generic;
 using System.Net;
 using System.Text;
@@ -20,6 +21,8 @@ namespace GxBrain.Nexus.Tools.Tools.Design.Import
     /// </summary>
     public static class TemplateFetcher
     {
+        private static readonly GxLogger Log = GxLogger.For(typeof(TemplateFetcher));
+
         private const int MaxStylesheets = 8;
         private const int MaxCssBytes = 2_000_000;
 
@@ -55,7 +58,7 @@ namespace GxBrain.Nexus.Tools.Tools.Design.Import
                     css.AppendLine(Download(abs));
                     if (css.Length > MaxCssBytes) break;
                 }
-                catch { /* css opcional: si una hoja falla, seguimos */ }
+                catch (Exception ex) { Log.Warn($"[Template] No se pudo descargar la hoja de estilo '{href}'; se sigue sin ella: {ex.Message}"); }
             }
 
             result.Css = css.ToString();

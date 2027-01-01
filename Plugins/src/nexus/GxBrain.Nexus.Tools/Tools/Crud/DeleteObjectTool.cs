@@ -1,10 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using Artech.Architecture.UI.Framework.Services;
 using GxBrain.Core.Interfaces;
 using GxBrain.Core.Models;
 using GxBrain.Nexus.Tools.Tools.Base;
-using GxBrain.Nexus.Tools.Tools.Xpz;
+using GxBrain.Nexus.Tools.Tools.Ide;
 
 namespace GxBrain.Nexus.Tools.Tools.Crud
 {
@@ -24,7 +23,9 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
             "Elimina permanentemente un objeto de la Knowledge Base. " +
             "El objeto se guarda en la papelera de reciclaje antes de borrarse " +
             "(si la papelera está activa) y puede restaurarse con restore_object. " +
-            "Usar check_object_exists primero para confirmar que existe.";
+            "Usar check_object_exists primero para confirmar que existe. " +
+            "Si hay que borrar objetos que se referencian entre sí, pon sus delete_object seguidos en el mismo " +
+            "plan (misma fase): se borran juntos en una sola operación.";
 
         public override IReadOnlyList<ToolParameter> Parameters => Params(
             Required("objectName", "string", "Nombre del objeto a eliminar"),
@@ -64,37 +65,23 @@ namespace GxBrain.Nexus.Tools.Tools.Crud
                 if (string.IsNullOrWhiteSpace(type))
                     type = obj.TypeDescriptor?.Name ?? obj.Type.ToString();
 
-                // Guardar en papelera antes de borrar (best-effort: no bloquea el borrado).
-                // skipRecycleBin=true (DryRunEngine limpiando SUS objetos GxBTemp_ temporales) — antes
-                // de conectar _recycleBin de verdad esto no se notaba (siempre era null); una vez
-                // conectado, cada validate_plan/Sentinel llenaba la papelera real con basura de
-                // validación (bug real, reproducido: 12+ entradas GxBTemp_ en pocos minutos de uso).
-                if (_recycleBin != null && !skipRecycleBin)
-                {
-                    try
-                    {
-                        var kb = UIServices.KB?.CurrentKB;
-                        if (kb != null)
-                        {
-                            var xpzBase64 = XpzMemoryExporter.ExportToBase64(kb, obj);
-                            _recycleBin.Save(session.KbPath, name, type, xpzBase64);
-                            Log.Info($"Papelera: '{type}:{name}' guardado.");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Warn($"Papelera: no se pudo guardar '{type}:{name}': {ex.Message}. " +
-                                 "El borrado continúa.");
-                    }
-                }
+                // skipRecycleBin=true: limpieza de los objetos temporales de validación (GxBTemp_), que no son
+                // borrados reales y no deben llenar la papelera.
+                bool recycled = !skipRecycleBin && RecycleBinBackup.Save(_recycleBin, session, obj, name, type);
 
+                // Sin esto GeneXus deja abiertas las pestañas del objeto borrado.
+                DocumentTabCloser.CloseCleanTabsOf(obj);
                 obj.Delete();
-                return ToolResult.Ok(new { deleted = $"{type}:{name}" });
+                // Pestañas con cambios pendientes y de objetos borrados en cascada.
+                DocumentTabCloser.CloseDeleted();
+                // recycled: si es false no hay copia en la papelera de ESTE borrado — el deshacer no debe
+                // restaurar (podría traer una versión anterior guardada de otro borrado del mismo objeto).
+                return ToolResult.Ok(new { deleted = $"{type}:{name}", recycled });
             }
             catch (Exception ex)
             {
                 Log.Error($"Error en delete_object '{type}:{name}'.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"eliminar '{type}:{name}'", ex));
             }
         }
     }

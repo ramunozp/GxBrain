@@ -14,7 +14,7 @@ Activar cuando el usuario pide:
 
 ### Caso: Crear Stencil nuevo
 1. `check_object_exists` — verificar que no exista
-2. `create_object` (objectName, objectType=Stencil, description) → carpeta: `move_object_to_folder` (targetFolder)
+2. No crees el Stencil con `create_object`: el tipo no está entre los que esa tool crea. Indica al usuario que lo cree en el IDE de GeneXus.
 3. `get_object_properties` — revisar propiedades base del Stencil
 4. `update_object_property` (propertyName, propertyValue) — configurar propiedades visuales y de comportamiento
 
@@ -24,10 +24,10 @@ Activar cuando el usuario pide:
 3. `update_object_property`
 
 ## Nota sobre partes del Stencil
-El objeto Stencil **no tiene EventsPart, RulesPart ni VariablesPart modificables vía MCP**. Su interfaz visual, propiedades expuestas (`Properties`) y layout se configuran en el IDE de GeneXus. Las herramientas MCP disponibles son `get_object_properties` y `update_object_property`.
+Por MCP, el Stencil no tiene partes de código: `get_events_part`, `get_rules_part`, `set_part_content` y `add_event` no lo leen ni lo escriben. Sus eventos, variables, `Properties` y layout se editan en el IDE de GeneXus. Las herramientas MCP disponibles son `get_object_properties` y `update_object_property`.
 
 ## Restricciones críticas
 - R1: Debe ser un control visual reutilizable — sin UI definida en el IDE no es un Stencil funcional
-- R2: El diseño debe ser responsivo — advertir si el usuario no incluye media queries
+- R2: Las secciones `Rules` y `Conditions` no existen en un Stencil
 - R3: Propiedades expuestas deben tener tipo definido — sin tipo no son vinculables desde el IDE
-- R4: Encapsulamiento obligatorio — el Stencil no debe depender del WebPanel padre directamente
+- R4: Úsalo en un Panel o WebPanel con `<stencil:Modulo.Nombre name="...">` en el layout

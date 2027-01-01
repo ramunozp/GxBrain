@@ -68,6 +68,38 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
             return sb.ToString().TrimEnd();
         }
 
+        internal string CheckRequired(IReadOnlyDictionary<string, object> parameters)
+            => ValidateRequiredParameters(parameters);
+
+        // Agrega el evento en memoria, SIN guardar el objeto (lo hace el llamador).
+        internal PartChange Apply(Artech.Architecture.Common.Objects.KBObject obj, string type,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name      = GetString(parameters, "objectName");
+            string eventName = GetString(parameters, "eventName");
+            string code      = GetString(parameters, "eventCode");
+            var evtPart = obj.Parts.Get<EventsPart>();
+            if (evtPart == null)
+                return PartChange.Failed($"'{type}:{name}' no tiene EventsPart.");
+
+            // Normalizar nombre: quitar comillas si el caller ya las incluyó
+            string normalizedName = eventName.Trim('\'');
+
+            // Eventos predefinidos van sin comillas; los de usuario con comillas simples
+            string evtLabel = _predefinedEvents.Contains(normalizedName)
+                ? normalizedName
+                : $"'{normalizedName}'";
+
+            string existing = evtPart.Source ?? string.Empty;
+            string newBlock = $"\nEvent {evtLabel}\n{code}\nEndEvent\n";
+            evtPart.Source = existing.TrimEnd() + newBlock;
+            return new PartChange
+            {
+                Payload = new { eventName, addedTo = $"{type}:{name}" },
+                Undo = () => evtPart.Source = existing
+            };
+        }
+
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
         {
@@ -102,24 +134,16 @@ namespace GxBrain.Nexus.Tools.Tools.Parts
                     if (lateValidation != null) return lateValidation;
                 }
 
-                var evtPart = obj.Parts.Get<EventsPart>();
-                if (evtPart == null)
-                    return ToolResult.Fail($"'{type}:{name}' no tiene EventsPart.");
-
-                // Normalizar nombre: quitar comillas si el caller ya las incluyó
-                string normalizedName = eventName.Trim('\'');
-
-                // Eventos predefinidos van sin comillas; los de usuario con comillas simples
-                string evtLabel = _predefinedEvents.Contains(normalizedName)
-                    ? normalizedName
-                    : $"'{normalizedName}'";
-
-                string existing = evtPart.Source ?? string.Empty;
-                string newBlock = $"\nEvent {evtLabel}\n{code}\nEndEvent\n";
-                evtPart.Source = existing.TrimEnd() + newBlock;
+                var change = Apply(obj, type, parameters);
+                if (change.Error != null)
+                    return ToolResult.Fail(change.Error);
                 obj.Save();
 
-                return ToolResult.Ok(new { eventName, addedTo = $"{type}:{name}" });
+                var diff = ReadBackText.Missing("evento", code, Reread(model, obj).Parts.Get<EventsPart>()?.Source);
+                if (diff != null)
+                    return ReadBackFailed($"los eventos de '{type}:{name}'", diff, () => { change.Undo(); obj.Save(); });
+
+                return ToolResult.Ok(change.Payload);
             }
             catch (Exception ex)
             {

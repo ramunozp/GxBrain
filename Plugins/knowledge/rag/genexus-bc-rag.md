@@ -19,21 +19,34 @@ Un Business Component (BC) es una forma de exponer una Transaction como una API 
 5. **Triggers**: BeforeInsert/Update/Delete se disparan.
 6. **Persistencia**: INSERT/UPDATE/DELETE físico.
 7. **Triggers posteriores**: AfterInsert/Update/Delete.
-8. **Verificación**: `Success()`, `Failed()`, `GetErrors()`.
+8. **Verificación**: `Success()` o `Fail()`, y `GetMessages()`.
 
 ## Métodos Principales
-- **Load()**: carga por PK o condiciones adicionales. Retorna bool.
-- **Save()**: determina INSERT vs UPDATE automáticamente, ejecuta el pipeline completo (Rules → Triggers → DB). Retorna bool.
-- **Delete()**: solo si la instancia está cargada. Retorna bool.
+Load, Save y Delete no devuelven un valor útil: después de cada uno se evalúa `Success()` o `Fail()`.
+- **Load(&pk...)**: carga por clave primaria (simple o compuesta).
+- **Save()**: decide INSERT o UPDATE según exista el registro; ejecuta las reglas de la Transaction y falla si hay errores de validación.
+- **Delete()**: elimina el registro cargado.
+- **Insert()** / **Update()**: fuerzan INSERT (falla si ya existe) o UPDATE (falla si no existe); devuelven Boolean.
+- **InsertOrUpdate()**: inserta o actualiza; devuelve Boolean.
+- **Check()**: ejecuta reglas y validaciones sin guardar.
+- **GetOldValue()** por atributo: `&cliente.ClienteNombre.GetOldValue()` devuelve el valor anterior a la modificación en memoria.
 
 ## Propiedades de Estado
 - `IsEmpty()`: true si no tiene datos.
 - `Loaded`: true si se cargó de la BD.
 - `Success()` / `Failed()`: resultado de la última operación.
-- `GetErrors()`, `GetMessages()`, `GetWarnings()`: colecciones de diagnóstico.
+- `GetMessages()`: colección de mensajes (SDT `Messages`) de la última operación.
 
 ## Transacciones (LUW)
-Los BC operan dentro de una Unidad de Trabajo de GeneXus. Se necesita `Commit` explícito para persistir y `Rollback` para deshacer.
+Los BC operan dentro de una Unidad de Trabajo de GeneXus. `Save()` no confirma por sí solo: el ejemplo oficial llama `Commit` si `Success()` es verdadero y `Rollback` si no [Ref-Reglas].
+
+## Reglas de validación (Error ... IF)
+Las reglas de validación van en la Transaction. Se ejecutan al `Save()` o `Check()` del BC; después se leen con `GetMessages()`.
+```genexus
+// Regla de Transaction: termina en ';'
+Error(!"El nombre es obligatorio") IF AttractionName.IsEmpty();
+```
+No existe un bloque `Rule` con `When` ni con `stop` (ver `genexus-sintaxis-rag.md`).
 
 ## Relación con Transaction
 Un BC **no es un tipo independiente**. Es una Transaction con `BusinessComponent = true`. Para habilitarlo: `transaction.SetPropertyValue("idISBUSINESSCOMPONENT", true); transaction.Save();`
@@ -46,12 +59,11 @@ Un BC **no es un tipo independiente**. Es una Transaction con `BusinessComponent
 &cliente.ClienteNombre = &nombre        // setear atributos
 &cliente.ClienteActivo = true
 
-If &cliente.Save()                      // Save() = INSERT (es nuevo)
+&cliente.Save()                         // Save() = INSERT (es nuevo)
+If &cliente.Success()
     Commit                              // confirmar transacción
 Else
-    For &err in &cliente.GetErrors()    // manejar errores
-        msg = &err.Description
-    EndFor
+    msg(Format(!"Error: %1", &cliente.GetMessages().ToJson()), status)   // manejar errores
     Rollback
 EndIf
 ```
@@ -59,23 +71,27 @@ EndIf
 ### Cargar y modificar un registro existente
 ```
 &cliente = new()
-If &cliente.Load(&ClienteId)            // Load() = SELECT por PK
+&cliente.Load(&ClienteId)               // Load() = SELECT por PK
+If &cliente.Success()
     &cliente.ClienteNombre = &nuevoNombre
-    If &cliente.Save()                  // Save() = UPDATE (ya existe)
+    &cliente.Save()                     // Save() = UPDATE (ya existe)
+    If &cliente.Success()
         Commit
     Else
         Rollback
     EndIf
 Else
-    msg = 'Cliente no encontrado'
+    msg(!"Cliente no encontrado", status)
 EndIf
 ```
 
 ### Eliminar un registro
 ```
 &cliente = new()
-If &cliente.Load(&ClienteId)
-    If &cliente.Delete()
+&cliente.Load(&ClienteId)
+If &cliente.Success()
+    &cliente.Delete()
+    If &cliente.Success()
         Commit
     Else
         Rollback

@@ -31,14 +31,14 @@ Leer antes de actuar: `knowledge/rag/genexus-parm-rag.md`
 ## Formato obligatorio del parm()
 ```
 parm(
-    in: &pNombre      (Numeric(10)),  // descripción
-    out: &oResultado  (VarChar(100))  // descripción
+    in: &pNombre,      // descripción
+    out: &oResultado   // descripción
     );
 ```
 - Un parámetro por línea con tab
 - Dirección explícita: `in:` / `out:` / `inout:`
 - Prefijos convencionales: `&p` (in), `&o` (out), `&io` (inout)
-- Tipo explícito en cada parámetro
+- Solo dirección y nombre. El tipo NO va en `parm()`: se declara en la variable (`add_variable`) antes de usarla en `parm()`
 - `);` en línea propia
 - Un solo espacio después de `in:`/`out:`/`inout:`, SIEMPRE — nunca rellenar ahí para alinear los
   nombres de variable. Lo que se alinea en columna son los comentarios (relleno después de la

@@ -4,7 +4,9 @@ using Artech.Genexus.Common;
 using Artech.Genexus.Common.Objects;
 using Artech.Genexus.Common.Parts.SDT;
 using GxBrain.Core.Models;
+using GxBrain.Core.Tools;
 using GxBrain.Nexus.Tools.Tools.Base;
+using GxBrain.Nexus.Tools.Tools.Parts;
 
 namespace GxBrain.Nexus.Tools.Tools.Sdt
 {
@@ -27,6 +29,41 @@ namespace GxBrain.Nexus.Tools.Tools.Sdt
         );
 
         public override IReadOnlyList<string> ApplicableTypes => new List<string> { "SDT" };
+
+        // Estado previo: el nivel no existía bajo el padre. Deshacer = quitarlo si quedó agregado (idempotente).
+        protected override UndoState CaptureState(SessionContext session,
+            IReadOnlyDictionary<string, object> parameters)
+        {
+            string name            = GetString(parameters, "objectName");
+            string levelName       = GetString(parameters, "levelName");
+            string parentLevelName = GetString(parameters, "parentLevelName");
+            if (string.IsNullOrWhiteSpace(levelName)) return null;
+
+            var model = GetCurrentModel();
+            var sdt = model == null ? null : FindObject(model, name, "SDT") as Artech.Genexus.Common.Objects.SDT;
+            var root = sdt?.SDTStructure?.Root as SDTLevel;
+            if (root == null) return null;
+            var parent = string.IsNullOrWhiteSpace(parentLevelName) ? root : FindLevelByName(root, parentLevelName);
+            if (parent == null || parent.GetItem(levelName) != null) return null; // sin padre o ya existe
+
+            return new UndoState(() =>
+            {
+                var current = FindObject(GetCurrentModel(), name, "SDT") as Artech.Genexus.Common.Objects.SDT;
+                var currentRoot = current?.SDTStructure?.Root as SDTLevel;
+                if (currentRoot == null)
+                    return ToolResult.Fail($"SDT '{name}' no encontrado o sin nivel raíz: no se quitó '{levelName}'.");
+                var currentParent = string.IsNullOrWhiteSpace(parentLevelName) ? currentRoot : FindLevelByName(currentRoot, parentLevelName);
+                if (currentParent == null)
+                    return ToolResult.Fail($"Nivel padre '{parentLevelName}' no encontrado en SDT '{name}': no se quitó '{levelName}'.");
+                var added = currentParent.GetItem(levelName) as SDTLevel;
+                if (added == null)
+                    return ToolResult.Ok(new { levelName, sdtName = name, removed = false });
+
+                currentParent.Items.Remove(added);
+                current.Save();
+                return ToolResult.Ok(new { levelName, sdtName = name, removed = true });
+            });
+        }
 
         protected override ToolResult ExecuteCore(SessionContext session,
             IReadOnlyDictionary<string, object> parameters)
@@ -70,7 +107,18 @@ namespace GxBrain.Nexus.Tools.Tools.Sdt
                 else
                     newLevel = parent.AddLevel(levelName, isCollection);
 
+                bool expectedCollection = newLevel.IsCollection;
                 sdt.Save();
+
+                var savedRoot = ((Artech.Genexus.Common.Objects.SDT)Reread(model, sdt)).SDTStructure.Root as SDTLevel;
+                var savedParent = savedRoot == null || string.IsNullOrWhiteSpace(parentLevelName)
+                    ? savedRoot : FindLevelByName(savedRoot, parentLevelName);
+                var savedLevel = savedParent?.GetItem(levelName) as SDTLevel;
+                var diff = new ReadBackDiff().Note(savedLevel == null ? "el nivel no quedó en la estructura" : null);
+                if (savedLevel != null) diff.Add("colección", expectedCollection, savedLevel.IsCollection);
+                if (diff.Result != null)
+                    return ReadBackFailed($"el nivel '{levelName}' del SDT '{name}'", diff.Result,
+                        savedLevel == null ? (Action)null : () => { parent.Items.Remove(newLevel); sdt.Save(); });
 
                 Log.Info($"Sub-nivel '{levelName}' agregado a SDT '{name}'. isCollection={newLevel.IsCollection}.");
                 return ToolResult.Ok(new
@@ -85,7 +133,7 @@ namespace GxBrain.Nexus.Tools.Tools.Sdt
             catch (Exception ex)
             {
                 Log.Error($"Error en add_sdt_level '{levelName}' en '{name}'. Intentado: isCollection={isCollection} collectionItemName='{collectionName}' parentLevelName='{parentLevelName}'.", ex);
-                throw;
+                return ToolResult.Fail(BuildSaveError($"agregar el nivel '{levelName}' al SDT '{name}'", ex));
             }
         }
 

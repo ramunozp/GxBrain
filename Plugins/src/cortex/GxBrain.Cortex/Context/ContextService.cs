@@ -27,6 +27,12 @@ namespace GxBrain.Cortex.Context
 
         private readonly KnowledgeLoader _knowledge;
 
+        /// <summary>
+        /// Devuelve la línea de plataforma de la KB (ver PanelTypeResolver.Describe) para el system prompt.
+        /// Lo fija Nexus al crear el servicio; null = sin línea de plataforma.
+        /// </summary>
+        public Func<string> PlatformDescriber { get; set; }
+
         private ContextBuildResult _last;
         private readonly object _refreshLock = new object();
         private DateTime _lastRefreshUtc = DateTime.MinValue;
@@ -165,7 +171,7 @@ namespace GxBrain.Cortex.Context
             bool jsonActions = true, string recentHistory = null, int messageCount = 0,
             IReadOnlyDictionary<string, string> phaseObjectTypes = null, string language = "es",
             RequestCategory? requestCategory = null, bool isAgent = false,
-            IReadOnlyList<string> agentObjectTypes = null)
+            IReadOnlyList<string> agentObjectTypes = null, bool followUserLanguage = false)
         {
             // Poda de contexto por categoría de intención (default null = sin poda, comportamiento
             // de siempre) — ver CURRENT_TASK_SPEC.md sección 2 para la matriz completa y su
@@ -241,7 +247,9 @@ namespace GxBrain.Cortex.Context
                 JsonActions = jsonActions,
                 MessageCount = messageCount,
                 Language = language,
-                IsAgent = isAgent
+                FollowUserLanguage = followUserLanguage,
+                IsAgent = isAgent,
+                PlatformLine = PlatformDescriber?.Invoke()
             });
 
             var assemblyInput = new ContextAssemblyInput
@@ -345,7 +353,7 @@ namespace GxBrain.Cortex.Context
             {
                 string s = null;
                 try { s = _contentReader.ReadSdtStructure(n); }
-                catch { /* lectura best-effort */ }
+                catch (Exception ex) { Log.Warn($"[Context] No se pudo leer la estructura del SDT '{n}': {ex.Message}"); }
                 if (!string.IsNullOrEmpty(s)) { sb.AppendLine(s); sb.AppendLine(); }
             }
             return sb.Length == 0 ? null : sb.ToString().TrimEnd();

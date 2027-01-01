@@ -21,7 +21,7 @@ Leer antes de actuar: `knowledge/rag/genexus-messages-rag.md`
 1. `check_object_exists` (objectName, objectType) → confirmar existencia
 2. `get_variables_part` (objectName) → verificar si `&Message` y `&Messages` ya existen
 3. Si `&Message` falta:
-   ```
+   ```text
    add_sdt_variable(
      objectName: "[nombre]",
      variableName: "Message",
@@ -32,13 +32,13 @@ Leer antes de actuar: `knowledge/rag/genexus-messages-rag.md`
    )
    ```
 4. Si `&Messages` falta:
-   ```
+   ```text
    add_sdt_variable(
      objectName: "[nombre]",
      variableName: "Messages",
      sdtName: "Messages",
      sdtModule: "GeneXus.Common",
-     isCollection: true,
+     isCollection: false,
      description: "Colección de mensajes acumulados durante la operación"
    )
    ```
@@ -68,6 +68,6 @@ Leer antes de actuar: `knowledge/rag/genexus-messages-rag.md`
 | R1 | `msg('texto')` muestra mensaje temporal — NO agrega a colección `&Messages` |
 | R2 | Orden obligatorio: `&Message = new()` → asignar Id, Type, Description → `&Messages.Add(&Message)` |
 | R3 | `&Message` debe ser tipo `Messages.Message, GeneXus.Common` — usar `add_sdt_variable` |
-| R4 | `&Messages` debe ser tipo `Messages, GeneXus.Common` (colección) — usar `add_sdt_variable` |
+| R4 | `&Messages` debe ser tipo `Messages, GeneXus.Common` — ya es una colección: usar `add_sdt_variable` con `isCollection: false` (nunca `Collection = 'True'`) |
 | R5 | Los 3 campos son requeridos: `Id` (con prefijo `!`), `Type` (`MessageTypes.*`), `Description` |
 | R6 | `MessageTypes` válidos: `Error`, `Warning`, `Info`, `Debug` |

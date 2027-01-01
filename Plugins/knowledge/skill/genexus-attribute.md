@@ -16,9 +16,10 @@ Leer antes de actuar: `knowledge/rag/genexus-attribute-rag.md`
 
 ### Caso: Crear atributo nuevo en la KB
 1. `check_object_exists` (objectName, objectType: "Attribute") → si existe, ir al caso Modificar
-2. `create_object` (objectName, objectType: "Attribute", description)
-3. `update_object_property` (objectName, propertyName: DataType o Domain, propertyValue: tipo base o nombre de dominio existente)
+2. `create_object` no crea atributos. Se crea al agregarlo a una Transaction: `add_transaction_attribute` (objectName: la Transaction, objectType: "Transaction", attributeName, dataType, length/decimals si aplica, description, columnTitle; con dominio agrega `basedOnDomain`)
+3. Para cambiar el tipo o el dominio después: `update_object_property` (objectName: el atributo, objectType: "Attribute", propertyName: DataType o Domain, propertyValue: tipo base o nombre de dominio existente)
 4. Si corresponde: `update_object_property` (objectName, propertyName: Length / Decimals / Description, propertyValue)
+5. Atributo calculado: `update_object_property` (objectName, propertyName: "Formula", propertyValue: expresión). Es de solo lectura: no lo asignes ni le pongas regla `Assign`.
 
 ### Caso: Agregar atributo existente a una Transaction
 1. `check_object_exists` (objectName: nombre de la Transaction, objectType: "Transaction") → verificar que la Transaction existe
@@ -37,3 +38,6 @@ Leer antes de actuar: `knowledge/rag/genexus-attribute-rag.md`
 - Nombres en PascalCase que reflejen el negocio — ej. `ClienteNombre`, no `nombre` ni `campo1`
 - Longitud coherente con el propósito — VARCHAR(40) no sirve para UUIDs de 36 chars (R4)
 - No crear atributos duplicados para el mismo concepto en distintas Transactions — reusar el mismo atributo
+- Nulos: `isNullable: true` en `add_transaction_attribute` (por defecto `false`). La clave nunca es nullable
+- `autonumber: true` solo en la clave de primer nivel, de tipo Numeric sin decimales; ponlo al crear la clave
+- La clave de la Transaction la crea `create_object`; no agregues otra clave salvo que el caso lo pida (ver `genexus-attribute-rag.md`)

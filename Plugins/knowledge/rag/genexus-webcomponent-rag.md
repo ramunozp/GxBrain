@@ -1,6 +1,9 @@
 ﻿<!-- creado por RAMP -->
 # Web Components en GeneXus: Fundamentos Teóricos
 
+## Respuesta directa
+Un WebComponent es un objeto de la KB que se embebe en un WebPanel o una Transaction con el elemento `<component webObject="...">` del layout. Sus parámetros in/out, eventos y variables se definen en el IDE de GeneXus; por MCP no se editan sus partes de código (ver la skill de WebComponent).
+
 ## ¿Qué es un Web Component?
 
 Un Web Component en GeneXus es una abstracción reutilizable que encapsula tanto interfaz visual como lógica asociada, diseñada para embebirse dentro de WebPanels o Transactions. Representa un enfoque de desarrollo basado en componentes que promueve la reutilización, el encapsulation y la separación de preocupaciones en la construcción de interfaces de usuario web.
@@ -31,14 +34,12 @@ Entender el comportamiento de un Web Component requiere conocer sus etapas de vi
 - **Inicialización de contexto**: Se establece el entorno en el que operará el componente
 - **Resolución de dependencias**: Se procesan los parámetros de entrada que se le han asignado
 
-### 2. Inicialización (Evento Start)
-- **Ejecución automática**: El evento Start se dispara inmediatamente después de la creación
+### 2. Inicialización
 - **Preparación inicial**: Oportunidad para establecer valores iniciales, cargar recursos necesarios o realizar configuraciones internas
-- **Estado inicial**: Establecimiento del estado interno del componente para comenzar su operación
+- El momento exacto y el orden de los eventos de inicialización no se documentan aquí: confírmalos en el IDE.
 
 ### 3. Recepción de Parámetros
 - **Asignación de valores**: Los valores especificados en los parámetros de entrada se asignan al componente
-- **Momento de asignación**: Ocurre después del evento Start pero antes de cualquier interacción del usuario
 - **Validación implícita**: Aunque no hay validación automática de tipos en tiempo de ejecución, el desarrollador debería asegurar que los valores sean apropiados
 
 ### 4. Interacción con el Usuario
@@ -48,7 +49,7 @@ Entender el comportamiento de un Web Component requiere conocer sus etapas de vi
 
 ### 5. Actualización de Parámetros
 - **Reasignación dinámica**: Los parámetros de entrada pueden cambiar durante la vida del componente (por ejemplo, si el padre modifica las variables vinculadas)
-- **Reacción al cambio**: El componente puede responder a cambios en sus parámetros mediante el evento OnDataChange o similares
+- **Reacción al cambio**: Depende de cómo se configure el componente en el IDE
 - **Consistencia**: El componente debería mantenerse coherente cuando sus parámetros de entrada cambian
 
 ### 6. Destrucción
@@ -116,7 +117,6 @@ El mismo Web Component puede funcionar correctamente cuando se embebe en:
 Los parámetros de entrada representan el flujo de datos del padre al hijo:
 - **Tipos**: Pueden ser cualquier tipo válido de GeneXus (Character, Numeric, Date, Boolean, SDT, etc.)
 - **Dirección**: Estrictamente de padre a hijo
-- **Momento de asignación**: Después del evento Start, antes de la interacción del usuario
 - **Mutabilidad**: Generalmente tratados como de solo lectura desde la perspectiva del componente (aunque técnicamente pueden modificarse)
 - **Contrato**: El componente debería documentar claramente qué valores son válidos y qué se espera de cada parámetro
 

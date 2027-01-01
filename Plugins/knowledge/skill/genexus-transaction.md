@@ -19,17 +19,18 @@ Leer antes de actuar: `knowledge/rag/genexus-transaction-rag.md`
 ### Caso: Crear Transaction nueva
 
 1. `check_object_exists` (objectName, objectType: "Transaction") → verificar que no exista
-2. `create_object` (objectName, objectType: "Transaction", description) → carpeta: `move_object_to_folder` (targetFolder)
+2. `create_object` (objectName, objectType: "Transaction", description); si va en un módulo o carpeta, pásalo en el mismo `create_object` (`module` o `folder`)
 3. `get_transaction_attributes` (objectName, objectType) → verificar estructura actual (debe estar vacía)
 4. `add_transaction_attribute` (objectName, objectType: "Transaction", attributeName: `<TrnName>Id`, dataType: Numeric, isPrimaryKey: true, description, columnTitle) → PK obligatoria.
    Este atributo ya existe en la KB (auto-creado por `create_object`), pero igual hay que pasar
    `description` y `columnTitle` en este llamado — se aplican igual sobre el atributo existente.
    `columnTitle` debe ser el concepto más corto posible (ej: "Código"), no el nombre físico del atributo.
+   No agregues otra clave: la Transaction necesita una sola PK creada por `create_object`, y el paso solo ajusta sus propiedades.
 5. `add_transaction_attribute` para atributo de descripción (attributeName, dataType: VarChar, description, columnTitle)
 6. `add_transaction_attribute` para cada atributo adicional
-7. Para FK: `add_transaction_attribute` (attributeName: `<RefTrn>Id`, dataType: deja vacío — hereda del referenciado)
+7. Para FK: `add_transaction_attribute` (attributeName: `<RefTrn>Id`, sin `dataType`: hereda del referenciado)
 8. Si necesita reglas: `add_rule` (objectName, rule: "regla;")
-9. Si necesita eventos: `add_event` (eventName, eventCode)
+9. Si necesita eventos de sistema (Start, After Trn, Exit) o propios: `add_event` (eventName, eventCode). Las reglas con `on <evento>` (AfterInsert, etc.) van con `add_rule`, nunca con `add_event`.
 
 ### Caso: Agregar atributos a Transaction existente
 
@@ -44,6 +45,8 @@ Leer antes de actuar: `knowledge/rag/genexus-transaction-rag.md`
 2. `get_rules_part` → leer reglas actuales
 3. `add_rule` (objectName, rule: "regla;") → agrega SIN borrar existentes
 4. O `set_part_content` (objectName, partName: "RulesPart", content) si se reemplaza todo
+
+Las reglas con disparo (`on <evento>`) van en RulesPart, no con `add_event`. Resumen: `Default` solo en Insert y no reescribe datos guardados [6850]; `Error` bloquea el guardado; `Serial` numera un nivel hijo [6866]; la cláusula `dependencies` tiene sintaxis documentada [6868] sin ejemplo oficial. Detalle y URLs: `knowledge/rag/genexus-rules-rag.md`, sección «Cuándo se dispara cada regla (Transaction)». Para un valor propuesto desde otra tabla que el usuario puede ajustar, la regla y la prueba en la KB están en la subsección «Valor propuesto desde otra tabla» de ese mismo archivo.
 
 ### Caso: Agregar eventos a Transaction existente
 

@@ -16,7 +16,8 @@ namespace GxBrain.Sentinel.Execution
         private readonly ConcurrentDictionary<string, HashSet<string>> _uncopiedVarsByTemp =
             new ConcurrentDictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
-        private void SeedVariables(string tempName, string objType, string realObjName, SessionContext session)
+        private void SeedVariables(string tempName, string objType, string realObjName, SessionContext session,
+            Dictionary<string, string> typeMap = null)
         {
             _uncopiedVarsByTemp.TryRemove(tempName, out _);
             var uncopied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -24,13 +25,15 @@ namespace GxBrain.Sentinel.Execution
             bool toolOk = false;
             try
             {
-                var cr = _tools.Invoke(InternalToolNames.CopyVariables, new Dictionary<string, object>
+                var copyPars = new Dictionary<string, object>
                 {
                     { "sourceObjectName", realObjName },
                     { "sourceObjectType", objType },
                     { "targetObjectName", tempName },
                     { "targetObjectType", objType }
-                }, session);
+                };
+                if (typeMap != null) copyPars["typeMap"] = JsonConvert.SerializeObject(typeMap);
+                var cr = _tools.Invoke(InternalToolNames.CopyVariables, copyPars, session);
 
                 if (cr != null && cr.Success && cr.Data != null)
                 {

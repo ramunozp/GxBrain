@@ -71,6 +71,14 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
             return el?.OuterXml;
         }
 
+        /// <summary>Carga el XML sin su namespace por defecto, que rompe los XPath simples. Lanza XmlException si es inválido.</summary>
+        internal static XmlDocument LoadXml(string xml)
+        {
+            var doc = new XmlDocument();
+            doc.LoadXml(DefaultNamespace.Replace(xml, string.Empty));
+            return doc;
+        }
+
         // Carga el XML y resuelve el path. Deja Error/MatchCount en 'result'. Null si falla.
         private static XmlElement Select(string xml, string path, PatternTreeResult result)
         {
@@ -83,9 +91,7 @@ namespace GxBrain.Nexus.Tools.Tools.Patterns
             XmlDocument doc;
             try
             {
-                doc = new XmlDocument();
-                // El namespace por defecto rompe los XPath simples; los nombres de elemento no lo necesitan.
-                doc.LoadXml(DefaultNamespace.Replace(xml, string.Empty));
+                doc = LoadXml(xml);
             }
             catch (XmlException ex)
             {

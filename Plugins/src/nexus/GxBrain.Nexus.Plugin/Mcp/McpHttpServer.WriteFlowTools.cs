@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -18,6 +18,13 @@ namespace GxBrain.Nexus.Plugin.Mcp
     // esquemas JSON-Schema que describen estas mismas tools al LLM.
     public partial class McpHttpServer
     {
+        // generate_kb_report pedido por un cliente externo (ver HandleToolCall).
+        private const string DocsNotForExternalClients =
+            "generate_kb_report no está disponible desde un cliente externo: redacta cada sección con el modelo " +
+            "configurado en el panel de GeneXus, y GxBrain no usa un modelo propio por detrás del cliente. " +
+            "Genera la documentación desde el panel de GeneXus 18 (GeneXus 16 no tiene panel). Desde aquí puedes " +
+            "leer los objetos con las tools de lectura y redactar tú la documentación.";
+
         private McpToolCallResult HandleToolCall(object rawParams, string callerOrigin, out McpError error)
         {
             error = null;
@@ -39,6 +46,10 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 // Login obligatorio con GitHub: sin sesión solo pasan las tools de login (ver McpLoginGate).
                 var blocked = McpLoginGate.CheckBlocked(_loginService, callParams.Name);
                 if (blocked != null) return blocked;
+
+                // Clientes externos: get_context reciente y escrituras solo por validate_plan/apply_plan.
+                var externalBlocked = CheckExternalClient(callParams, callerOrigin);
+                if (externalBlocked != null) return externalBlocked;
 
                 // _allowedTools (tools declaradas del servidor dedicado de un agente) también se aplica en
                 // tools/call, incluidas las tools sintéticas — antes solo filtraba tools/list.
@@ -85,8 +96,21 @@ namespace GxBrain.Nexus.Plugin.Mcp
                     // contradiciendo el modo real del turno y confundiendo al modelo (bug real: abortó
                     // un plan de fases en curso por esa contradicción). Sin header (config vieja):
                     // "terminal", igual comportamiento que siempre tuvo.
+                    // newRequest (opcional, por defecto false): true solo si el usuario pidió algo nuevo al terminar el pedido anterior.
+                    bool newRequestArg = false;
+                    if (callParams.Arguments != null && callParams.Arguments.TryGetValue("newRequest", out var nv))
+                        newRequestArg = nv is bool nb ? nb : string.Equals(nv?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+                    _newRequestHandler?.Invoke(newRequestArg);
+
                     var envelope = _promptContext?.Invoke(promptArg ?? "", "", callerOrigin ?? "terminal");
                     var md = envelope?.Markdown ?? "(contexto no disponible)";
+                    var notice = _contextNoticeProvider?.Invoke();
+                    if (!string.IsNullOrWhiteSpace(notice)) md = notice + "\n\n" + md;
+                    if (envelope?.Markdown != null)
+                    {
+                        md = WithUpdateNotice(md, callerOrigin); // versión nueva, una vez por sesión
+                        RecordExternalContext(callerOrigin);
+                    }
                     return new McpToolCallResult
                     {
                         Content = new List<McpContent> { new McpContent { Type = "text", Text = md } },
@@ -195,6 +219,14 @@ namespace GxBrain.Nexus.Plugin.Mcp
                 // Pipeline de documentación por secciones (Chat y Terminal).
                 if (string.Equals(callParams.Name, RunDocsToolName, StringComparison.OrdinalIgnoreCase) && _runDocs != null)
                 {
+                    // El pipeline redacta cada sección con el LLM interno (modelo del panel). Un cliente
+                    // externo no lo dispara: GxBrain no usa un modelo propio por detrás del cliente.
+                    if (!GxBrain.Core.Validation.CorrectionPolicy.AllowsInternalLlm(callerOrigin, _agentContext != null))
+                        return new McpToolCallResult
+                        {
+                            Content = new List<McpContent> { new McpContent { Type = "text", Text = DocsNotForExternalClients } },
+                            IsError = true
+                        };
                     var docsArgs = JsonConvert.SerializeObject(callParams.Arguments ?? new Dictionary<string, object>());
                     var docsText = _runDocs(docsArgs) ?? "(sin resultado al iniciar la documentación)";
                     return new McpToolCallResult

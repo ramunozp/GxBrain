@@ -39,7 +39,7 @@ if (-not $backupRoot) {
 }
 
 if (-not $backupRoot) {
-    Write-Error "GXBRAIN_BACKUP_ROOT no esta configurada. Definila como variable de entorno o copia .env.example a .env en la raiz del repo y ajusta la ruta."
+    Write-Error "GXBRAIN_BACKUP_ROOT no esta configurada. Definela como variable de entorno o copia .env.example a .env en la raiz del repo y ajusta la ruta."
     exit 1
 }
 
@@ -62,7 +62,8 @@ if (-not (Test-Path $backupDir)) {
     New-Item -ItemType Directory -Path $backupDir | Out-Null
 }
 
-$tempDir = Join-Path $env:TEMP "GxBrain_Backup_$timestamp"
+# Temporal dentro del proyecto (V3.1\tmp), no en AppData. No queda dentro de Plugins\, que es lo que se copia.
+$tempDir = Join-Path $projectRoot "tmp\GxBrain_Backup_$timestamp"
 if (Test-Path $tempDir) {
     Remove-Item $tempDir -Recurse -Force
 }

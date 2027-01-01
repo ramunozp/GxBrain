@@ -1,0 +1,1517 @@
+{
+ "sesion": "bae9a774",
+ "hora": "2026-12-31T17:18:23.282Z",
+ "entonces": "aprobado",
+ "motivo": "",
+ "acciones": [
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "CRM",
+    "objectType": "Module",
+    "description": "Gestión comercial: clientes, productos, oportunidades y actividades"
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "OportunidadEtapa",
+    "objectType": "Domain",
+    "description": "Etapa de una oportunidad de venta",
+    "module": "CRM",
+    "dataType": "VarChar(3)",
+    "enumValues": [
+     {
+      "name": "Prospecto",
+      "value": "PRO",
+      "description": "Prospecto"
+     },
+     {
+      "name": "Calificada",
+      "value": "CAL",
+      "description": "Calificada"
+     },
+     {
+      "name": "Propuesta",
+      "value": "PPT",
+      "description": "Propuesta"
+     },
+     {
+      "name": "Negociacion",
+      "value": "NEG",
+      "description": "Negociación"
+     },
+     {
+      "name": "Ganada",
+      "value": "GAN",
+      "description": "Ganada"
+     },
+     {
+      "name": "Perdida",
+      "value": "PER",
+      "description": "Perdida"
+     }
+    ]
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "ActividadTipo",
+    "objectType": "Domain",
+    "description": "Tipo de actividad comercial",
+    "module": "CRM",
+    "dataType": "VarChar(3)",
+    "enumValues": [
+     {
+      "name": "Llamada",
+      "value": "LLA",
+      "description": "Llamada"
+     },
+     {
+      "name": "Reunion",
+      "value": "REU",
+      "description": "Reunión"
+     },
+     {
+      "name": "Seguimiento",
+      "value": "SEG",
+      "description": "Seguimiento"
+     }
+    ]
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "Vendedor",
+    "objectType": "Transaction",
+    "description": "Vendedor",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Vendedor",
+    "objectType": "Transaction",
+    "attributeName": "VendedorId",
+    "dataType": "Numeric",
+    "length": 8,
+    "decimals": 0,
+    "isPrimaryKey": true,
+    "autonumber": true,
+    "description": "Código del vendedor",
+    "columnTitle": "Código"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Vendedor",
+    "objectType": "Transaction",
+    "attributeName": "VendedorNombre",
+    "dataType": "VarChar",
+    "length": 100,
+    "description": "Nombre del vendedor",
+    "columnTitle": "Vendedor"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Vendedor",
+    "objectType": "Transaction",
+    "attributeName": "VendedorEmail",
+    "dataType": "VarChar",
+    "basedOnDomain": "GeneXus.Email",
+    "description": "Email del vendedor",
+    "columnTitle": "Email"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Vendedor",
+    "objectType": "Transaction",
+    "attributeName": "VendedorActivo",
+    "dataType": "Boolean",
+    "description": "Indica si el vendedor está activo",
+    "columnTitle": "Activo"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "Vendedor",
+    "objectType": "Transaction",
+    "partName": "RulesPart",
+    "content": "// Todo vendedor nuevo queda activo.\nDefault(VendedorActivo, true);\n\n// El nombre es obligatorio.\nError('Ingrese el nombre del vendedor') if VendedorNombre.IsEmpty();\n"
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "description": "Cliente",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteId",
+    "dataType": "Numeric",
+    "length": 8,
+    "decimals": 0,
+    "isPrimaryKey": true,
+    "autonumber": true,
+    "description": "Código del cliente",
+    "columnTitle": "Código"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteNombre",
+    "dataType": "VarChar",
+    "length": 100,
+    "description": "Nombre o razón social del cliente",
+    "columnTitle": "Cliente"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteIdFiscal",
+    "dataType": "VarChar",
+    "length": 20,
+    "description": "Identificación fiscal del cliente",
+    "columnTitle": "Id. fiscal"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteTelefono",
+    "dataType": "VarChar",
+    "basedOnDomain": "GeneXus.Phone",
+    "description": "Teléfono del cliente",
+    "columnTitle": "Teléfono"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteEmail",
+    "dataType": "VarChar",
+    "basedOnDomain": "GeneXus.Email",
+    "description": "Email del cliente",
+    "columnTitle": "Email"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteDireccion",
+    "dataType": "VarChar",
+    "length": 200,
+    "description": "Dirección del cliente",
+    "columnTitle": "Dirección"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteActivo",
+    "dataType": "Boolean",
+    "description": "Indica si el cliente está activo",
+    "columnTitle": "Activo"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "attributeName": "ClienteUltContacto",
+    "dataType": "Numeric",
+    "length": 4,
+    "decimals": 0,
+    "description": "Último número de contacto asignado al cliente",
+    "columnTitle": "Últ. contacto"
+   }
+  },
+  {
+   "tool": "add_transaction_level",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "levelName": "Contacto",
+    "keyAttributeName": "ContactoId",
+    "dataType": "Numeric",
+    "length": 4,
+    "decimals": 0,
+    "parentLevelIndex": 0,
+    "description": "Número de contacto dentro del cliente"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "ContactoNombre",
+    "dataType": "VarChar",
+    "length": 100,
+    "description": "Nombre del contacto",
+    "columnTitle": "Contacto"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "ContactoCargo",
+    "dataType": "VarChar",
+    "length": 60,
+    "description": "Cargo del contacto en la empresa cliente",
+    "columnTitle": "Cargo"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "ContactoTelefono",
+    "dataType": "VarChar",
+    "basedOnDomain": "GeneXus.Phone",
+    "description": "Teléfono del contacto",
+    "columnTitle": "Teléfono"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "ContactoEmail",
+    "dataType": "VarChar",
+    "basedOnDomain": "GeneXus.Email",
+    "description": "Email del contacto",
+    "columnTitle": "Email"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "Cliente",
+    "objectType": "Transaction",
+    "partName": "RulesPart",
+    "content": "// Todo cliente nuevo queda activo.\nDefault(ClienteActivo, true);\n\n// El nombre es obligatorio.\nError('Ingrese el nombre del cliente') if ClienteNombre.IsEmpty();\n\n// Los contactos se numeran solos dentro de cada cliente.\nSerial(ContactoId, ClienteUltContacto, 1);\nNoAccept(ClienteUltContacto);\n\n// Todo contacto debe tener nombre.\nError('Ingrese el nombre del contacto') if ContactoNombre.IsEmpty();\n"
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "description": "Producto",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "attributeName": "ProductoId",
+    "dataType": "Numeric",
+    "length": 8,
+    "decimals": 0,
+    "isPrimaryKey": true,
+    "autonumber": true,
+    "description": "Identificador interno del producto",
+    "columnTitle": "Id"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "attributeName": "ProductoCodigo",
+    "dataType": "VarChar",
+    "length": 20,
+    "description": "Código del producto en el catálogo",
+    "columnTitle": "Código"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "attributeName": "ProductoNombre",
+    "dataType": "VarChar",
+    "length": 100,
+    "description": "Nombre del producto",
+    "columnTitle": "Producto"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "attributeName": "ProductoPrecio",
+    "dataType": "Numeric",
+    "length": 12,
+    "decimals": 2,
+    "description": "Precio de lista del producto",
+    "columnTitle": "Precio"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "attributeName": "ProductoActivo",
+    "dataType": "Boolean",
+    "description": "Indica si el producto está activo en el catálogo",
+    "columnTitle": "Activo"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "partName": "RulesPart",
+    "content": "// Todo producto nuevo queda activo.\nDefault(ProductoActivo, true);\n\n// Código y nombre son obligatorios.\nError('Ingrese el código del producto') if ProductoCodigo.IsEmpty();\nError('Ingrese el nombre del producto') if ProductoNombre.IsEmpty();\n\n// El precio no puede ser negativo.\nError('El precio no puede ser negativo') if ProductoPrecio < 0;\n"
+   }
+  },
+  {
+   "tool": "table_manage_index",
+   "parameters": {
+    "objectName": "Producto",
+    "objectType": "Transaction",
+    "action": "create",
+    "indexName": "UProductoCodigo",
+    "columns": "ProductoCodigo",
+    "isUnique": true
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "description": "Oportunidad de venta",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadId",
+    "dataType": "Numeric",
+    "length": 8,
+    "decimals": 0,
+    "isPrimaryKey": true,
+    "autonumber": true,
+    "description": "Número de la oportunidad",
+    "columnTitle": "Número"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadTitulo",
+    "dataType": "VarChar",
+    "length": 120,
+    "description": "Título de la oportunidad",
+    "columnTitle": "Oportunidad"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "ClienteId",
+    "description": "Código del cliente",
+    "columnTitle": "Código"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "ClienteNombre",
+    "description": "Nombre o razón social del cliente",
+    "columnTitle": "Cliente"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "VendedorId",
+    "description": "Código del vendedor",
+    "columnTitle": "Código"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "VendedorNombre",
+    "description": "Nombre del vendedor",
+    "columnTitle": "Vendedor"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadEtapaActual",
+    "dataType": "VarChar",
+    "basedOnDomain": "CRM.OportunidadEtapa",
+    "description": "Etapa actual de la oportunidad",
+    "columnTitle": "Etapa"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadFecha",
+    "dataType": "Date",
+    "description": "Fecha de creación de la oportunidad",
+    "columnTitle": "Fecha"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadFechaCierre",
+    "dataType": "Date",
+    "isNullable": true,
+    "description": "Fecha en que la oportunidad se ganó o se perdió",
+    "columnTitle": "Cierre"
+   }
+  },
+  {
+   "tool": "add_transaction_level",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelName": "Detalle",
+    "keyAttributeName": "ProductoId",
+    "parentLevelIndex": 0,
+    "description": "Identificador interno del producto"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "ProductoNombre",
+    "description": "Nombre del producto",
+    "columnTitle": "Producto"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "ProductoPrecio",
+    "description": "Precio de lista del producto",
+    "columnTitle": "Precio"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "OportunidadCantidad",
+    "dataType": "Numeric",
+    "length": 10,
+    "decimals": 2,
+    "description": "Cantidad del producto ofrecida",
+    "columnTitle": "Cantidad"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "OportunidadPrecio",
+    "dataType": "Numeric",
+    "length": 12,
+    "decimals": 2,
+    "description": "Precio unitario acordado en la oportunidad",
+    "columnTitle": "Precio acordado"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelIndex": 1,
+    "attributeName": "OportunidadImporte",
+    "dataType": "Numeric",
+    "length": 15,
+    "decimals": 2,
+    "description": "Importe de la línea: cantidad por precio acordado",
+    "columnTitle": "Importe"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "levelIndex": 0,
+    "attributeName": "OportunidadTotal",
+    "dataType": "Numeric",
+    "length": 15,
+    "decimals": 2,
+    "description": "Total de la oportunidad: suma de los importes del detalle",
+    "columnTitle": "Total"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadImporte",
+    "objectType": "Attribute",
+    "propertyName": "Formula",
+    "propertyValue": "OportunidadCantidad * OportunidadPrecio"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadTotal",
+    "objectType": "Attribute",
+    "propertyName": "Formula",
+    "propertyValue": "Sum(OportunidadImporte)"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "partName": "RulesPart",
+    "content": "// Valores iniciales de una oportunidad nueva.\nDefault(OportunidadFecha, &Today);\nDefault(OportunidadEtapaActual, OportunidadEtapa.Prospecto);\n\n// Datos obligatorios.\nError('Ingrese el título de la oportunidad') if OportunidadTitulo.IsEmpty();\nError('Ingrese la fecha de la oportunidad') if OportunidadFecha.IsEmpty();\nError('Seleccione la etapa de la oportunidad') if OportunidadEtapaActual.IsEmpty();\n\n// La fecha de cierre solo la graba el proceso de cierre.\nNoAccept(OportunidadFechaCierre);\n\n// Una oportunidad cerrada no se modifica ni se elimina.\nError('La oportunidad está cerrada y no se puede modificar ni eliminar') if (Update or Delete) and not OportunidadFechaCierre.IsEmpty();\n\n// A Ganada o Perdida solo se llega por el proceso de cierre.\nError('Para ganar o perder la oportunidad use la opción de cierre') if (Insert or Update) and OportunidadFechaCierre.IsEmpty() and (OportunidadEtapaActual = OportunidadEtapa.Ganada or OportunidadEtapaActual = OportunidadEtapa.Perdida);\n\n// El precio se propone desde el catálogo y se puede ajustar.\nDefault(OportunidadPrecio, ProductoPrecio);\n\n// Controles del detalle.\nError('La cantidad debe ser mayor que cero') if OportunidadCantidad <= 0;\nError('El precio no puede ser negativo') if OportunidadPrecio < 0;\n"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "Oportunidad",
+    "objectType": "Transaction",
+    "propertyName": "BusinessComponent",
+    "propertyValue": "true"
+   }
+  },
+  {
+   "tool": "create_subtype_group",
+   "parameters": {
+    "groupName": "ActividadCliente",
+    "description": "Cliente de la actividad, independiente del cliente de la oportunidad",
+    "subtypes": "ActividadClienteId:ClienteId, ActividadClienteNombre:ClienteNombre",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "create_subtype_group",
+   "parameters": {
+    "groupName": "ActividadVendedor",
+    "description": "Vendedor de la actividad, independiente del vendedor de la oportunidad",
+    "subtypes": "ActividadVendedorId:VendedorId, ActividadVendedorNombre:VendedorNombre",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "description": "Actividad comercial",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadId",
+    "dataType": "Numeric",
+    "length": 8,
+    "decimals": 0,
+    "isPrimaryKey": true,
+    "autonumber": true,
+    "description": "Número de la actividad",
+    "columnTitle": "Número"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadAsunto",
+    "dataType": "VarChar",
+    "length": 120,
+    "description": "Asunto de la actividad",
+    "columnTitle": "Asunto"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadClase",
+    "dataType": "VarChar",
+    "basedOnDomain": "CRM.ActividadTipo",
+    "description": "Tipo de actividad: llamada, reunión o seguimiento",
+    "columnTitle": "Tipo"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadClienteId",
+    "description": "Cliente de la actividad",
+    "columnTitle": "Cliente"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadClienteNombre",
+    "description": "Nombre del cliente de la actividad",
+    "columnTitle": "Cliente"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadVendedorId",
+    "description": "Vendedor de la actividad",
+    "columnTitle": "Vendedor"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadVendedorNombre",
+    "description": "Nombre del vendedor de la actividad",
+    "columnTitle": "Vendedor"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadId",
+    "isNullable": true,
+    "description": "Oportunidad relacionada, opcional",
+    "columnTitle": "Oportunidad"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "OportunidadTitulo",
+    "description": "Título de la oportunidad",
+    "columnTitle": "Oportunidad"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ClienteId",
+    "description": "Cliente de la oportunidad relacionada",
+    "columnTitle": "Código"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadVencimiento",
+    "dataType": "Date",
+    "description": "Fecha de vencimiento de la actividad",
+    "columnTitle": "Vence"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadRealizada",
+    "dataType": "Boolean",
+    "description": "Indica si la actividad ya se realizó",
+    "columnTitle": "Realizada"
+   }
+  },
+  {
+   "tool": "add_transaction_attribute",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "attributeName": "ActividadNotas",
+    "dataType": "VarChar",
+    "length": 1000,
+    "description": "Notas de la actividad",
+    "columnTitle": "Notas"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "partName": "RulesPart",
+    "content": "// Toda actividad nueva queda pendiente.\nDefault(ActividadRealizada, false);\n\n// Datos obligatorios.\nError('Ingrese el asunto de la actividad') if ActividadAsunto.IsEmpty();\nError('Seleccione el tipo de actividad') if ActividadClase.IsEmpty();\nError('Ingrese la fecha de vencimiento') if ActividadVencimiento.IsEmpty();\n\n// Si hay oportunidad, debe ser del mismo cliente de la actividad.\nError('La oportunidad pertenece a otro cliente') if not OportunidadId.IsEmpty() and ClienteId <> ActividadClienteId;\n"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "Actividad",
+    "objectType": "Transaction",
+    "propertyName": "BusinessComponent",
+    "propertyValue": "true"
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "description": "Cierra una oportunidad como ganada o perdida y crea su actividad de seguimiento",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "pOportunidadId",
+    "basedOnAttribute": "OportunidadId",
+    "description": "Oportunidad a cerrar",
+    "columnTitle": "Oportunidad"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "pEtapa",
+    "basedOnAttribute": "OportunidadEtapaActual",
+    "description": "Resultado del cierre: Ganada o Perdida",
+    "columnTitle": "Resultado"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "pFechaCierre",
+    "dataType": "Date",
+    "description": "Fecha de cierre de la oportunidad",
+    "columnTitle": "Cierre"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "oExito",
+    "dataType": "Boolean",
+    "description": "Verdadero si la oportunidad quedó cerrada",
+    "columnTitle": "Éxito"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "oMensaje",
+    "dataType": "VarChar",
+    "length": 400,
+    "description": "Mensaje de resultado para el usuario",
+    "columnTitle": "Mensaje"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "Titulo",
+    "basedOnAttribute": "OportunidadTitulo",
+    "description": "Título de la oportunidad cerrada",
+    "columnTitle": "Título"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "ClienteId",
+    "basedOnAttribute": "ClienteId",
+    "description": "Cliente de la oportunidad cerrada",
+    "columnTitle": "Cliente"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "VendedorId",
+    "basedOnAttribute": "VendedorId",
+    "description": "Vendedor de la oportunidad cerrada",
+    "columnTitle": "Vendedor"
+   }
+  },
+  {
+   "tool": "add_sdt_variable",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "variableName": "Actividad",
+    "sdtName": "Actividad",
+    "sdtModule": "CRM",
+    "isCollection": false,
+    "description": "Actividad de seguimiento que se crea al cerrar"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "partName": "RulesPart",
+    "content": "parm(\n    in: &pOportunidadId,\n    in: &pEtapa,\n    in: &pFechaCierre,\n    out: &oExito,\n    out: &oMensaje\n    );\n"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "CerrarOportunidad",
+    "objectType": "Procedure",
+    "partName": "SourcePart",
+    "content": "// Cierra la oportunidad y crea su seguimiento a 7 días. Se guarda todo o nada.\n&oExito = false\n&oMensaje = ''\n\n// Validaciones previas.\nIf &pEtapa <> OportunidadEtapa.Ganada and &pEtapa <> OportunidadEtapa.Perdida\n    &oMensaje = 'El resultado debe ser Ganada o Perdida'\n    Return\nEndIf\nIf &pFechaCierre.IsEmpty()\n    &oMensaje = 'Ingrese la fecha de cierre'\n    Return\nEndIf\nIf &pFechaCierre > &Today\n    &oMensaje = 'La fecha de cierre no puede ser futura'\n    Return\nEndIf\n\n// Cambia la etapa y graba la fecha, solo si sigue abierta.\nFor Each CRM.Oportunidad\n    Where OportunidadId = &pOportunidadId\n    If OportunidadEtapaActual = OportunidadEtapa.Ganada or OportunidadEtapaActual = OportunidadEtapa.Perdida\n        &oMensaje = 'La oportunidad ya está cerrada'\n    Else\n        If &pFechaCierre < OportunidadFecha\n            &oMensaje = 'La fecha de cierre no puede ser anterior a la fecha de la oportunidad'\n        Else\n            &Titulo = OportunidadTitulo\n            &ClienteId = ClienteId\n            &VendedorId = VendedorId\n            OportunidadEtapaActual = &pEtapa\n            OportunidadFechaCierre = &pFechaCierre\n        EndIf\n    EndIf\nWhen None\n    &oMensaje = 'La oportunidad no existe'\nEndFor\n\nIf not &oMensaje.IsEmpty()\n    Return\nEndIf\n\n// Crea el seguimiento para el mismo vendedor.\n&Actividad = new()\n&Actividad.ActividadAsunto = Substr('Seguimiento: ' + &Titulo, 1, 120)\n&Actividad.ActividadClase = ActividadTipo.Seguimiento\n&Actividad.ActividadClienteId = &ClienteId\n&Actividad.ActividadVendedorId = &VendedorId\n&Actividad.OportunidadId = &pOportunidadId\n&Actividad.ActividadVencimiento = &pFechaCierre + 7\n&Actividad.ActividadRealizada = false\n&Actividad.Save()\n\nIf &Actividad.Success()\n    Commit\n    &oExito = true\n    &oMensaje = 'Oportunidad cerrada. Se creó la actividad de seguimiento'\nElse\n    // Informa el primer error y deshace también el cambio de etapa.\n    &oMensaje = 'No se pudo cerrar la oportunidad. ' + &Actividad.GetMessages().Item(1).Description\n    Rollback\nEndIf\n"
+   }
+  },
+  {
+   "tool": "create_object",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "description": "Cierre de oportunidades",
+    "module": "CRM"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "variableName": "OportunidadId",
+    "basedOnAttribute": "OportunidadId",
+    "description": "Oportunidad abierta que se va a cerrar",
+    "columnTitle": "Oportunidad"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "variableName": "Resultado",
+    "dataType": "VarChar",
+    "length": 3,
+    "description": "Resultado del cierre: Ganada o Perdida",
+    "columnTitle": "Resultado"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "variableName": "FechaCierre",
+    "dataType": "Date",
+    "description": "Fecha de cierre",
+    "columnTitle": "Fecha de cierre"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "variableName": "Descripcion",
+    "dataType": "VarChar",
+    "length": 250,
+    "description": "Texto de cada oportunidad en la lista",
+    "columnTitle": "Oportunidad"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "variableName": "Exito",
+    "dataType": "Boolean",
+    "description": "Verdadero si el cierre se realizó",
+    "columnTitle": "Éxito"
+   }
+  },
+  {
+   "tool": "add_variable",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "variableName": "Mensaje",
+    "dataType": "VarChar",
+    "length": 400,
+    "description": "Mensaje de resultado del cierre",
+    "columnTitle": "Mensaje"
+   }
+  },
+  {
+   "tool": "set_webform_content",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "content": "<GxMultiForm rootId=\"2\" version=\"html:15.0.0;layout:15.0.16\"><Form id=\"2\" type=\"layout\"><detail><layout><table controlName=\"MainTable\" class=\"WWAdvancedContainer\" tableType=\"Responsive\" responsiveSizes=\"[{&quot;scale&quot;:&quot;sm&quot;,&quot;rows&quot;:[[{&quot;width&quot;:67,&quot;offset&quot;:17}],[{&quot;width&quot;:67,&quot;offset&quot;:17}],[{&quot;width&quot;:100,&quot;offset&quot;:0}]]}]\"><row><cell><table controlName=\"TitleContainer\" class=\"TableTop\" tableType=\"Responsive\" responsiveSizes=\"[]\"><row><cell><textblock controlName=\"Title\" caption=\"Cierre de oportunidad\" class=\"Title\" /></cell></row><row><cell><errorviewer controlName=\"ErrorViewer\" /></cell></row></table></cell></row><row><cell><table controlName=\"FormContainer\" class=\"FormContainer\" tableType=\"Responsive\" responsiveSizes=\"[]\"><row><cell cellClass=\"FormCell\"><data attribute=\"&amp;OportunidadId\" labelCaption=\"Oportunidad\" class=\"Attribute\" PATTERN_ELEMENT_CUSTOM_PROPERTIES=\"&lt;Properties&gt;&lt;Property&gt;&lt;Name&gt;ControlType&lt;/Name&gt;&lt;Value&gt;Combo Box&lt;/Value&gt;&lt;/Property&gt;&lt;/Properties&gt;\" /></cell></row><row><cell cellClass=\"FormCell\"><data attribute=\"&amp;Resultado\" labelCaption=\"Resultado\" class=\"Attribute\" PATTERN_ELEMENT_CUSTOM_PROPERTIES=\"&lt;Properties&gt;&lt;Property&gt;&lt;Name&gt;ControlType&lt;/Name&gt;&lt;Value&gt;Combo Box&lt;/Value&gt;&lt;/Property&gt;&lt;/Properties&gt;\" /></cell></row><row><cell cellClass=\"FormCell\"><data attribute=\"&amp;FechaCierre\" labelCaption=\"Fecha de cierre\" class=\"Attribute\" /></cell></row></table></cell></row><row><cell hAlign=\"Center\"><actiongroup controlName=\"FormButtons\" /></cell></row></table><actionGroups><actionGroup controlName=\"FormButtons\" class=\"Confirm\"><item><action controlName=\"BtnCerrar\" onClickEvent=\"'Cerrar'\" caption=\"Cerrar oportunidad\" class=\"BtnEnter\" /></item></actionGroup></actionGroups></layout></detail></Form></GxMultiForm>"
+   }
+  },
+  {
+   "tool": "set_part_content",
+   "parameters": {
+    "objectName": "CierreOportunidad",
+    "objectType": "WebPanel",
+    "partName": "EventsPart",
+    "content": "Event Start\n    &FechaCierre = &Today\n    &Resultado.AddItem('', 'Seleccione')\n    &Resultado.AddItem(OportunidadEtapa.Ganada, 'Ganada')\n    &Resultado.AddItem(OportunidadEtapa.Perdida, 'Perdida')\n    Do 'CargarOportunidades'\nEndEvent\n\nEvent 'Cerrar'\n    If &OportunidadId.IsEmpty()\n        Msg('Seleccione la oportunidad')\n    Else\n        If &Resultado.IsEmpty()\n            Msg('Seleccione el resultado')\n        Else\n            CerrarOportunidad.Call(&OportunidadId, &Resultado, &FechaCierre, &Exito, &Mensaje)\n            Msg(&Mensaje)\n            If &Exito\n                &Resultado = ''\n                &FechaCierre = &Today\n                Do 'CargarOportunidades'\n            EndIf\n        EndIf\n    EndIf\nEndEvent\n\n// Llena la lista solo con las oportunidades abiertas.\nSub 'CargarOportunidades'\n    &OportunidadId.Clear()\n    &OportunidadId.AddItem(0, 'Seleccione')\n    For Each CRM.Oportunidad\n        Order OportunidadId\n        Where OportunidadEtapaActual <> OportunidadEtapa.Ganada\n        Where OportunidadEtapaActual <> OportunidadEtapa.Perdida\n        &Descripcion = OportunidadId.ToString().Trim() + ' - ' + OportunidadTitulo + ' (' + ClienteNombre + ')'\n        &OportunidadId.AddItem(OportunidadId, &Descripcion)\n    EndFor\n    &OportunidadId = 0\nEndSub\n"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "VendedorId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Código"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "VendedorId",
+    "objectType": "Attribute",
+    "propertyName": "HORIZONTAL_DESCRIPTION",
+    "propertyValue": "Código de vendedor"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "VendedorNombre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Nombre"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "VendedorNombre",
+    "objectType": "Attribute",
+    "propertyName": "HORIZONTAL_DESCRIPTION",
+    "propertyValue": "Vendedor"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "VendedorEmail",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Email"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "VendedorActivo",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Activo"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Código"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteId",
+    "objectType": "Attribute",
+    "propertyName": "HORIZONTAL_DESCRIPTION",
+    "propertyValue": "Código de cliente"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteNombre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Nombre"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteNombre",
+    "objectType": "Attribute",
+    "propertyName": "HORIZONTAL_DESCRIPTION",
+    "propertyValue": "Cliente"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteIdFiscal",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Identificación fiscal"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteTelefono",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Teléfono"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteEmail",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Email"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteDireccion",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Dirección"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteActivo",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Activo"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ClienteUltContacto",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Último contacto"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ContactoId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Número"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ContactoNombre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Nombre"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ContactoCargo",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Cargo"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ContactoTelefono",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Teléfono"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ContactoEmail",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Email"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Id"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoId",
+    "objectType": "Attribute",
+    "propertyName": "VERTICAL_DESCRIPTION",
+    "propertyValue": "Id de producto"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoCodigo",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Código"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoNombre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Nombre"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoPrecio",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Precio de lista"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoPrecio",
+    "objectType": "Attribute",
+    "propertyName": "VERTICAL_DESCRIPTION",
+    "propertyValue": "Precio de lista"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ProductoActivo",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Activo"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Número"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadId",
+    "objectType": "Attribute",
+    "propertyName": "HORIZONTAL_DESCRIPTION",
+    "propertyValue": "Número de oportunidad"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadTitulo",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Título"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadTitulo",
+    "objectType": "Attribute",
+    "propertyName": "HORIZONTAL_DESCRIPTION",
+    "propertyValue": "Oportunidad"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadEtapaActual",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Etapa"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadFecha",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Fecha"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadFechaCierre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Cierre"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadCantidad",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Cantidad"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadPrecio",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Precio acordado"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadImporte",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Importe"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "OportunidadTotal",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Total"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Número"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadAsunto",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Asunto"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadClase",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Tipo"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadClienteId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Código de cliente"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadClienteNombre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Cliente"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadVendedorId",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Código de vendedor"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadVendedorNombre",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Vendedor"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadVencimiento",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Vencimiento"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadRealizada",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Realizada"
+   }
+  },
+  {
+   "tool": "update_object_property",
+   "parameters": {
+    "objectName": "ActividadNotas",
+    "objectType": "Attribute",
+    "propertyName": "ContextualTitle",
+    "propertyValue": "Notas"
+   }
+  }
+ ]
+}

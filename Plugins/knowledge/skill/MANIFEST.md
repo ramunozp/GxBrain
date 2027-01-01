@@ -3,7 +3,7 @@
 
 Skill = cómo actuar (triggers + secuencia de tools MCP). RAG = qué es (sintaxis, reglas, ejemplos). Los RAG se distribuyen en `rag\` y se registran en `knowledge_catalog.json`.
 
-## Skills (61)
+## Skills (62)
 
 | Skill | Título | RAG |
 |---|---|---|
@@ -41,6 +41,7 @@ Skill = cómo actuar (triggers + secuencia de tools MCP). RAG = qué es (sintaxi
 | `genexus-menu.md` | Menu — Skill de Acción | genexus-menu-rag.md |
 | `genexus-messages.md` | Messages — Skill de Acción | genexus-messages-rag.md |
 | `genexus-module.md` | GeneXus Module — Skill Guide | — |
+| `genexus-modelado-datos.md` | Modelado de datos con Transactions — Skill de Acción | genexus-modelado-datos-rag.md |
 | `genexus-modules-folders.md` | Modules & Folders — Skill de Acción | genexus-modules-folders-rag.md |
 | `genexus-panel.md` | Panel — Skill de Acción | genexus-panel-rag.md |
 | `genexus-parm.md` | Parm — Skill de Acción | genexus-parm-rag.md |
@@ -79,8 +80,8 @@ Skill = cómo actuar (triggers + secuencia de tools MCP). RAG = qué es (sintaxi
 
 ## Totales
 
-- Skills: 61 (más `MANIFEST.md` y `README.md`)
-- RAG: 61
+- Skills: 62 (más `MANIFEST.md` y `README.md`)
+- RAG: 62
 
 ## Versión
 

@@ -20,4 +20,4 @@ Cada miembro puede declarar el nombre/tipo externo por plataforma: `NetFramework
 - Herramienta: `add_external_method` agrega un método a un External Object.
 
 ## Fuente
-Nexa `object-external-object.md`.
+Fuente: documentación oficial de GeneXus.

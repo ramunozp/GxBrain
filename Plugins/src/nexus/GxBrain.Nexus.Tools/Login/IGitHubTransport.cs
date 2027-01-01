@@ -8,6 +8,8 @@ namespace GxBrain.Nexus.Tools.Login
     {
         public int StatusCode { get; set; }
         public string Body { get; set; }
+        /// <summary>Cabecera X-GitHub-Request-Id (para cruzar un rechazo con el soporte/registro de GitHub). Puede ser null.</summary>
+        public string RequestId { get; set; }
     }
 
     /// <summary>Falla de conectividad (sin internet, DNS, timeout, TLS). No es una respuesta HTTP de GitHub.</summary>
